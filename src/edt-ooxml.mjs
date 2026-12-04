@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import {SaxesParser} from 'saxes';
 import {posix} from 'node:path';
+import {Readable} from 'node:stream';
 
 const MAIN='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const REL='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -122,7 +123,7 @@ export async function readEDTSheets(buffer){
  async function read(name,max=16*1024*1024){
  const entry=zip.file(name);if(!entry||entry.unsafeOriginalName&&entry.unsafeOriginalName!==name)fail('Parte XLSX no encontrada o inválida: '+name);
  const chunks=[];let size=0;
- const stream=entry.nodeStream();
+ const stream=Readable.wrap(entry.nodeStream());
  try{for await(const chunk of stream){size+=chunk.length;total+=chunk.length;if(size>max||total>32*1024*1024)fail('XML XLSX supera límite descomprimido');chunks.push(chunk)}}
  finally{stream.destroy()}
  return new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks));

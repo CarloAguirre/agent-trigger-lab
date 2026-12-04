@@ -58,7 +58,7 @@ export function createControl({token=randomBytes(32).toString('hex'),port=8790,w
  const [,id,action]=executionMatch;const project=projects.get(id);
  if(req.method==='GET'&&!action)return send(res,200,{runner:execution.get(id),ticket:execution.getTicket(id),session:await execution.getSession(id)});
  if(req.method!=='POST'||!action)return send(res,405,{error:'Operación no admitida'});
- try{const d=await body(req);if(!exact(d,[]))throw Error('Solicitud inválida');return send(res,200,action==='start'?await execution.start(project,integrations.get(id)):action==='resume'?await execution.resume(project,integrations.get(id)):{runner:execution.stop(id)})}catch(e){return send(res,400,{error:e.code?'No se pudo iniciar GitHub CLI. Comprueba la rama antes de repetir.':String(e.message).slice(0,250)})}
+ try{const d=await body(req);if(!exact(d,[]))throw Error('Solicitud inválida');return send(res,200,action==='start'?await execution.start(project,integrations.get(id)):action==='resume'?await execution.resume(project,integrations.get(id)):{runner:await execution.stopConfirmed(id)})}catch(e){return send(res,400,{error:e.code?'No se pudo iniciar GitHub CLI. Comprueba la rama antes de repetir.':String(e.message).slice(0,250)})}
  }
  const channelMatch=req.url.match(/^\/api\/projects\/([a-f0-9-]{36})\/planning-channel\/(dispatch|sync|cancel)$/);
  if(channelMatch){

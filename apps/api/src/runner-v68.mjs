@@ -53,7 +53,7 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  }
  const get=id=>{const s=read(id);if(s&&active.has(s.phase)&&!live.has(id))return move(s,'INTERRUPTED',{message:'Reinicio del backend. Seguimiento detenido; inspecciona la rama antes de otra operación.'});if(sequence&&s?.phase==='COMPLETED'){try{return queue(s)}catch(e){return move(s,'BLOCKED',{message:String(e.message).slice(0,200)})}}return s};
  function cancelTimer(id){if(timers.has(id))clearTimeout(timers.get(id));timers.delete(id)}
- async function endSession(id){try{await bridge({action:'session-stop',projectId:id})}catch{}}
+ async function endSession(id){try{await bridge({action:'session-stop',projectId:id});return true}catch{return false}}
  async function revoke(id){try{await bridge({action:'cancel',projectId:id});return true}catch{return false}}
  function stop(id){const s=read(id);cancelTimer(id);live.delete(id);tickets.delete(id);if(!s||!(active.has(s.phase)||s.phase==='NEXT_READY'))return s;const stopped=move(s,'STOPPED',{message:'Seguimiento cancelado. No revoca permisos de GitHub ni interrumpe un turno en curso.'});void endSession(id);void revoke(id);return stopped}
  function finish(s,phase,patch){cancelTimer(s.projectId);live.delete(s.projectId);tickets.delete(s.projectId);const result=move(s,phase,patch);void endSession(s.projectId);void revoke(s.projectId);return result}
@@ -163,5 +163,6 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  function close(){closed=true;for(const id of live.keys())stop(id);tickets.clear()}
  function getTicket(id){const s=read(id);return s?.phase==='WAITING_COMMIT'&&now()<s.expiresAt?tickets.get(id):undefined}
  async function getSession(id){if(!active.has(read(id)?.phase))return 'NONE';try{return (await bridge({action:'session-status',projectId:id})).phase}catch{return 'UNAVAILABLE'}}
- return {get,start,stop,resume,close,getTicket,getSession};
+ async function stopConfirmed(id){const s=stop(id);const sessionStopped=await endSession(id),ticketRevoked=await revoke(id);if(!sessionStopped||!ticketRevoked)throw Error('Seguimiento local detenido; no se confirmó la revocación MCP. Detén también el componente en ChatGPT y comprueba la conexión.');return s}
+ return {get,start,stop,stopConfirmed,resume,close,getTicket,getSession};
 }

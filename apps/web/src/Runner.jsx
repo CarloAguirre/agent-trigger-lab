@@ -5,12 +5,12 @@ const active=s=>['PREPARING','WAITING_COMMIT','WAITING_CI'].includes(s?.phase);
 export function useRunner(project,planner,eligible){
  const base='projects/'+project.id+'/runner';
  const [state,setState]=useState(null),[session,setSession]=useState('NONE'),[ticket,setTicket]=useState(''),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const alive=useRef(true),lock=useRef(false);
+ const alive=useRef(true),lock=useRef(null);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  async function call(action){
- if(lock.current)return;lock.current=true;if(action!=='status')setBusy(true);
- try{const result=action==='status'?await api(base):await api(base+'/'+action,{});if(!alive.current)return;setState(result.runner);if(result.session)setSession(result.session);setReady(true);setError('');setTicket(result.runner?.phase==='WAITING_COMMIT'?(result.ticket||''):'')}
- catch(e){if(alive.current){setError(e.message);setReady(false)}}finally{lock.current=false;if(alive.current)setBusy(false)}
+ if(lock.current&&!(action==='stop'&&lock.current.action==='status'))return;const op={action};lock.current=op;if(action!=='status')setBusy(true);
+ try{const result=action==='status'?await api(base):await api(base+'/'+action,{});if(!alive.current||lock.current!==op)return;setState(result.runner);if(result.session)setSession(result.session);setReady(true);setError('');setTicket(result.runner?.phase==='WAITING_COMMIT'?(result.ticket||''):'')}
+ catch(e){if(alive.current&&lock.current===op){setError(e.message);setReady(false)}}finally{if(lock.current===op){lock.current=null;if(alive.current)setBusy(false)}}
  }
  useEffect(()=>{if(eligible&&planner.ready)call('status')},[eligible,planner.ready,base]);
  useEffect(()=>{if(!(active(state)||state?.phase==='NEXT_READY')||error)return;const t=setTimeout(()=>call('status'),2000);return()=>clearTimeout(t)},[state,error]);

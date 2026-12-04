@@ -14,5 +14,8 @@
     "repair:v61": "node scripts/repair-v61.mjs",
     "repair:v62": "node scripts/repair-v62.mjs",
     "control": "node src/control-server.mjs"
+  },
+  "dependencies": {
+    "exceljs": "4.4.0"
   }
 }

@@ -14,7 +14,7 @@
     "repair:v61": "node scripts/repair-v61.mjs",
     "repair:v62": "node scripts/repair-v62.mjs",
     "control": "npm run build:ui && node src/control-server.mjs",
-    "build:ui": "esbuild control-react/main.jsx --bundle --minify --outfile=control-react/dist/app.js --define:process.env.NODE_ENV=\\\"production\\\""
+    "build:ui": "esbuild control-react/main.jsx --bundle --minify --outfile=control-react/dist/app.js"
   },
   "dependencies": {
     "exceljs": "4.4.0",

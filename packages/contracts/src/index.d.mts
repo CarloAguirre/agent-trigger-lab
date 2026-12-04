@@ -19,8 +19,14 @@ export interface Integrations {github?:GithubConfig;chat?:ChatConfigRequest&{con
 export interface Health {mcpLocal:boolean;tunnelUrl:string|null;chatCommunication:'NOT_VERIFIED';checkedAt:string}
 export interface RepositoryList {user:{login:string};repositories:{name:string;private:boolean;archived:boolean;defaultBranch:string;permissions:GithubPermissions}[];limit:number}
 export interface RepositoryOptions {repository:string;defaultBranch:string;permissions:GithubPermissions;branches:{name:string;sha:string;protected:boolean}[];workflows:Workflow[];limit:number}
-export type ApiRequest=ProjectImportRequest|GithubConfigRequest|ChatConfigRequest|PstackConfigRequest|RepositoryOptionsRequest;
+export type ApiRequest=ProjectImportRequest|GithubConfigRequest|ChatConfigRequest|PstackConfigRequest|RepositoryOptionsRequest|PlanProposal|PlanReview|Record<string,never>;
 export function isProjectImportRequest(o:unknown):o is ProjectImportRequest;
 export function isGithubConfigRequest(o:unknown):o is GithubConfigRequest;
 export function isChatConfigRequest(o:unknown):o is ChatConfigRequest;
 export function isPstackConfigRequest(o:unknown):o is PstackConfigRequest;
+
+export type PlanMode='AGENT'|'MIXED'|'HUMAN'|'EXTERNAL';
+export interface PlannedActivity {id:string;mode:PlanMode;objective:string;dependencies:string[];acceptance:string[];validation:string;blockers:string[];principles:string[]}
+export interface PlanProposal {contextHash:string;activities:PlannedActivity[]}
+export interface PlanReview {proposalHash:string}
+export type PlannerPhase='CONTEXT_READY'|'AWAITING_REVIEW'|'PLAN_REVIEWED';

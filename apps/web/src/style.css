@@ -15,7 +15,7 @@
 @media(max-width:850px){.execution-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.execution-detail{grid-template-columns:1fr;padding-left:20px}.execution-row summary{gap:8px;padding:13px}.execution-badges{max-width:110px}}
 
 /* v6.6.2 unified roadmap and lab-only diagnostics */
-.connections-grid{align-items:start}
+.connections-grid{align-items:stretch}
 .activity-row{grid-template-columns:85px minmax(160px,1fr) minmax(115px,.38fr) minmax(110px,.33fr) 85px 30px}
 .roadmap-activity-status small{display:block;color:var(--muted);margin-top:4px;font-size:11px}
 .project-diagnostics{margin-top:22px;color:var(--muted);font-size:12px}.project-diagnostics>summary,.activity-plan-details>summary{cursor:pointer;padding:10px 0}.project-diagnostics>.panel{margin-top:12px}.project-diagnostics>button{margin:12px 0}.activity-plan-details{margin-top:14px}

@@ -162,5 +162,6 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  }
  function close(){closed=true;for(const id of live.keys())stop(id);tickets.clear()}
  function getTicket(id){const s=read(id);return s?.phase==='WAITING_COMMIT'&&now()<s.expiresAt?tickets.get(id):undefined}
- return {get,start,stop,resume,close,getTicket};
+ async function getSession(id){if(!active.has(read(id)?.phase))return 'NONE';try{return (await bridge({action:'session-status',projectId:id})).phase}catch{return 'UNAVAILABLE'}}
+ return {get,start,stop,resume,close,getTicket,getSession};
 }

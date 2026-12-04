@@ -4,19 +4,19 @@ export const runnerLabels={NEXT_READY:'Siguiente actividad preparada',HUMAN_REQU
 const active=s=>['PREPARING','WAITING_COMMIT','WAITING_CI'].includes(s?.phase);
 export function useRunner(project,planner,eligible){
  const base='projects/'+project.id+'/runner';
- const [state,setState]=useState(null),[ticket,setTicket]=useState(''),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [state,setState]=useState(null),[session,setSession]=useState('NONE'),[ticket,setTicket]=useState(''),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const alive=useRef(true),lock=useRef(false);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  async function call(action){
  if(lock.current)return;lock.current=true;if(action!=='status')setBusy(true);
- try{const result=action==='status'?await api(base):await api(base+'/'+action,{});if(!alive.current)return;setState(result.runner);setReady(true);setError('');setTicket(result.runner?.phase==='WAITING_COMMIT'?(result.ticket||''):'')}
+ try{const result=action==='status'?await api(base):await api(base+'/'+action,{});if(!alive.current)return;setState(result.runner);if(result.session)setSession(result.session);setReady(true);setError('');setTicket(result.runner?.phase==='WAITING_COMMIT'?(result.ticket||''):'')}
  catch(e){if(alive.current){setError(e.message);setReady(false)}}finally{lock.current=false;if(alive.current)setBusy(false)}
  }
  useEffect(()=>{if(eligible&&planner.ready)call('status')},[eligible,planner.ready,base]);
  useEffect(()=>{if(!(active(state)||state?.phase==='NEXT_READY')||error)return;const t=setTimeout(()=>call('status'),2000);return()=>clearTimeout(t)},[state,error]);
  const canResume=eligible&&ready&&planner.current&&['INTERRUPTED','EXPIRED','STOPPED'].includes(state?.phase)&&!state?.commit&&!!state?.history?.length;
  function start(){if(canResume){if(window.confirm('Confirma que no hay una intervención previa de ChatGPT en curso ni un commit pendiente para esta actividad. Se comprobará que la rama no cambió antes de reanudar.'))call('resume');return}if(state?.phase==='NEXT_READY'){call('start');return}if(window.confirm('¿Autorizar el piloto TaskFlow en una rama aislada? La sesión se autoriza en el componente de ChatGPT. No se modifica main.'))call('start')}
- return {state,ticket,ready,busy,error,call,start,active:active(state)||state?.phase==='NEXT_READY',canStart:eligible&&ready&&planner.current&&!!planner.state?.plan&&!!planner.config.github?.permissions?.push&&(!state||state.phase==='NEXT_READY'||canResume)&&!busy&&!planner.busy};
+ return {state,session,ticket,ready,busy,error,call,start,active:active(state)||state?.phase==='NEXT_READY',canStart:eligible&&ready&&planner.current&&!!planner.state?.plan&&!!planner.config.github?.permissions?.push&&(!state||state.phase==='NEXT_READY'||canResume)&&!busy&&!planner.busy};
 }
 export function RunnerNotice({runner:r,chatUrl}){
  const s=r.state;
@@ -26,7 +26,8 @@ export function RunnerNotice({runner:r,chatUrl}){
  {r.error&&<p className="inline-error" role="alert">{r.error} <button className="secondary" onClick={()=>r.call('status')}>Consultar estado</button></p>}
  {s?.next&&<p>Siguiente: {s.next.wbs} · {s.next.title}</p>}{s?.history?.length>0&&<p>{s.history.length} actividades con CI aprobado.</p>}
  {s?.phase==='NEXT_READY'&&<p>Presiona Play para preparar la solicitud de esta actividad. Activa la sesión en el componente de ChatGPT. Las siguientes solicitudes se prepararán al aprobarse su predecesora.</p>}
- {s?.phase==='WAITING_COMMIT'&&<><p>Activa una vez el panel de ejecución en la conversación asociada (open_taskflow_runner_v610). Introduce el código de sesión y autoriza allí. Las siguientes actividades se prepararán después de CI aprobado.</p>{r.ticket?<div className="actions"><button className="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(r.ticket)}catch{window.prompt('Código de sesión',r.ticket)}}}>Copiar código de sesión</button><a className="secondary" href={chatUrl} target="_blank" rel="noreferrer">Abrir ChatGPT</a></div>:<p>Solicitud temporal no disponible; consulta el estado.</p>}</>}
+ {s?.phase==='WAITING_COMMIT'&&r.session==='ACTIVE'&&<p>Sesión de ChatGPT activa. Esperando desarrollo y CI; no se requiere otra solicitud manual.</p>}
+ {s?.phase==='WAITING_COMMIT'&&r.session!=='ACTIVE'&&<><p>Activa una vez el panel de ejecución en la conversación asociada (open_taskflow_runner_v610). Introduce el código de sesión y autoriza allí. Las siguientes actividades se prepararán después de CI aprobado.</p>{r.ticket?<div className="actions"><button className="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(r.ticket)}catch{window.prompt('Código de sesión',r.ticket)}}}>Copiar código de sesión</button><a className="secondary" href={chatUrl} target="_blank" rel="noreferrer">Abrir ChatGPT</a></div>:<p>Solicitud temporal no disponible; consulta el estado.</p>}</>}
  {s?.commit&&<p>Commit: <a href={'https://github.com/CarloAguirre/agent_test_app/commit/'+s.commit} target="_blank" rel="noreferrer"><code>{s.commit.slice(0,7)}</code></a> · {s.contractVerified?'Contratos comprobados':'Pendiente'}</p>}
  {s?.runId&&<p>CI: <a href={'https://github.com/CarloAguirre/agent_test_app/actions/runs/'+s.runId} target="_blank" rel="noreferrer">{s.runId}</a> · {s.conclusion||'En verificación'}</p>}
  </div>

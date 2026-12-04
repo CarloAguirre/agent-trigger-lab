@@ -17,13 +17,13 @@ export function createActivityBridge({now=Date.now}={}){
  if(exact(d,['action','projectId'])&&id(d.projectId)&&d.action==='session-reset'){if(session?.projectId===d.projectId&&session.phase!=='ACTIVE')session=null;return sessionStatus(d.projectId)}
  if(exact(d,['action','context'])&&d.action==='start'){
  const c=d.context;
- if(job||!id(c?.projectId)||c.edtSha!==PILOT_EDT||c.repository!=='CarloAguirre/agent_test_app'||!(/^[a-f0-9]{40}$/.test(c.base||''))||c.branch!=='experiment/taskflow-'+c.projectId||!Object.hasOwn(stages,c.wbs)||(c.wbs==='T01.001'?(c.base!==PILOT_SHA||c.path!=='packages/contracts/src/index.ts'):(JSON.stringify(c.paths)!==JSON.stringify([...stages[c.wbs].required,...stages[c.wbs].optional])))||!Number.isSafeInteger(c.expiresAt)||c.expiresAt<=now()||c.expiresAt>now()+600000||Buffer.byteLength(JSON.stringify(c))>20000)throw Error('Invalid activity scope');
+ if(job||session?.phase==='ACTIVE'&&session.projectId!==c?.projectId||!id(c?.projectId)||c.edtSha!==PILOT_EDT||c.repository!=='CarloAguirre/agent_test_app'||!(/^[a-f0-9]{40}$/.test(c.base||''))||c.branch!=='experiment/taskflow-'+c.projectId||!Object.hasOwn(stages,c.wbs)||(c.wbs==='T01.001'?(c.base!==PILOT_SHA||c.path!=='packages/contracts/src/index.ts'):(JSON.stringify(c.paths)!==JSON.stringify([...stages[c.wbs].required,...stages[c.wbs].optional])))||!Number.isSafeInteger(c.expiresAt)||c.expiresAt<=now()||c.expiresAt>now()+600000||Buffer.byteLength(JSON.stringify(c))>20000)throw Error('Invalid activity scope');
  const ticket=randomBytes(32).toString('hex');job={context:structuredClone(c),key:hash(ticket),ticket,expiresAt:c.expiresAt,dispatched:false};return {ticket};
  }
  if(exact(d,['action','projectId'])&&d.action==='cancel'&&id(d.projectId)){if(job?.context.projectId===d.projectId)job=null;return {cancelled:true}}
  throw Error('Invalid activity request');
  }
- function claim(ticket){expire();if(!job||!hex(ticket)||!timingSafeEqual(hash(ticket),job.key))throw Error('Unavailable');const c=job.context;job=null;return c}
+ function claim(ticket){expire();checkSession();if(!job||!hex(ticket)||!timingSafeEqual(hash(ticket),job.key))throw Error('Unavailable');const c=job.context;job=null;return c}
  function sessionCall(d){
  expire();checkSession();
  if(exact(d,['action','code'])&&d.action==='arm'){

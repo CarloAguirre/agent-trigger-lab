@@ -14,7 +14,12 @@ test('MCP lifecycle, synthetic event and isolation', async t => {
   const read=async()=> (await rpc('tools/call',{name:'get_latest_report'})).result.structuredContent.report;
   assert.equal((await rpc('initialize',{protocolVersion:'2025-11-25'})).result.protocolVersion,'2025-11-25');
   const listed=(await rpc('tools/list')).result.tools;
-  assert.equal(listed.length,8);
+  assert.equal(listed.length,9);
+  const repairTool=listed.find(t=>t.name==='get_repair_v61');
+  assert.equal(repairTool.annotations.readOnlyHint,true);
+  assert.equal(repairTool.inputSchema.additionalProperties,false);
+  assert.equal((await rpc('tools/call',{name:'get_repair_v61',arguments:{write:true}})).error.code,-32602);
+  assert.equal((await rpc('tools/call',{name:'apply_repair_v61'})).error.code,-32602);
   assert.equal(listed.find(t=>t.name==='render_probe')._meta.ui.resourceUri,'ui://widget/render-probe-v2.html');
   const probe=(await rpc('resources/read',{uri:'ui://widget/render-probe-v2.html'})).result.contents[0];
   assert.equal(probe.mimeType,'text/html;profile=mcp-app');

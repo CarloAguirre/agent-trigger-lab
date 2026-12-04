@@ -5,22 +5,40 @@ import { pathToFileURL } from 'node:url';
 
 const uri = 'ui://widget/trigger-lab.html';
 const widget = readFileSync(new URL('./widget.html', import.meta.url), 'utf8');
-const probeUri = 'ui://widget/render-probe-v1.html';
-const probeHtml = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><h2>Agent Trigger Lab - prueba visual v1</h2><p id="status">HTML cargado; esperando inicialización MCP Apps.</p><script>
+const probeUri = 'ui://widget/render-probe-v2.html';
+const probeHtml = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><h2>Agent Trigger Lab - prueba visual v2</h2><p id="status" role="status">HTML cargado; esperando inicialización MCP Apps.</p><button id="send" type="button" disabled>Enviar mensaje de prueba (ACK)</button><script>
+const status = document.getElementById('status');
+const button = document.getElementById('send');
+let initialized = false;
+let sent = false;
 window.addEventListener('message', (event) => {
-  if (event.source !== window.parent || event.data?.jsonrpc !== '2.0' || event.data?.id !== 1) return;
-  if (event.data.error) { document.getElementById('status').textContent = 'Inicialización rechazada.'; return; }
-  if (!event.data.result) return;
-  window.parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*');
-  document.getElementById('status').textContent = 'MCP Apps: conexión inicializada.';
+  if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
+  const msg = event.data;
+  if (msg.id === 1 && !initialized) {
+    if (msg.error) { status.textContent = 'Inicialización rechazada.'; return; }
+    if (!msg.result) return;
+    window.parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*');
+    initialized = true;
+    status.textContent = 'MCP Apps: conexión inicializada.';
+    button.disabled = false;
+  } else if (msg.id === 2 && sent) {
+    status.textContent = msg.error || msg.result?.isError ? 'El host rechazó el mensaje. No se reintentará.' : 'El host respondió; verifica si aparece ACK-MCP-V2 en el chat.';
+  }
 });
-window.parent.postMessage({jsonrpc:'2.0',id:1,method:'ui/initialize',params:{appInfo:{name:'render-probe',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}},'*');
+button.addEventListener('click', (event) => {
+  if (!event.isTrusted || !initialized || sent) return;
+  sent = true;
+  button.disabled = true;
+  status.textContent = 'Mensaje solicitado; esperando respuesta del host.';
+  window.parent.postMessage({jsonrpc:'2.0',id:2,method:'ui/message',params:{role:'user',content:[{type:'text',text:'Prueba manual autorizada de Agent Trigger Lab. Responde solamente ACK-MCP-V2. No ejecutes herramientas.'}]}},'*');
+});
+window.parent.postMessage({jsonrpc:'2.0',id:1,method:'ui/initialize',params:{appInfo:{name:'render-probe',version:'2.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}},'*');
 </script></body></html>`;
 const mimeType = 'text/html;profile=mcp-app';
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
 const tools = [
-  { name: 'render_probe', title: 'Prueba visual mínima', description: 'Muestra un componente HTML mínimo de diagnóstico. No ejecuta operaciones ni envía mensajes al chat.', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations, _meta: { ui: { resourceUri: probeUri }, 'openai/outputTemplate': probeUri } },
+  { name: 'render_probe', title: 'Prueba visual mínima', description: 'Muestra un componente de diagnóstico con un botón para solicitar un único mensaje de prueba mediante un clic explícito. No envía mensajes al abrirse.', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations, _meta: { ui: { resourceUri: probeUri }, 'openai/outputTemplate': probeUri } },
   { name: 'open_trigger_lab', title: 'Abrir laboratorio de eventos', description: 'Muestra el panel para una prueba manual o una prueba de un solo evento sintético, expresamente armada por el usuario.', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations, _meta: { ui: { resourceUri: uri }, 'openai/outputTemplate': uri, 'openai/widgetAccessible': true } },
   { name: 'get_latest_report', title: 'Consultar evento de prueba', description: 'Devuelve el último evento sintético de CI. No contiene información de clientes.', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations, _meta: { 'openai/widgetAccessible': true } }
 ];
@@ -51,7 +69,7 @@ export function createLab() {
         if (!tools.some(t => t.name === msg.params?.name)) return error(-32602, 'Unknown tool');
         const args = msg.params?.arguments ?? {};
         if (typeof args !== 'object' || args === null || Array.isArray(args) || Object.keys(args).length) return error(-32602, 'No arguments expected');
-        if (msg.params?.name === 'render_probe') return result({content: [{type:'text',text:'Prueba visual mínima; verifica si el panel se muestra en el navegador.'}],structuredContent:{probe:'render-v1'}});
+        if (msg.params?.name === 'render_probe') return result({content: [{type:'text',text:'Prueba visual v2; permite enviar un único ACK mediante un clic explícito.'}],structuredContent:{probe:'render-v2'}});
         return result({ content: [{ type: 'text', text: report ? JSON.stringify(report) : 'No hay eventos de prueba.' }], structuredContent: { report } });
       }
       default: return error(-32601, 'Method not found');

@@ -16,6 +16,8 @@
     "control": "node src/control-server.mjs"
   },
   "dependencies": {
-    "exceljs": "4.4.0"
+    "exceljs": "4.4.0",
+    "jszip": "3.10.1",
+    "saxes": "6.0.0"
   }
 }

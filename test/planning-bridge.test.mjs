@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createPlanningBridge,PILOT_EDT,PILOT_SHA,eligiblePilot} from '../apps/mcp/src/planning-bridge.mjs';
+import {createLab} from '../apps/mcp/src/server.mjs';
+const id='12345678-1234-1234-1234-123456789abc';
+const context={projectId:id,edtSha:PILOT_EDT,contextHash:'a'.repeat(64),repository:{name:'CarloAguirre/agent_test_app',branch:'main',sha:PILOT_SHA},activities:Array.from({length:6},(_,i)=>({id:'row'+i,scope:i===5?'EXTERNAL':'DEVELOPMENT'}))};
+const proposal={contextHash:context.contextHash,activities:context.activities.map((a,i)=>({id:a.id,mode:i===5?'EXTERNAL':'AGENT',objective:'Plan',dependencies:i?['row'+(i-1)]:[],acceptance:['Observable result'],validation:'Test',blockers:[],principles:['prove-it-works']}))};
+test('v6.7 one-use scoped planning exchange rejects unrelated projects, replay and expiry',()=>{
+ let now=0;const b=createPlanningBridge({now:()=>now,ttl:100});
+ const start=()=>b.admin({action:'start',context});
+ assert.equal(eligiblePilot({source:{sha256:PILOT_EDT},activities:context.activities},{repository:context.repository.name,branch:'main',baseSha:PILOT_SHA}),true);
+ assert.throws(()=>b.admin({action:'start',context:{...context,edtSha:'x'}}));
+ const a=start();assert.throws(start);assert.throws(()=>b.claim('b'.repeat(64)));assert.throws(()=>b.submit(a.ticket,proposal));
+ assert.deepEqual(b.claim(a.ticket),context);assert.throws(()=>b.claim(a.ticket));
+ assert.equal(b.submit(a.ticket,proposal).phase,'RECEIVED');assert.throws(()=>b.submit(a.ticket,proposal));
+ assert.deepEqual(b.admin({action:'status',projectId:id}).proposal,proposal);
+ assert.equal(b.admin({action:'finish',projectId:id,contextHash:context.contextHash}).phase,'REGISTERED');
+ const c=start();now=101;assert.throws(()=>b.claim(c.ticket));assert.equal(b.admin({action:'status',projectId:id}).phase,'EXPIRED');
+ const d=start();b.claim(d.ticket);b.admin({action:'cancel',projectId:id});assert.throws(()=>b.submit(d.ticket,proposal));
+ const e=start();b.claim(e.ticket);assert.throws(()=>b.submit(e.ticket,{...proposal,activities:[]}));assert.throws(()=>b.submit(e.ticket,proposal));assert.equal(b.admin({action:'status',projectId:id}).phase,'REJECTED');
+});
+test('v6.7 actual MCP HTTP exchange isolates admin endpoint and does not expose ticket in status',async t=>{
+ const {mcp,admin}=createLab();await Promise.all([mcp,admin].map(s=>new Promise(r=>s.listen(0,'127.0.0.1',r))));t.after(async()=>Promise.all([mcp,admin].map(s=>new Promise(r=>s.close(r)))));
+ const post=(s,path,body,extra={})=>fetch('http://127.0.0.1:'+s.address().port+path,{method:'POST',headers:{'Content-Type':'application/json',...extra},body:JSON.stringify(body)});
+ const local=async data=>(await (await post(admin,'/planner-v67',data)).json()).job;
+ const rpc=async(name,args)=>(await (await post(mcp,'/mcp',{jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})).json()).result;
+ assert.equal((await post(mcp,'/planner-v67',{action:'start',context})).status,404);
+ assert.equal((await post(admin,'/planner-v67',{action:'start',context},{Origin:'https://example.test'})).status,403);
+ const job=await local({action:'start',context});assert.ok(job.ticket);assert.equal((await local({action:'status',projectId:id})).ticket,undefined);
+ assert.equal((await rpc('get_taskflow_plan_context_v67',{ticket:'b'.repeat(64)})).isError,true);
+ assert.deepEqual((await rpc('get_taskflow_plan_context_v67',{ticket:job.ticket})).structuredContent,context);
+ assert.equal((await rpc('submit_taskflow_plan_v67',{ticket:job.ticket,proposal})).structuredContent.phase,'RECEIVED');
+ assert.deepEqual((await local({action:'status',projectId:id})).proposal,proposal);
+});

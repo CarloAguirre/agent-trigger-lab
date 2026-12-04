@@ -1,0 +1,36 @@
+import {eligiblePilot} from '../../mcp/src/planning-bridge.mjs';
+import {validatePlan} from './planner.mjs';
+export {eligiblePilot};
+export async function callBridge(data){
+ const r=await fetch('http://127.0.0.1:8788/planner-v67',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(5000)});
+ if(!r.ok)throw Error('Canal MCP no disponible o solicitud rechazada. Comprueba los servicios; no reintentes a ciegas.');
+ return (await r.json()).job;
+}
+export function createPlanningChannel(planner,bridge=callBridge){
+ function publicJob(job){if(!job)return null;const {proposal,...safe}=job;return safe}
+ async function dispatch(project,config){
+ if(!eligiblePilot(project,config.github))throw Error('Piloto limitado al EDT sintético TaskFlow y su commit inicial.');
+ const existing=await bridge({action:'status',projectId:project.id});
+ if(['WAITING_CHAT','CLAIMED','RECEIVED'].includes(existing?.phase))throw Error('Ya existe una solicitud activa.');
+ if(planner.get(project.id)?.plan)throw Error('Ya existe una propuesta; no se reemplaza automáticamente.');
+ const state=await planner.prepare(project,config);
+ return {job:await bridge({action:'start',context:state.context}),planner:state};
+ }
+ async function sync(project,config){
+ const job=await bridge({action:'status',projectId:project.id});
+ let state=planner.get(project.id);
+ if(job?.phase==='RECEIVED'){
+  try{
+   if(!eligiblePilot(project,config.github)||!state||state.context.contextHash!==job.contextHash)throw Error('El contexto cambió');
+   const expected=validatePlan(state.context,job.proposal).proposalHash;
+   if(state.phase==='CONTEXT_READY')state=planner.propose(project,config,job.proposal);
+   else if(state.phase!=='AWAITING_REVIEW'||state.plan.proposalHash!==expected)throw Error('El plan cambió');
+   const done=await bridge({action:'finish',projectId:project.id,contextHash:job.contextHash});
+   return {job:publicJob(done),planner:state};
+  }catch(e){await bridge({action:'cancel',projectId:project.id});throw Error('No se registró o confirmó la propuesta: '+e.message)}
+ }
+ return {job:publicJob(job),planner:state};
+ }
+ async function cancel(project){return {job:publicJob(await bridge({action:'cancel',projectId:project.id})),planner:planner.get(project.id)}}
+ return {dispatch,sync,cancel};
+}

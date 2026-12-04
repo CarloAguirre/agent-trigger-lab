@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {createPlanningBridge} from './planning-bridge.mjs';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
@@ -49,7 +50,11 @@ const ciHtml = readFileSync(new URL('../../../src/ci-probe.html', import.meta.ur
 const mimeType = 'text/html;profile=mcp-app';
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
+const ticketSchema={type:'string',pattern:'^[a-f0-9]{64}$'};
+const activitySchema={type:'object',properties:{id:{type:'string'},mode:{type:'string',enum:['AGENT','MIXED','HUMAN','EXTERNAL']},objective:{type:'string'},dependencies:{type:'array',items:{type:'string'}},acceptance:{type:'array',items:{type:'string'}},validation:{type:'string'},blockers:{type:'array',items:{type:'string'}},principles:{type:'array',items:{type:'string'}}},required:['id','mode','objective','dependencies','acceptance','validation','blockers','principles'],additionalProperties:false};
 const tools = [
+ {name:'get_taskflow_plan_context_v67',title:'Recuperar contexto TaskFlow (piloto)',description:'Recupera una única solicitud sintética TaskFlow iniciada por el usuario en Agent Control Center. Requiere el código temporal explícitamente proporcionado. No ejecuta código ni inicia otros turnos.',inputSchema:{type:'object',properties:{ticket:ticketSchema},required:['ticket'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:false}},
+ {name:'submit_taskflow_plan_v67',title:'Registrar propuesta TaskFlow (piloto)',description:'Entrega una única propuesta estructurada para el contexto previamente recuperado. Solo almacena una propuesta temporal de planificación, no modifica repositorios, no autoriza ejecución. Requiere el mismo código temporal y respeta las confirmaciones del host.',inputSchema:{type:'object',properties:{ticket:ticketSchema,proposal:{type:'object',properties:{contextHash:ticketSchema,activities:{type:'array',items:activitySchema}},required:['contextHash','activities'],additionalProperties:false}},required:['ticket','proposal'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:false}},
   {name:'get_repair_v62',title:'Consultar tarea v6.2',description:'Consulta manual de estado y evidencia normalizada de una tarea sintética v6.2 por ID. No muestra fuentes ni propuestas completas, no modifica código.',inputSchema:{type:'object',properties:{taskId:{type:'string',pattern:'^[a-z0-9-]{1,40}$'}},required:['taskId'],additionalProperties:false},annotations},
   {name:'get_repair_v61',title:'Consultar rectificación v6.1',description:'Consulta manual de evidencia sintética y fase de una rectificación supervisada. Solo lectura. No aplica cambios ni envía mensajes.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations},
   { name:'ci_probe_v5', title:'GitHub Actions v5', description:'Abre diagnóstico de una ejecución específica del workflow de laboratorio. Requiere autorización explícita para un único análisis. No modifica código.', inputSchema:{type:'object',properties:{},additionalProperties:false}, annotations, _meta:{ui:{resourceUri:ciUri},'openai/outputTemplate':ciUri} },
@@ -62,19 +67,21 @@ const tools = [
   { name: 'get_latest_report', title: 'Consultar evento de prueba', description: 'Devuelve el último evento sintético de CI. No contiene información de clientes.', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations, _meta: { 'openai/widgetAccessible': true } }
 ];
 function json(res, status, body) { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); }
-async function readJson(req) {
-  let body = ''; for await (const chunk of req) { body += chunk; if (Buffer.byteLength(body) > 4096) throw new Error('body too large'); }
+async function readJson(req,limit=4096) {
+  let body = ''; for await (const chunk of req) { body += chunk; if (Buffer.byteLength(body) > limit) throw new Error('body too large'); }
   return JSON.parse(body || '{}');
 }
 export function createLab({log = console.log} = {}) {
+  const planningBridge=createPlanningBridge();
   let report = null;
   const ciReports = new Map();
   const mcp = http.createServer(async (req, res) => {
     if (req.url === '/health' && req.method === 'GET') return json(res, 200, { ok: true });
     if (req.url !== '/mcp') return json(res, 404, { error: 'not found' });
     if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return json(res, 405, { error: 'POST only; no SSE stream' }); }
-    let msg; try { msg = await readJson(req); } catch { return json(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Invalid JSON' } }); }
+    let msg; try { msg = await readJson(req,150000); } catch { return json(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Invalid JSON' } }); }
     if (!msg || typeof msg !== 'object' || Array.isArray(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return json(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid request' } });
+    if(Buffer.byteLength(JSON.stringify(msg))>4096&&!(msg.method==='tools/call'&&msg.params?.name==='submit_taskflow_plan_v67'))return json(res,400,{jsonrpc:'2.0',id:msg.id??null,error:{code:-32600,message:'Request too large'}});
     if (msg.id === undefined) { res.writeHead(202); return res.end(); }
     const result = value => json(res, 200, { jsonrpc: '2.0', id: msg.id, result: value });
     const error = (code, message) => json(res, 200, { jsonrpc: '2.0', id: msg.id, error: { code, message } });
@@ -88,6 +95,14 @@ export function createLab({log = console.log} = {}) {
       case 'tools/call': {
         if (!tools.some(t => t.name === msg.params?.name)) return error(-32602, 'Unknown tool');
         const args = msg.params?.arguments ?? {};
+        if(['get_taskflow_plan_context_v67','submit_taskflow_plan_v67'].includes(msg.params?.name)){
+          try{
+            const claim=msg.params.name==='get_taskflow_plan_context_v67';
+            if(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length!==(claim?1:2)||!Object.hasOwn(args,'ticket')||(!claim&&!Object.hasOwn(args,'proposal')))throw Error('Invalid arguments');
+            const payload=claim?planningBridge.claim(args.ticket):planningBridge.submit(args.ticket,args.proposal);
+            return result({content:[{type:'text',text:JSON.stringify(payload)}],structuredContent:payload});
+          }catch{return result({isError:true,content:[{type:'text',text:'Solicitud no disponible o propuesta rechazada. No reintentar automáticamente.'}]})}
+        }
         if (msg.params?.name === 'get_repair_v62') {
           if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length!==1 || !validTaskV62(args.taskId)) return error(-32602,'Invalid task ID');
           let state=null;
@@ -121,9 +136,13 @@ export function createLab({log = console.log} = {}) {
   });
   // Local only: synthetic events and normalized evidence from the dedicated lab workflow. Never tunnel this port.
   const admin = http.createServer(async (req, res) => {
-    if (req.method !== 'POST' || !['/emit','/ci-report-v5'].includes(req.url)) return json(res, 404, { error: 'not found' });
+    if (req.method !== 'POST' || !['/emit','/ci-report-v5','/planner-v67'].includes(req.url)) return json(res, 404, { error: 'not found' });
     if (!String(req.headers['content-type']).startsWith('application/json') || req.headers.origin) return json(res, 403, { error: 'Local CLI only' });
     try {
+      if(req.url==='/planner-v67'){
+        if(req.headers.host!=='127.0.0.1:'+admin.address().port)return json(res,403,{error:'Loopback required'});
+        return json(res,200,{job:planningBridge.admin(await readJson(req,150000))});
+      }
       const body = await readJson(req);
       if(req.url==='/ci-report-v5'){
         const normalized=normalizeReport(body);

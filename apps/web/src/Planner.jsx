@@ -12,7 +12,7 @@ export function useProjectPlanner(project){
  if(lock.current)return false;lock.current=true;setBusy(true);setError('');setNotice('');
  try{const r=await api(base+'/planner/'+action,data);setState(r.planner);setNotice(phaseLabel[r.planner.phase]||'Plan guardado');return true}catch(e){setError(e.message);return false}finally{lock.current=false;setBusy(false)}
  }
- return {state,config,setConfig,ready,busy,error,setError,notice,setNotice,act,current:isCurrentPlan(state,project,config)};
+ return {state,setState,config,setConfig,ready,busy,error,setError,notice,setNotice,act,current:isCurrentPlan(state,project,config)};
 }
 function PlanFeedback({planner:p}){
  return <>{p.error&&<p role="alert" className="inline-error">{p.error}</p>}{p.notice&&<p role="status" className="planner-feedback">{p.notice}</p>}</>

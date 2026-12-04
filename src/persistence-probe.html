@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font:14px system-ui;margin:0;padding:16px}h2{font-size:18px}button{font:inherit;padding:10px;margin:4px;border:1px solid #888;border-radius:8px;background:transparent;color:inherit;cursor:pointer}button:disabled{opacity:.5;cursor:default}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:rgba(128,128,128,.1);padding:10px}</style></head>
+<body><h2>Agent Trigger Lab - persistencia v4</h2>
+<p>Diagnóstico de una instancia visual. Primero registra una señal inicial y luego envía un único ACK con un clic. Se comprobará si el componente sigue activo durante 30 segundos después del envío. No habrá nuevos mensajes automáticos ni reintentos.</p>
+<button id="start" disabled>Iniciar diagnóstico</button><button id="send" disabled>Enviar ACK y observar (30 s)</button><button id="stop" disabled>Detener diagnóstico</button>
+<p id="status" role="status">Esperando inicialización MCP Apps.</p><pre id="log"></pre>
+<script>
+(() => {
+  const el=id=>document.getElementById(id);
+  let ready=false, started=false, baseline=false, sent=false, stopped=false;
+  let seq=10, pending=null, messageId=null, timer=null, expiry=null, startedAt=0, sentAt=0, next=0;
+  const runId=crypto.randomUUID(), marks=[[5000,'after_5s'],[15000,'after_15s'],[30000,'after_30s']];
+  const post=m=>window.parent.postMessage({jsonrpc:'2.0',...m},'*');
+  const status=s=>{el('status').textContent=s;};
+  function log(s){el('log').textContent+=(el('log').textContent?'\n':'')+s;}
+  function buttons(){el('start').disabled=!ready||started||stopped;el('send').disabled=!baseline||sent||stopped;el('stop').disabled=!started||stopped;}
+  function stop(reason){stopped=true;clearTimeout(timer);clearTimeout(expiry);pending=null;buttons();if(reason){status(reason);log(reason);}}
+  function ping(phase){
+    if(stopped||pending)return;
+    pending={id:++seq,phase};
+    try{post({id:pending.id,method:'tools/call',params:{name:'persistence_probe_ping',arguments:{runId,phase}}});}
+    catch(e){stop('Error al consultar el host. Sin reintento.');}
+  }
+  function schedule(){
+    if(stopped)return;
+    if(next>=marks.length){stop('Diagnóstico completo: tres señales posteriores confirmadas.');return;}
+    const [offset,phase]=marks[next];
+    timer=setTimeout(()=>ping(phase),Math.max(0,sentAt+offset-Date.now()));
+  }
+  window.addEventListener('message',e=>{
+    if(e.source!==window.parent||e.data?.jsonrpc!=='2.0')return;
+    const m=e.data;
+    if(m.method==='ui/resource-teardown'){
+      stop('Host solicitó desmontaje.');
+      if(m.id!==undefined)post({id:m.id,result:{}});
+      return;
+    }
+    if(m.id===1&&!ready&&!stopped){
+      if(m.error||!m.result){stop('Inicialización rechazada.');return;}
+      post({method:'ui/notifications/initialized',params:{}});
+      ready=true;buttons();status('MCP Apps: conexión inicializada.');return;
+    }
+    if(messageId!==null&&m.id===messageId){
+      messageId=null;
+      if(stopped)return;
+      if(m.error||m.result?.isError){stop('Mensaje rechazado por el host. Sin reintento.');return;}
+      log('Host confirmó la solicitud de ACK.');return;
+    }
+    if(stopped||!pending||m.id!==pending.id)return;
+    const phase=pending.phase;pending=null;
+    const data=m.result?.structuredContent;
+    if(m.error||m.result?.isError||data?.runId!==runId||data?.phase!==phase){stop('Señal rechazada o respuesta no reconocida.');return;}
+    log(phase+' confirmado: '+data.serverTime);
+    if(phase==='before_send'){baseline=true;buttons();status('Línea base registrada. Pulsa Enviar ACK y observar.');return;}
+    next++;schedule();
+  });
+  el('start').addEventListener('click',e=>{
+    if(!e.isTrusted||!ready||started||stopped)return;
+    started=true;startedAt=Date.now();buttons();log('RUN '+runId);
+    status('Registrando línea base…');
+    expiry=setTimeout(()=>stop('Tiempo de autorización agotado.'),60000);
+    ping('before_send');
+  });
+  el('send').addEventListener('click',e=>{
+    if(!e.isTrusted||!baseline||sent||stopped||Date.now()-startedAt>=60000)return;
+    sent=true;sentAt=Date.now();buttons();clearTimeout(expiry);
+    expiry=setTimeout(()=>stop('Ventana de diagnóstico agotada.'),40000);
+    messageId=++seq;status('ACK solicitado. Observando la instancia durante 30 s.');
+    schedule();
+    try{post({id:messageId,method:'ui/message',params:{role:'user',content:[{type:'text',text:'Prueba manual autorizada de persistencia Agent Trigger Lab. Responde únicamente ACK-MCP-V4 '+runId+'. No ejecutes herramientas ni modifiques repositorios.'}]}});}
+    catch(e){stop('No se pudo solicitar el mensaje.');}
+  });
+  el('stop').addEventListener('click',()=>stop('Diagnóstico detenido por el usuario.'));
+  window.addEventListener('pagehide',()=>stop());
+  buttons();
+  post({id:1,method:'ui/initialize',params:{appInfo:{name:'persistence-probe',version:'4.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}});
+})();
+</script></body></html>

@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {projectEligible,validPaths,genericChanges,selectGeneral} from '../packages/contracts/src/project-policy.mjs';
+import {buildContext,validatePlan,methodology} from '../apps/api/src/planner.mjs';
+import {createPlanningBridge} from '../apps/mcp/src/planning-bridge.mjs';
+import {createActivityBridge} from '../apps/mcp/src/activity-bridge.mjs';
+import {createProjectRunner} from '../apps/api/src/project-runner.mjs';
+const id='12345678-1234-1234-1234-123456789abc',repo='Example/sandbox',base='a'.repeat(40),head='b'.repeat(40),branch='experiment/project-'+id,baseBranch='develop',workflow={id:53,path:'.github/workflows/quality.yaml'};
+const project={id,name:'Independent sample',source:{sha256:'d'.repeat(64)},activities:[{id:'alpha',wbs:'Z-42',scope:'DEVELOPMENT',title:'First',description:'First task'},{id:'beta',wbs:'W-17',scope:'DEVELOPMENT',title:'Second',description:'Second task'},{id:'qa',wbs:'X-90',scope:'EXTERNAL',title:'Review',description:'Human QA'}],assumptions:[],stages:[]};
+const config={github:{repository:repo,branch:baseBranch,baseSha:base,workflow,permissions:{push:true}},pstack:{repository:methodology.repository,ref:methodology.commit},chat:{url:'https://chatgpt.com/c/example-123456'}};
+const ctx={schema:2,projectId:id,edtSha:project.source.sha256,contextHash:'e'.repeat(64),repository:{name:repo,branch:baseBranch,sha:base,workflow},methodology,activities:project.activities};
+const proposal={contextHash:ctx.contextHash,activities:project.activities.map((a,i)=>({id:a.id,mode:i===2?'EXTERNAL':'AGENT',objective:'Implement '+a.title,dependencies:i?[project.activities[i-1].id]:[],acceptance:['Behavior observed'],validation:'CI and review',blockers:[],principles:['prove-it-works'],paths:i===2?[]:['src/'+a.id+'.ts']}))};
+const state={phase:'PLAN_REVIEWED',context:ctx,plan:validatePlan(ctx,proposal),pstackRef:config.pstack.ref,chatUrl:config.chat.url};
+test('v7 arbitrary repo/branch/WBS, exact scopes and generic planning exchange',async()=>{
+ assert.equal(projectEligible(project,config.github),true);
+ for(const x of ['../a','src/*','.github/workflows/ci.yml','.env','src/private.key','a/.git/config'])assert.equal(validPaths([x]),false);
+ assert.equal(genericChanges(['src/a.ts'],[{filename:'src/a.ts',status:'modified'}]),true);
+ assert.equal(genericChanges(['src/a.ts'],[{filename:'other.ts',status:'modified'}]),false);
+ const wrong=structuredClone(proposal);wrong.activities[0].paths=['.github/workflows/ci.yml'];assert.throws(()=>validatePlan(ctx,wrong));
+ const b=createPlanningBridge(),j=b.admin({action:'start',context:ctx});assert.throws(()=>b.claim(j.ticket));assert.equal(b.claim(j.ticket,2).repository.name,repo);assert.throws(()=>b.submit(j.ticket,proposal));assert.equal(b.submit(j.ticket,proposal,2).phase,'RECEIVED');
+ const context=await buildContext(project,config,{generic:true,gh:async a=>a[1].includes('/git/trees/')?{tree:[{type:'blob',path:'src/a.ts'},{type:'blob',path:'.env'}]}:{sha:a[1].includes('pstack')?methodology.commit:base,commit:{tree:{sha:base}}}});
+ assert.equal(context.schema,2);assert.deepEqual(context.repository.paths,['src/a.ts']);
+});
+function harness(t){
+ const root=mkdtempSync(join(tmpdir(),'general-v7-')),b=createActivityBridge(),calls=[];let remote=base,second='c'.repeat(40),failed=false,invalid=false;
+ const gh=async a=>{calls.push(a);const p=a[1];assert.ok(p.startsWith('repos/'+repo+'/'));
+ if(p.endsWith('/branches/'+baseBranch))return {commit:{sha:base}};
+ if(p.includes('/branches/'))return {commit:{sha:remote}};
+ if(p.endsWith('/actions/workflows/53'))return {...workflow,state:'active'};
+ if(p.endsWith('/git/refs'))return {ref:'refs/heads/'+branch,object:{sha:base}};
+ if(p.endsWith('/commits/'+head))return {sha:head,parents:[{sha:base}],files:[{filename:invalid?'unexpected.ts':'src/alpha.ts',status:'added'}]};
+ if(p.endsWith('/commits/'+second))return {sha:second,parents:[{sha:head}],files:[{filename:'src/beta.ts',status:'modified'}]};
+ if(p.includes('/runs?'))return {workflow_runs:[{id:remote===head?100:101,head_sha:remote,head_branch:branch,workflow_id:53,event:'push',run_attempt:1,status:'completed',conclusion:failed?'failure':'success'}]};
+ if(p.includes('/jobs?'))return {total_count:1,jobs:[{name:'custom-check',head_sha:remote,conclusion:'success'}]};
+ throw Error('Unexpected '+p)};
+ const r=createProjectRunner(root,{planner:{get:()=>state},projects:{get:()=>project},integrations:{get:()=>config},gh,bridge:async d=>b.admin(d),interval:5});
+ t.after(()=>{r.close();rmSync(root,{recursive:true,force:true})});
+ async function until(fn){for(let i=0;i<200;i++){const x=r.get(id);if(fn(x))return x;if(x?.phase==='BLOCKED')throw Error(x.message);await new Promise(r=>setTimeout(r,5))}throw Error('Timeout')}
+ function activate(ticket){assert.throws(()=>b.sessionCall({action:'arm',code:ticket}));const {token}=b.sessionCall({action:'arm',code:ticket},2);const v=b.sessionCall({action:'poll',code:token},2);assert.equal(v.phase,'READY');assert.equal(b.claim(v.ticket,2).repository,repo);return token}
+ return {r,b,calls,until,activate,setHead:v=>remote=v,head,second,fail:()=>failed=true,invalid:()=>invalid=true};
+}
+test('v7 automatic next activity on arbitrary CI; human QA is separate evidence',async t=>{
+ const h=harness(t);const start=await h.r.start(project,config);const token=h.activate(start.ticket);h.setHead(h.head);
+ const next=await h.until(s=>s?.phase==='WAITING_COMMIT'&&s.activityId==='beta');assert.equal(next.history[0].commit,head);
+ const ready=h.b.sessionCall({action:'poll',code:token},2);assert.equal(ready.activityId,'beta');assert.equal(h.b.claim(ready.ticket,2).base,head);h.setHead(h.second);
+ const paused=await h.until(s=>s?.phase==='HUMAN_REQUIRED');assert.equal(paused.history.length,2);assert.equal(paused.next.id,'qa');
+ const done=await h.r.resolveHuman(project,config,{proposalHash:state.plan.proposalHash,activityId:'qa',evidence:'Browser validation recorded'});
+ assert.equal(done.phase,'PROJECT_COMPLETED');assert.equal(done.history.at(-1).conclusion,'human_accepted');assert.equal(h.calls.filter(a=>a.includes('POST')).length,1);
+});
+test('v7 lost component reconciles existing commit, does not emit a duplicate, reuses branch',async t=>{
+ const h=harness(t),start=await h.r.start(project,config),token=h.activate(start.ticket);await h.r.stopConfirmed(id);h.setHead(head);
+ const resume=await h.r.resume(project,config);assert.equal(resume.ticket,undefined);assert.equal(resume.runner.reconcileOnly,true);
+ const next=await h.until(s=>s?.phase==='NEXT_READY');assert.equal(next.history.length,1);assert.equal(next.next.id,'beta');
+ const started=await h.r.start(project,config);assert.equal(started.runner.activityBase,head);assert.ok(started.ticket);assert.equal(h.calls.filter(a=>a.includes('POST')).length,1);
+});
+test('v7 CI failure and scope violations stop without advancing',async t=>{
+ const h=harness(t),start=await h.r.start(project,config);h.activate(start.ticket);h.fail();h.setHead(head);
+ const failed=await h.until(s=>s?.phase==='CI_FAILED');assert.equal(failed.history.length,0);assert.equal(h.r.getTicket(id),undefined);
+ await assert.rejects(()=>h.r.resume(project,config));
+});

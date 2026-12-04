@@ -44,6 +44,7 @@ export function createProjectRunner(root,{planner,projects,integrations,gh=ghDef
   const waiting=move(s,'WAITING_COMMIT',{message:'Esperando actividad autorizada en ChatGPT.'});tickets.set(id,ticket);schedule(id);return {runner:waiting,ticket}
  }
  async function prepare(s,n,{reconcile=false}={}){
+  const stored=read(s.projectId);if(closed||stored?.phase!==s.phase||stored.executionId!==s.executionId)fail('Estado cambió antes de preparar');
   const p=checked(s);if(n.phase!=='NEXT_READY'||!n.task)fail('No hay actividad ejecutable');
   const a=n.task,base=s.lastCommit||s.base;
   const prepared=move(s,'PREPARING',{executionId:randomUUID(),activityId:a.id,wbs:a.wbs,title:a.title,paths:a.paths,activityBase:base,commit:null,runId:null,conclusion:null,expiresAt:now()+ttl,next:null,message:null,reconcileOnly:reconcile});
@@ -97,7 +98,7 @@ export function createProjectRunner(root,{planner,projects,integrations,gh=ghDef
   locks.add(id);
   try{
    const p=check(project,config,old),g=config.github;
-   if(old){if(!await revoke(id))fail('No se confirmó revocación MCP');await bridge({action:'session-reset',projectId:id});return await prepare(old,choose(old,p))}
+   if(old){const session=await bridge({action:'session-status',projectId:id});if(session.busy)fail('Existe otra sesión MCP activa');if(!await revoke(id))fail('No se confirmó revocación MCP');await bridge({action:'session-reset',projectId:id});return await prepare(old,choose(old,p))}
    const status=await bridge({action:'session-status',projectId:id});if(status.busy||status.phase==='ACTIVE')fail('Existe otra sesión MCP activa');
    const branch='experiment/project-'+id;
    if(g.branch===branch)fail('La rama de trabajo coincide con la base');
@@ -119,8 +120,8 @@ export function createProjectRunner(root,{planner,projects,integrations,gh=ghDef
   const s=get(id);if(!s||!['STOPPED','EXPIRED','INTERRUPTED'].includes(s.phase))fail('Estado no reanudable sin revisión');
   locks.add(id);
   try{
-   const p=check(project,config,s),n=choose(s,p);if(n.phase!=='NEXT_READY'||s.activityId&&s.activityId!==n.task.id)fail('Actividad ya no coincide con el plan');
-   if(!await revoke(id))fail('No se confirmó revocación MCP');await bridge({action:'session-reset',projectId:id});
+   const p=check(project,config,s),n=choose(s,p);if(n.phase!=='NEXT_READY'||s.activityId&&!s.history.some(x=>x.activityId===s.activityId)&&s.activityId!==n.task.id)fail('Actividad ya no coincide con el plan');
+   const session=await bridge({action:'session-status',projectId:id});if(session.busy)fail('Existe otra sesión MCP activa');if(!await revoke(id))fail('No se confirmó revocación MCP');await bridge({action:'session-reset',projectId:id});
    const head=await checkRefs(s),expected=s.lastCommit||s.base;
    if(read(id)?.phase!==s.phase||closed)fail('Estado cambió');
    return await prepare(s,n,{reconcile:head!==expected});

@@ -21,9 +21,9 @@ export function createPlanningBridge({now=Date.now,ttl=600000}={}){
  return {...view(job.projectId),ticket};
  }
  function authorize(ticket){expire();if(!hex(ticket)||!job?.key||!timingSafeEqual(digest(ticket),job.key))fail()}
- function claim(ticket){authorize(ticket);if(job.phase!=='WAITING_CHAT')fail();job.phase='CLAIMED';return structuredClone(job.context)}
- function submit(ticket,proposal){
- authorize(ticket);if(job.phase!=='CLAIMED')fail();
+ function claim(ticket,protocol=1){authorize(ticket);if((job.context?.schema===2?2:1)!==protocol||job.phase!=='WAITING_CHAT')fail();job.phase='CLAIMED';return structuredClone(job.context)}
+ function submit(ticket,proposal,protocol=1){
+ authorize(ticket);if((job.context?.schema===2?2:1)!==protocol||job.phase!=='CLAIMED')fail();
  try{validatePlan(job.context,proposal)}catch{job.phase='REJECTED';delete job.context;delete job.key;throw Error('Propuesta rechazada por el validador. No se reintentará automáticamente.')}
  job.proposal=structuredClone(proposal);job.phase='RECEIVED';delete job.context;delete job.key;
  return {phase:'RECEIVED',contextHash:job.contextHash};

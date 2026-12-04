@@ -10,7 +10,7 @@ export function createActivityBridge({now=Date.now}={}){
  let job=null,session=null;
  const stopSession=(phase,reason=phase)=>{if(session){session.phase=phase;session.reason=reason;delete session.key;if(job?.context.projectId===session.projectId)job=null}};
  function checkSession(){if(session?.phase==='ACTIVE'&&(now()>=session.deadline||now()-session.lastSeen>180000))stopSession('EXPIRED',now()>=session.deadline?'SESSION_DEADLINE':'HEARTBEAT_TIMEOUT')}
- function sessionStatus(projectId){checkSession();return session?.projectId===projectId?{phase:session.phase,reason:session.reason,lastSeen:session.lastSeen,deadline:session.deadline,delivered:session.sent.length}: {phase:'NONE',busy:!!job||session?.phase==='ACTIVE'}}
+ function sessionStatus(projectId){checkSession();const busy=!!job&&job.context.projectId!==projectId||session?.phase==='ACTIVE'&&session.projectId!==projectId;return session?.projectId===projectId?{phase:session.phase,reason:session.reason,lastSeen:session.lastSeen,deadline:session.deadline,delivered:session.sent.length,busy}: {phase:'NONE',busy}}
  function expire(){if(job&&now()>=job.expiresAt)job=null}
  function admin(d){expire();checkSession();
  if(exact(d,['action','projectId'])&&id(d.projectId)&&d.action==='session-status')return sessionStatus(d.projectId);

@@ -38,7 +38,7 @@ export function selectActivity(project,config,state){
  return {...a,wbs:original.wbs,title:original.title,description:original.description};
 }
 export function createRunner(root,{planner,projects,integrations,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000,sequence=false}){
- const dir=join(root,'runner-v68'),timers=new Map(),locks=new Set(),live=new Map();let closed=false;
+ const dir=join(root,'runner-v68'),timers=new Map(),locks=new Set(),live=new Map(),tickets=new Map();let closed=false;
  const path=id=>{if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))fail('ID inválido');return join(dir,id+'.json')};
  function read(id){try{return JSON.parse(readFileSync(path(id),'utf8'))}catch(e){if(e.code==='ENOENT')return null;throw e}}
  function save(id,s){mkdirSync(dir,{recursive:true,mode:0o700});const p=path(id),tmp=p+'.'+randomUUID()+'.tmp';writeFileSync(tmp,JSON.stringify(s,null,2),{mode:0o600,flag:'wx'});renameSync(tmp,p);return s}
@@ -54,8 +54,8 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  const get=id=>{const s=read(id);if(s&&active.has(s.phase)&&!live.has(id))return move(s,'INTERRUPTED',{message:'Reinicio del backend. Seguimiento detenido; inspecciona la rama antes de otra operación.'});if(sequence&&s?.phase==='COMPLETED'){try{return queue(s)}catch(e){return move(s,'BLOCKED',{message:String(e.message).slice(0,200)})}}return s};
  function cancelTimer(id){if(timers.has(id))clearTimeout(timers.get(id));timers.delete(id)}
  async function revoke(id){try{await bridge({action:'cancel',projectId:id});return true}catch{return false}}
- function stop(id){const s=read(id);cancelTimer(id);live.delete(id);if(!s||!(active.has(s.phase)||s.phase==='NEXT_READY'))return s;const stopped=move(s,'STOPPED',{message:'Seguimiento cancelado. No revoca permisos de GitHub ni interrumpe un turno en curso.'});void revoke(id);return stopped}
- function finish(s,phase,patch){cancelTimer(s.projectId);live.delete(s.projectId);const result=move(s,phase,patch);void revoke(s.projectId);return result}
+ function stop(id){const s=read(id);cancelTimer(id);live.delete(id);tickets.delete(id);if(!s||!(active.has(s.phase)||s.phase==='NEXT_READY'))return s;const stopped=move(s,'STOPPED',{message:'Seguimiento cancelado. No revoca permisos de GitHub ni interrumpe un turno en curso.'});void revoke(id);return stopped}
+ function finish(s,phase,patch){cancelTimer(s.projectId);live.delete(s.projectId);tickets.delete(s.projectId);const result=move(s,phase,patch);void revoke(s.projectId);return result}
  function current(s){return !closed&&live.get(s.projectId)===s.executionId&&active.has(read(s.projectId)?.phase)}
  function verifyConfig(s){const p=projects.get(s.projectId),c=integrations.get(s.projectId),state=planner.get(s.projectId),a=selectActivity(p,c,state);if((!sequence&&a.id!==s.activityId)||!state.plan.activities.some(x=>x.id===s.activityId)||state.plan.proposalHash!==s.proposalHash||c.github.workflow.id!==s.workflowId)fail('Configuración o plan cambió')}
  const api=path=>gh(['api','repos/'+repo+'/'+path]);
@@ -73,7 +73,7 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  if(commit.sha!==head||commit.parents?.length!==1||commit.parents[0].sha!==(s.activityBase||PILOT_SHA)||!allowedChanges(s.wbs,commit.files)||(s.wbs==='T01.001'&&commit.files[0].status!=='modified'))fail('Commit fuera del alcance autorizado o padre incorrecto');
  const content=await api('contents/'+file+'?ref='+head);if(!current(s))return;
  if(content.encoding!=='base64'||typeof content.content!=='string'||(s.wbs==='T01.001'&&content.sha!==commit.files[0].sha)||!verifyContracts(Buffer.from(content.content,'base64').toString('utf8')))fail('Contratos no cumplen la comprobación independiente de tipos y documentación');
- const waiting=s.commit?s:move(s,'WAITING_CI',{commit:head,contractVerified:true});
+ tickets.delete(id);const waiting=s.commit?s:move(s,'WAITING_CI',{commit:head,contractVerified:true});
  const response=await api('actions/workflows/'+s.workflowId+'/runs?event=push&head_sha='+head+'&branch='+encodeURIComponent(s.branch)+'&per_page=10');if(!current(s))return;
  const runs=(response.workflow_runs||[]).filter(r=>r.head_sha===head&&r.head_branch===s.branch&&r.workflow_id===s.workflowId&&r.event==='push');
  if(runs.length>1||runs.some(r=>r.run_attempt!==1)||waiting.runId&&runs.length&&waiting.runId!==String(runs[0].id))fail('Ejecución CI ambigua o reejecutada');
@@ -87,7 +87,15 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  if(checks.length!==1)fail('CI sin evidencia de compilación y pruebas esperadas');
  verifyConfig(s);if(now()>=s.expiresAt)fail('Tiempo límite alcanzado antes de validar evidencia');
  const finalHead=await api('branches/'+encodeURIComponent(s.branch));if(!current(s))return;if(finalHead.commit?.sha!==head)fail('La rama cambió antes de completar');
- const done=finish(observed,'COMPLETED',{conclusion:'success',message:'Contratos preservados, alcance y CI comprobados. Aceptación funcional final queda para QA.'});if(sequence)queue(done);
+ const summary={conclusion:'success',message:'Contratos preservados, alcance y CI comprobados. Aceptación funcional final queda para QA.'};
+ if(!sequence){finish(observed,'COMPLETED',summary);return}
+ cancelTimer(id);live.delete(id);tickets.delete(id);
+ const next=queue(move(observed,'COMPLETED',summary));
+ await revoke(id);
+ if(closed||next.phase!=='NEXT_READY'||read(id)?.phase!=='NEXT_READY')return;
+ try{await start(projects.get(id),integrations.get(id))}catch(e){
+ const latest=read(id);if(latest?.phase==='NEXT_READY')move(latest,'BLOCKED',{message:'No se pudo preparar la siguiente actividad: '+String(e.message).slice(0,140)});
+ }
  }catch(e){if(sequence&&read(id)?.phase==='COMPLETED')move(read(id),'BLOCKED',{message:String(e.message).slice(0,200)});else if(current(s))finish(read(id),'BLOCKED',{message:e.code?'Consulta GitHub fallida. Revisa gh auth status y la rama.':String(e.message).slice(0,200)})}
  }
  function schedule(id){cancelTimer(id);if(closed||!live.has(id))return;const t=setTimeout(()=>{timers.delete(id);void tick(id)},interval);t.unref?.();timers.set(id,t)}
@@ -108,7 +116,7 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  await revoke(id);if(!current(s))fail('Solicitud cancelada');
  const {ticket}=await bridge({action:'start',context});if(!current(s)){await revoke(id);fail('Solicitud cancelada')}
  if(typeof ticket!=='string'||!/^[a-f0-9]{64}$/.test(ticket))fail('MCP no confirmó la solicitud');
- s=move(s,'WAITING_COMMIT');schedule(id);return {runner:s,ticket};
+ s=move(s,'WAITING_COMMIT');tickets.set(id,ticket);schedule(id);return {runner:s,ticket};
  }catch(e){if(current(s))finish(s,'BLOCKED',{message:'Inicio no confirmado. Inspecciona el registro; no se reintentará automáticamente.'});throw e}
  }
  async function start(project,config){
@@ -130,10 +138,11 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  const {ticket}=await bridge({action:'start',context});
  if(!current(s)){await revoke(id);fail('Solicitud cancelada')}
  if(typeof ticket!=='string'||!/^[a-f0-9]{64}$/.test(ticket))fail('MCP no confirmó la solicitud');
- s=move(s,'WAITING_COMMIT');schedule(id);return {runner:s,ticket};
+ s=move(s,'WAITING_COMMIT');tickets.set(id,ticket);schedule(id);return {runner:s,ticket};
  }catch(e){if(current(s))finish(s,'BLOCKED',{message:'Inicio no confirmado; inspecciona rama y servicios. No se repetirá automáticamente.'});throw e}
  }finally{locks.delete(id)}
  }
- function close(){closed=true;for(const id of live.keys())stop(id)}
- return {get,start,stop,close};
+ function close(){closed=true;for(const id of live.keys())stop(id);tickets.clear()}
+ function getTicket(id){const s=read(id);return s?.phase==='WAITING_COMMIT'&&now()<s.expiresAt?tickets.get(id):undefined}
+ return {get,start,stop,close,getTicket};
 }

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font:14px system-ui;margin:0;padding:16px}h2{font-size:18px}button{font:inherit;padding:10px;margin:4px;border:1px solid #888;border-radius:8px;background:transparent;color:inherit}button:disabled{opacity:.5}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style></head>
+<body><h2>Agent Trigger Lab - prueba de evento v3</h2>
+<p>Autoriza una sola solicitud ACK si llega un evento FAIL sintético nuevo durante los próximos 60 segundos. No se ejecutará código ni se modificarán repositorios. Mantén abierto este panel. Puedes cancelar antes del envío.</p>
+<button id="arm" disabled>Autorizar un evento FAIL (60 s)</button>
+<button id="cancel" disabled>Cancelar</button>
+<p id="status" role="status">Esperando inicialización MCP Apps.</p><pre id="report"></pre>
+<script>
+(() => {
+  const arm = document.getElementById('arm'), cancel = document.getElementById('cancel');
+  const status = document.getElementById('status'), reportEl = document.getElementById('report');
+  let ready=false, armed=false, spent=false, generation=0, deadline=0;
+  let pollTimer=null, expiryTimer=null, seq=10, pending=null, messageId=null, baseline=null;
+  const post = (message) => window.parent.postMessage({jsonrpc:'2.0',...message},'*');
+  const setStatus = (value) => {status.textContent=value;};
+  function buttons(){arm.disabled=!ready||armed||spent;cancel.disabled=!armed;}
+  function stop(reason){
+    generation++;armed=false;clearTimeout(pollTimer);clearTimeout(expiryTimer);
+    pollTimer=expiryTimer=null;pending=null;buttons();
+    if(reason)setStatus(reason);
+  }
+  function query(kind){
+    if(!armed||pending)return;
+    pending={id:++seq,kind,generation};
+    try{post({id:pending.id,method:'tools/call',params:{name:'get_latest_report',arguments:{}}});}
+    catch(e){stop('Error consultando al host. Prueba detenida.');}
+  }
+  function schedule(){if(armed)pollTimer=setTimeout(()=>query('poll'),5000);}
+  function sendAck(id){
+    if(!armed||spent||Date.now()>=deadline)return;
+    spent=true;stop();messageId=++seq;
+    setStatus('Evento FAIL detectado; se solicitó un único mensaje al host.');
+    try{post({id:messageId,method:'ui/message',params:{role:'user',content:[{type:'text',text:'Prueba autorizada de evento sintético de Agent Trigger Lab. Responde únicamente ACK-MCP-V3 '+id+'. No ejecutes herramientas ni modifiques repositorios.'}]}});}
+    catch(e){setStatus('No se pudo enviar el mensaje. No se reintentará.');}
+  }
+  window.addEventListener('message',event=>{
+    if(event.source!==window.parent||event.data?.jsonrpc!=='2.0')return;
+    const msg=event.data;
+    if(msg.method==='ui/resource-teardown'){stop('Panel cerrado.');if(msg.id!==undefined)post({id:msg.id,result:{}});return;}
+    if(msg.id===1&&!ready){
+      if(msg.error||!msg.result){setStatus('Inicialización rechazada.');return;}
+      post({method:'ui/notifications/initialized',params:{}});
+      ready=true;buttons();setStatus('MCP Apps: conexión inicializada.');return;
+    }
+    if(messageId!==null&&msg.id===messageId){
+      messageId=null;
+      setStatus(msg.error||msg.result?.isError?'El host rechazó el mensaje. No se reintentará.':'El host respondió. Comprueba si apareció ACK-MCP-V3 en el chat.');return;
+    }
+    if(!armed||!pending||msg.id!==pending.id||pending.generation!==generation)return;
+    const kind=pending.kind;pending=null;
+    if(Date.now()>=deadline){stop('Tiempo agotado. No se envió ningún mensaje.');return;}
+    if(msg.error||msg.result?.isError){stop('Consulta rechazada por el host. No se reintentará.');return;}
+    const value=msg.result?.structuredContent;
+    if(!value||!Object.hasOwn(value,'report')){stop('Respuesta de herramienta no reconocida. Prueba detenida.');return;}
+    const report=value.report;
+    reportEl.textContent=report?JSON.stringify(report,null,2):'Sin eventos';
+    if(kind==='baseline'){
+      baseline=report?.id??null;
+      setStatus('ARMADO: emite un nuevo FAIL desde PowerShell.');
+      schedule();return;
+    }
+    if(report?.source==='synthetic'&&report.taskId==='LAB-001'&&report.status==='FAIL'&&typeof report.id==='string'&&/^[0-9a-f-]{36}$/.test(report.id)&&report.id!==baseline){
+      sendAck(report.id);return;
+    }
+    schedule();
+  });
+  arm.addEventListener('click',event=>{
+    if(!event.isTrusted||!ready||armed||spent)return;
+    armed=true;generation++;deadline=Date.now()+60000;buttons();
+    setStatus('Consultando evento inicial. Espera a que diga ARMADO.');
+    expiryTimer=setTimeout(()=>stop('Tiempo agotado. No se envió ningún mensaje.'),60000);
+    query('baseline');
+  });
+  cancel.addEventListener('click',()=>stop('Prueba cancelada. No se envió ningún mensaje.'));
+  window.addEventListener('pagehide',()=>stop());
+  post({id:1,method:'ui/initialize',params:{appInfo:{name:'event-probe',version:'3.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}});
+})();
+</script></body></html>

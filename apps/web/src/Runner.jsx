@@ -4,22 +4,24 @@ export const runnerLabels={NEXT_READY:'Siguiente actividad preparada',HUMAN_REQU
 const active=s=>['PREPARING','WAITING_COMMIT','WAITING_CI'].includes(s?.phase);
 export function useRunner(project,planner,eligible){
  const base='projects/'+project.id+'/runner';
- const [state,setState]=useState(null),[session,setSession]=useState('NONE'),[ticket,setTicket]=useState(''),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [state,setState]=useState(null),[session,setSession]=useState('NONE'),[sessionInfo,setSessionInfo]=useState(null),[ticket,setTicket]=useState(''),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const alive=useRef(true),lock=useRef(null);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  async function call(action,data={}){
  if(lock.current&&!(action==='stop'&&lock.current.action==='status'))return;const op={action};lock.current=op;if(action!=='status')setBusy(true);
- try{const result=action==='status'?await api(base):await api(base+'/'+action,data);if(!alive.current||lock.current!==op)return;setState(result.runner);if(result.session)setSession(result.session);setReady(true);setError('');setTicket(result.runner?.phase==='WAITING_COMMIT'?(result.ticket||''):'')}
+ try{const result=action==='status'?await api(base):await api(base+'/'+action,data);if(!alive.current||lock.current!==op)return;setState(result.runner);if(result.session)setSession(result.session);if(result.sessionInfo)setSessionInfo(result.sessionInfo);setReady(true);setError('');setTicket(result.runner?.phase==='WAITING_COMMIT'?(result.ticket||''):'')}
  catch(e){if(alive.current&&lock.current===op){setError(e.message);setReady(false)}}finally{if(lock.current===op){lock.current=null;if(alive.current)setBusy(false)}}
  }
  useEffect(()=>{if(eligible&&planner.ready)call('status')},[eligible,planner.ready,base]);
  useEffect(()=>{if(!(active(state)||state?.phase==='NEXT_READY')||error)return;const t=setTimeout(()=>call('status'),2000);return()=>clearTimeout(t)},[state,error]);
- const canResume=eligible&&ready&&planner.current&&(state?.canResumeDependency===true||(['INTERRUPTED','EXPIRED','STOPPED'].includes(state?.phase)&&!state?.commit&&(!!state?.history?.length||state?.wbs==='T01.001')));
+ const generic=planner.state?.context?.schema===2&&!state?.wbs||state?.schema===2;
+ const canResume=eligible&&ready&&planner.current&&(generic?['INTERRUPTED','EXPIRED','STOPPED'].includes(state?.phase):(state?.canResumeDependency===true||(['INTERRUPTED','EXPIRED','STOPPED'].includes(state?.phase)&&!state?.commit&&(!!state?.history?.length||state?.wbs==='T01.001'))));
  function start(){if(canResume){if(window.confirm('Confirma que no hay una intervención previa de ChatGPT en curso ni un commit pendiente para esta actividad. Se comprobará que la rama no cambió antes de reanudar.'))call('resume');return}if(state?.phase==='NEXT_READY'){call('start');return}if(window.confirm('¿Autorizar el piloto TaskFlow en una rama aislada? La sesión se autoriza en el componente de ChatGPT. No se modifica main.'))call('start')}
- return {state,session,ticket,ready,busy,error,call,start,active:active(state)||state?.phase==='NEXT_READY',canStart:eligible&&ready&&planner.current&&!!planner.state?.plan&&!!planner.config.github?.permissions?.push&&(!state||state.phase==='NEXT_READY'||canResume)&&!busy&&!planner.busy};
+ return {state,session,sessionInfo,generic,ticket,ready,busy,error,call,start,active:active(state)||state?.phase==='NEXT_READY',canStart:eligible&&ready&&planner.current&&!!planner.state?.plan&&(!generic||planner.state.phase==='PLAN_REVIEWED')&&!!planner.config.github?.permissions?.push&&(!state||state.phase==='NEXT_READY'||canResume)&&!busy&&!planner.busy};
 }
 export function RunnerNotice({runner:r,chatUrl}){
  const s=r.state;
+ const [evidence,setEvidence]=useState('');
  const [selected,setSelected]=useState([]);
  useEffect(()=>setSelected([]),[s?.projectId,s?.proposalHash,s?.dependencyReview?.reviewedAt]);
  const candidates=s?.reviewCandidates||[];
@@ -32,16 +34,18 @@ export function RunnerNotice({runner:r,chatUrl}){
  {s?.phase==='HUMAN_REQUIRED'&&candidates.length>0&&<details open><summary>Revisar condiciones del plan (todas las actividades pendientes)</summary><p>Marca solo los textos que duplican las dependencias técnicas indicadas y no requieren credenciales, decisión ni aprobación externa. Las condiciones no marcadas seguirán bloqueando. Las marcadas exigirán CI aprobado de todas sus dependencias. No se cambia el plan original.</p>{candidates.map(c=><div key={key(c)} style={{padding:'8px 0'}}><label style={{display:'flex',gap:'8px',alignItems:'flex-start'}}><input type="checkbox" checked={selected.includes(key(c))} disabled={r.busy} onChange={e=>setSelected(old=>e.target.checked?[...old,key(c)]:old.filter(k=>k!==key(c)))}/><span><strong>{c.wbs} · {c.title}</strong><br/>{c.text}<br/><small>Depende de: {c.dependencyLabels.join(' / ')}</small></span></label></div>)}<button className="secondary" disabled={!chosen.length||r.busy} onClick={()=>{if(window.confirm('Confirmo que las condiciones seleccionadas son solo prerrequisitos técnicos y no requieren aprobación humana adicional. Las demás condiciones se mantienen.'))r.call('review-dependencies',{proposalHash:s.proposalHash,selections:chosen.map(({activityId,index,text})=>({activityId,index,text}))})}}>Guardar clasificación ({chosen.length})</button></details>}
  {s?.canResumeDependency&&<p>La dependencia técnica ya tiene evidencia CI. Presiona Play para verificar la rama y reanudar; no se repetirá la actividad aprobada.</p>}
  {s?.resolvedBlockers?.map(x=><p key={x.text}>Dependencia satisfecha: {x.text} · CI <a href={'https://github.com/'+s.repository+'/actions/runs/'+x.runId} target="_blank" rel="noreferrer">{x.runId}</a></p>)}
+ {s?.schema===2&&s.phase==='HUMAN_REQUIRED'&&s.next&&<div><p>Registra cómo se resolvió el impedimento o se aceptó la actividad humana. No se registra como CI aprobado.</p><textarea aria-label="Evidencia de intervención" value={evidence} onChange={e=>setEvidence(e.target.value)} maxLength={2000}/><button className="secondary" disabled={!evidence.trim()||r.busy} onClick={()=>{if(window.confirm('Confirmo que la intervención indicada ha sido resuelta y la evidencia es correcta.'))r.call('resolve-human',{proposalHash:s.proposalHash,activityId:s.next.id,evidence})}}>Registrar resolución</button></div>}
+ {r.sessionInfo?.reason&&<p>Sesión MCP: {r.sessionInfo.reason}</p>}
  {s?.next&&<p>Siguiente: {s.next.wbs} · {s.next.title}</p>}{s?.history?.length>0&&<p>{s.history.length} actividades con CI aprobado.</p>}
  {s?.phase==='NEXT_READY'&&<p>Presiona Play para preparar la solicitud de esta actividad. Activa la sesión en el componente de ChatGPT. Las siguientes solicitudes se prepararán al aprobarse su predecesora.</p>}
  {s?.phase==='WAITING_COMMIT'&&r.session==='ACTIVE'&&<p>Sesión de ChatGPT activa. Esperando desarrollo y CI; no se requiere otra solicitud manual.</p>}
- {s?.phase==='WAITING_COMMIT'&&r.session!=='ACTIVE'&&<><p>Activa una vez el panel de ejecución en la conversación asociada (open_taskflow_runner_v6102). Introduce el código de sesión y autoriza allí. Las siguientes actividades se prepararán después de CI aprobado.</p>{r.ticket?<div className="actions"><button className="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(r.ticket)}catch{window.prompt('Código de sesión',r.ticket)}}}>Copiar código de sesión</button><a className="secondary" href={chatUrl} target="_blank" rel="noreferrer">Abrir ChatGPT</a></div>:<p>Solicitud temporal no disponible; consulta el estado.</p>}</>}
- {s?.commit&&<p>Commit: <a href={'https://github.com/'+s.repository+'/commit/'+s.commit} target="_blank" rel="noreferrer"><code>{s.commit.slice(0,7)}</code></a> · {s.contractVerified?'Contratos comprobados':'Pendiente'}</p>}
+ {s?.phase==='WAITING_COMMIT'&&r.session!=='ACTIVE'&&<><p>Activa una vez el panel de ejecución en la conversación asociada ({s.schema===2?'open_project_runner_v7':'open_taskflow_runner_v6102'}). Introduce el código de sesión y autoriza allí. Las siguientes actividades se prepararán después de CI aprobado.</p>{r.ticket?<div className="actions"><button className="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(r.ticket)}catch{window.prompt('Código de sesión',r.ticket)}}}>Copiar código de sesión</button><a className="secondary" href={chatUrl} target="_blank" rel="noreferrer">Abrir ChatGPT</a></div>:<p>Solicitud temporal no disponible; consulta el estado.</p>}</>}
+ {s?.commit&&<p>Commit: <a href={'https://github.com/'+s.repository+'/commit/'+s.commit} target="_blank" rel="noreferrer"><code>{s.commit.slice(0,7)}</code></a> · {s.schema===2?'Alcance revisado':s.contractVerified?'Contratos comprobados':'Pendiente'}</p>}
  {s?.runId&&<p>CI: <a href={'https://github.com/'+s.repository+'/actions/runs/'+s.runId} target="_blank" rel="noreferrer">{s.runId}</a> · {s.conclusion||'En verificación'}</p>}
  </div>
 }
 export function activityExecution(activity,planning,state){
- if(state?.history?.some(x=>x.activityId===activity.id))return {...planning,status:'CI aprobado'};
+ if(state?.history?.some(x=>x.activityId===activity.id))return {...planning,status:state.history.find(x=>x.activityId===activity.id).conclusion==='human_accepted'?'Aceptada por usuario':'CI aprobado'};
  if(state?.next?.id===activity.id)return {...planning,status:runnerLabels[state.phase]||planning.status};
  if(state?.activityId!==activity.id)return planning;
  return {...planning,status:runnerLabels[state.phase]||planning.status};

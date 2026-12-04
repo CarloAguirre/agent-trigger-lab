@@ -7,7 +7,7 @@ const [cmd,id,...args]=process.argv.slice(2);
 const root=join(homedir(),'.agent-trigger-lab','v62');
 const gh=(args,input)=>execFileSync('gh',args,{input:input===undefined?undefined:JSON.stringify(input),encoding:'utf8',timeout:30000,maxBuffer:4*1024*1024,windowsHide:true,env:{...process.env,GH_PROMPT_DISABLED:'1'}});
 const api=(path,method='GET',input)=>JSON.parse(gh(['api','repos/'+REPO+'/'+path,'--method',method,...(input===undefined?[]:['--input','-'])],input));
-const readJson=path=>{const b=readFileSync(path);if(b.length>150000)throw Error('JSON exceeds limit');return JSON.parse(b.toString('utf8'));};
+const readJson=path=>{const b=readFileSync(path);if(b.length>1048576)throw Error('JSON exceeds limit');return JSON.parse(b.toString('utf8').replace(/^\uFEFF/,''));};
 let lock,file,s;
 const save=v=>{writeFileSync(file+'.tmp',JSON.stringify(v,null,2)+'\n',{mode:0o600});renameSync(file+'.tmp',file);return v;};
 const phase=p=>{if(s?.phase!==p)throw Error('Expected '+p+'; got '+s?.phase);};

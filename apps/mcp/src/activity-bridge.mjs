@@ -1,5 +1,6 @@
 import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
 import {PILOT_SHA,PILOT_EDT} from './planning-bridge.mjs';
+import {stages} from './taskflow-scope.mjs';
 const hash=s=>createHash('sha256').update(s).digest();
 const hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 const id=s=>typeof s==='string'&&/^[a-f0-9-]{36}$/.test(s);
@@ -10,7 +11,7 @@ export function createActivityBridge({now=Date.now}={}){
  function admin(d){expire();
  if(exact(d,['action','context'])&&d.action==='start'){
  const c=d.context;
- if(job||!id(c?.projectId)||c.edtSha!==PILOT_EDT||c.repository!=='CarloAguirre/agent_test_app'||c.base!==PILOT_SHA||c.branch!=='experiment/taskflow-'+c.projectId||c.wbs!=='T01.001'||c.path!=='packages/contracts/src/index.ts'||!Number.isSafeInteger(c.expiresAt)||c.expiresAt<=now()||c.expiresAt>now()+600000||Buffer.byteLength(JSON.stringify(c))>20000)throw Error('Invalid activity scope');
+ if(job||!id(c?.projectId)||c.edtSha!==PILOT_EDT||c.repository!=='CarloAguirre/agent_test_app'||!(/^[a-f0-9]{40}$/.test(c.base||''))||c.branch!=='experiment/taskflow-'+c.projectId||!Object.hasOwn(stages,c.wbs)||(c.wbs==='T01.001'?(c.base!==PILOT_SHA||c.path!=='packages/contracts/src/index.ts'):(JSON.stringify(c.paths)!==JSON.stringify([...stages[c.wbs].required,...stages[c.wbs].optional])))||!Number.isSafeInteger(c.expiresAt)||c.expiresAt<=now()||c.expiresAt>now()+600000||Buffer.byteLength(JSON.stringify(c))>20000)throw Error('Invalid activity scope');
  const ticket=randomBytes(32).toString('hex');job={context:structuredClone(c),key:hash(ticket),expiresAt:c.expiresAt};return {ticket};
  }
  if(exact(d,['action','projectId'])&&d.action==='cancel'&&id(d.projectId)){if(job?.context.projectId===d.projectId)job=null;return {cancelled:true}}

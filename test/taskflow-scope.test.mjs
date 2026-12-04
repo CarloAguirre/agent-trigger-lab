@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {nextTask,allowedChanges,stages} from '../apps/mcp/src/taskflow-scope.mjs';
+test('v6.9 advances only dependency-satisfied activities and stops for QA',()=>{
+ const project={activities:[{id:'a',wbs:'T01.001',scope:'DEVELOPMENT'},{id:'b',wbs:'T02.001',scope:'DEVELOPMENT'},{id:'q',wbs:'T03.002',scope:'EXTERNAL'}]};
+ const plan={activities:[{id:'a',mode:'AGENT',dependencies:[],blockers:[]},{id:'b',mode:'AGENT',dependencies:['a'],blockers:[]},{id:'q',mode:'EXTERNAL',dependencies:['b'],blockers:[]}]};
+ assert.equal(nextTask(project,plan,[]).task.id,'a');
+ assert.equal(nextTask(project,plan,[{activityId:'a'}]).task.id,'b');
+ assert.equal(nextTask(project,plan,[{activityId:'a'},{activityId:'b'}]).phase,'HUMAN_REQUIRED');
+ assert.equal(nextTask(project,{activities:[{...plan.activities[0],blockers:['API key']}]},[]).phase,'HUMAN_REQUIRED');
+});
+test('v6.9 exact stage scope preserves prior tests, CI and contracts',()=>{
+ for(const [wbs,rule] of Object.entries(stages)){
+ const files=rule.required.map(filename=>({filename,status:filename.includes('/test/')?'added':'modified'}));
+ assert.equal(allowedChanges(wbs,files),true);
+ assert.equal(allowedChanges(wbs,[...files,{filename:'.github/workflows/ci.yml',status:'modified'}]),false);
+ assert.equal(allowedChanges(wbs,files.slice(1)),false);
+ if(files.some(x=>x.filename.includes('/test/')))assert.equal(allowedChanges(wbs,files.map(x=>({...x,status:'modified'}))),false);
+ }
+});

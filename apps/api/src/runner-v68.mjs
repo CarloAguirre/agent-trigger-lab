@@ -6,6 +6,7 @@ import {randomUUID} from 'node:crypto';
 import ts from 'typescript';
 import {eligiblePilot,PILOT_SHA,PILOT_EDT} from '../../mcp/src/planning-bridge.mjs';
 import {validatePlan} from './planner.mjs';
+import {stages,allowedChanges,nextTask} from '../../mcp/src/taskflow-scope.mjs';
 const exec=promisify(execFile),repo='CarloAguirre/agent_test_app',file='packages/contracts/src/index.ts';
 const active=new Set(['PREPARING','WAITING_COMMIT','WAITING_CI']);
 const sha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x);
@@ -36,19 +37,27 @@ export function selectActivity(project,config,state){
  if(original?.wbs!=='T01.001'||original.scope!=='DEVELOPMENT'||a.mode!=='AGENT'||a.dependencies.length||a.blockers.length)fail('Primera actividad no elegible; requiere revisión.');
  return {...a,wbs:original.wbs,title:original.title,description:original.description};
 }
-export function createRunner(root,{planner,projects,integrations,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000}){
+export function createRunner(root,{planner,projects,integrations,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000,sequence=false}){
  const dir=join(root,'runner-v68'),timers=new Map(),locks=new Set(),live=new Map();let closed=false;
  const path=id=>{if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))fail('ID inválido');return join(dir,id+'.json')};
  function read(id){try{return JSON.parse(readFileSync(path(id),'utf8'))}catch(e){if(e.code==='ENOENT')return null;throw e}}
  function save(id,s){mkdirSync(dir,{recursive:true,mode:0o700});const p=path(id),tmp=p+'.'+randomUUID()+'.tmp';writeFileSync(tmp,JSON.stringify(s,null,2),{mode:0o600,flag:'wx'});renameSync(tmp,p);return s}
  function move(s,phase,patch={}){return save(s.projectId,{...s,...patch,phase,audit:[...s.audit,{phase,at:new Date(now()).toISOString()}]})}
- const get=id=>{const s=read(id);return s&&active.has(s.phase)&&!live.has(id)?move(s,'INTERRUPTED',{message:'Reinicio del backend. Seguimiento detenido; inspecciona la rama antes de otra operación.'}):s};
+ function history(s){return s.history||[]}
+ function completed(s){return {activityId:s.activityId,wbs:s.wbs,title:s.title,base:s.activityBase||s.base,commit:s.commit,runId:s.runId,conclusion:s.conclusion,contractVerified:s.contractVerified===true}}
+ function queue(s){
+  const p=projects.get(s.projectId),plan=planner.get(s.projectId);verifyConfig(s);
+  const done=history(s).some(x=>x.activityId===s.activityId)?history(s):[...history(s),completed(s)];
+  const n=nextTask(p,plan.plan,done);
+  return move(s,n.phase,{history:done,next:n.task?{id:n.task.id,wbs:n.task.wbs,title:n.task.title}:null,message:n.message||'Siguiente actividad seleccionada por dependencias. Inicia su turno explícito en ChatGPT.'});
+ }
+ const get=id=>{const s=read(id);if(s&&active.has(s.phase)&&!live.has(id))return move(s,'INTERRUPTED',{message:'Reinicio del backend. Seguimiento detenido; inspecciona la rama antes de otra operación.'});if(sequence&&s?.phase==='COMPLETED'){try{return queue(s)}catch(e){return move(s,'BLOCKED',{message:String(e.message).slice(0,200)})}}return s};
  function cancelTimer(id){if(timers.has(id))clearTimeout(timers.get(id));timers.delete(id)}
  async function revoke(id){try{await bridge({action:'cancel',projectId:id});return true}catch{return false}}
- function stop(id){const s=read(id);cancelTimer(id);live.delete(id);if(!s||!active.has(s.phase))return s;const stopped=move(s,'STOPPED',{message:'Seguimiento cancelado. No revoca permisos de GitHub ni interrumpe un turno en curso.'});void revoke(id);return stopped}
+ function stop(id){const s=read(id);cancelTimer(id);live.delete(id);if(!s||!(active.has(s.phase)||s.phase==='NEXT_READY'))return s;const stopped=move(s,'STOPPED',{message:'Seguimiento cancelado. No revoca permisos de GitHub ni interrumpe un turno en curso.'});void revoke(id);return stopped}
  function finish(s,phase,patch){cancelTimer(s.projectId);live.delete(s.projectId);const result=move(s,phase,patch);void revoke(s.projectId);return result}
  function current(s){return !closed&&live.get(s.projectId)===s.executionId&&active.has(read(s.projectId)?.phase)}
- function verifyConfig(s){const p=projects.get(s.projectId),c=integrations.get(s.projectId),state=planner.get(s.projectId),a=selectActivity(p,c,state);if(a.id!==s.activityId||state.plan.proposalHash!==s.proposalHash||c.github.workflow.id!==s.workflowId)fail('Configuración o plan cambió')}
+ function verifyConfig(s){const p=projects.get(s.projectId),c=integrations.get(s.projectId),state=planner.get(s.projectId),a=selectActivity(p,c,state);if((!sequence&&a.id!==s.activityId)||!state.plan.activities.some(x=>x.id===s.activityId)||state.plan.proposalHash!==s.proposalHash||c.github.workflow.id!==s.workflowId)fail('Configuración o plan cambió')}
  const api=path=>gh(['api','repos/'+repo+'/'+path]);
  async function tick(id){
  const s=read(id);if(!s||!current(s))return;
@@ -58,12 +67,12 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  const main=await api('branches/main');if(!current(s))return;if(main.commit?.sha!==PILOT_SHA)fail('main cambió durante el piloto');
  const head=(await api('branches/'+encodeURIComponent(s.branch))).commit?.sha;if(!current(s))return;
  if(!sha(head))fail('SHA de rama inválido');
- if(head===PILOT_SHA){if(s.commit)fail('La rama retrocedió');schedule(id);return}
+ if(head===(s.activityBase||PILOT_SHA)){if(s.commit)fail('La rama retrocedió');schedule(id);return}
  if(s.commit&&head!==s.commit)fail('La rama cambió después de detectar el commit');
  const commit=await api('commits/'+head);if(!current(s))return;
- if(commit.sha!==head||commit.parents?.length!==1||commit.parents[0].sha!==PILOT_SHA||commit.files?.length!==1||commit.files[0].filename!==file||commit.files[0].status!=='modified')fail('Commit fuera del alcance autorizado: un único archivo y padre exacto');
+ if(commit.sha!==head||commit.parents?.length!==1||commit.parents[0].sha!==(s.activityBase||PILOT_SHA)||!allowedChanges(s.wbs,commit.files)||(s.wbs==='T01.001'&&commit.files[0].status!=='modified'))fail('Commit fuera del alcance autorizado o padre incorrecto');
  const content=await api('contents/'+file+'?ref='+head);if(!current(s))return;
- if(content.encoding!=='base64'||typeof content.content!=='string'||content.sha!==commit.files[0].sha||!verifyContracts(Buffer.from(content.content,'base64').toString('utf8')))fail('Contratos no cumplen la comprobación independiente de tipos y documentación');
+ if(content.encoding!=='base64'||typeof content.content!=='string'||(s.wbs==='T01.001'&&content.sha!==commit.files[0].sha)||!verifyContracts(Buffer.from(content.content,'base64').toString('utf8')))fail('Contratos no cumplen la comprobación independiente de tipos y documentación');
  const waiting=s.commit?s:move(s,'WAITING_CI',{commit:head,contractVerified:true});
  const response=await api('actions/workflows/'+s.workflowId+'/runs?event=push&head_sha='+head+'&branch='+encodeURIComponent(s.branch)+'&per_page=10');if(!current(s))return;
  const runs=(response.workflow_runs||[]).filter(r=>r.head_sha===head&&r.head_branch===s.branch&&r.workflow_id===s.workflowId&&r.event==='push');
@@ -78,14 +87,35 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  if(checks.length!==1)fail('CI sin evidencia de compilación y pruebas esperadas');
  verifyConfig(s);if(now()>=s.expiresAt)fail('Tiempo límite alcanzado antes de validar evidencia');
  const finalHead=await api('branches/'+encodeURIComponent(s.branch));if(!current(s))return;if(finalHead.commit?.sha!==head)fail('La rama cambió antes de completar');
- finish(observed,'COMPLETED',{conclusion:'success',message:'Contratos comprobados y CI exitoso. Primera actividad completada; siguiente actividad aún no habilitada.'});
- }catch(e){if(current(s))finish(read(id),'BLOCKED',{message:e.code?'Consulta GitHub fallida. Revisa gh auth status y la rama.':String(e.message).slice(0,200)})}
+ const done=finish(observed,'COMPLETED',{conclusion:'success',message:'Contratos preservados, alcance y CI comprobados. Aceptación funcional final queda para QA.'});if(sequence)queue(done);
+ }catch(e){if(sequence&&read(id)?.phase==='COMPLETED')move(read(id),'BLOCKED',{message:String(e.message).slice(0,200)});else if(current(s))finish(read(id),'BLOCKED',{message:e.code?'Consulta GitHub fallida. Revisa gh auth status y la rama.':String(e.message).slice(0,200)})}
  }
  function schedule(id){cancelTimer(id);if(closed||!live.has(id))return;const t=setTimeout(()=>{timers.delete(id);void tick(id)},interval);t.unref?.();timers.set(id,t)}
+ async function continueTask(project,config,previous){
+ const id=project.id;verifyConfig(previous);
+ const plan=planner.get(id),n=nextTask(project,plan.plan,history(previous));
+ if(n.phase!=='NEXT_READY'||n.task.id!==previous.next?.id)fail('No hay siguiente actividad elegible');
+ const a=n.task,rule=stages[a.wbs],head=previous.commit;
+ if(!sha(head)||previous.conclusion!=='success')fail('Evidencia previa incompleta');
+ const main=await api('branches/main'),remote=await api('branches/'+encodeURIComponent(previous.branch)),prior=await api('actions/runs/'+previous.runId);
+ if(closed||read(id)?.phase!=='NEXT_READY')fail('Operación detenida');
+ if(main.commit?.sha!==PILOT_SHA||remote.commit?.sha!==head||prior.head_sha!==head||prior.head_branch!==previous.branch||prior.workflow_id!==previous.workflowId||prior.event!=='push'||prior.run_attempt!==1||prior.status!=='completed'||prior.conclusion!=='success')fail('Rama o evidencia previa cambió');
+ let s=move(previous,'PREPARING',{executionId:randomUUID(),activityId:a.id,wbs:a.wbs,title:a.title,activityBase:head,commit:null,runId:null,conclusion:null,contractVerified:false,next:null,message:null,expiresAt:now()+ttl});
+ live.set(id,s.executionId);
+ try{
+ const paths=[...rule.required,...rule.optional];
+ const context={projectId:id,edtSha:PILOT_EDT,repository:repo,branch:s.branch,base:head,wbs:a.wbs,paths,requiredPaths:rule.required,expiresAt:s.expiresAt,activity:a,methodology:plan.context.methodology,restrictions:[rule.instruction,'Un único commit directo sobre el SHA base indicado. Solo rutas autorizadas; todas las requiredPaths deben cambiar.','No modificar pruebas existentes, contratos, workflow, main ni desplegar. No iniciar otra tarea. Respetar confirmaciones GitHub.']};
+ await revoke(id);if(!current(s))fail('Solicitud cancelada');
+ const {ticket}=await bridge({action:'start',context});if(!current(s)){await revoke(id);fail('Solicitud cancelada')}
+ if(typeof ticket!=='string'||!/^[a-f0-9]{64}$/.test(ticket))fail('MCP no confirmó la solicitud');
+ s=move(s,'WAITING_COMMIT');schedule(id);return {runner:s,ticket};
+ }catch(e){if(current(s))finish(s,'BLOCKED',{message:'Inicio no confirmado. Inspecciona el registro; no se reintentará automáticamente.'});throw e}
+ }
  async function start(project,config){
- const id=project.id;if(closed||locks.has(id)||read(id))fail('Ya existe una ejecución o registro piloto. No se repite una publicación ambigua.');
+ const id=project.id;if(closed||locks.has(id))fail('Operación en curso');const previous=get(id);if(previous&&!(sequence&&previous.phase==='NEXT_READY'))fail('Ya existe una ejecución o registro piloto. No se repite una publicación ambigua.');
  locks.add(id);
  try{
+ if(previous)return await continueTask(project,config,previous);
  const plan=planner.get(id),a=selectActivity(project,config,plan),branch='experiment/taskflow-'+id;
  const main=await api('branches/main');if(main.commit?.sha!==PILOT_SHA)fail('main cambió desde la planificación');
  const workflow=await api('actions/workflows/'+config.github.workflow.id);if(workflow.path!=='.github/workflows/ci.yml'||workflow.state!=='active')fail('Workflow no disponible');

@@ -61,10 +61,11 @@ export function createProjectRunner(root,{planner,projects,integrations,gh=ghDef
   return await prepare(next,n);
  }
  async function tick(id){
-  const s=read(id);if(!s||!current(s))return;
+  let s=read(id);if(!s||!current(s))return;
   try{
    const p=checked(s),a=p.plan.activities.find(x=>x.id===s.activityId);if(!a||JSON.stringify(a.paths)!==JSON.stringify(s.paths))fail('Alcance cambió');
    const session=await bridge({action:'session-status',projectId:id});if(!current(s))return;
+   if(session.contextObservation&&JSON.stringify(session.contextObservation)!==JSON.stringify(s.contextObservation)){s=save({...s,contextObservation:session.contextObservation})}
    const head=await checkRefs(s);if(!current(s))return;
    if(head===s.activityBase){
     if(s.commit)fail('La rama retrocedió');

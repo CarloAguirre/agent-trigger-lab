@@ -1,16 +1,18 @@
 import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
 import {PILOT_EDT,pilotBase} from '../../../packages/contracts/src/pilot-targets.mjs';
 import {stages} from './taskflow-scope.mjs';
+import {contextWarningThreshold,observePayload,contextObservation} from '../../../packages/contracts/src/context-observation.mjs';
 import {isRepository,isSha,validPaths} from '../../../packages/contracts/src/project-policy.mjs';
 const hash=s=>createHash('sha256').update(s).digest();
 const hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 const id=s=>typeof s==='string'&&/^[a-f0-9-]{36}$/.test(s);
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
-export function createActivityBridge({now=Date.now}={}){
+export function createActivityBridge({now=Date.now,warningThreshold=contextWarningThreshold(process.env.AGENT_CONTEXT_WARNING_TOKENS)}={}){
+ const threshold=contextWarningThreshold(warningThreshold);
  let job=null,session=null;
  const stopSession=(phase,reason=phase)=>{if(session){session.phase=phase;session.reason=reason;delete session.key;if(job?.context.projectId===session.projectId)job=null}};
  function checkSession(){if(session?.phase==='ACTIVE'&&(now()>=session.deadline||now()-session.lastSeen>180000))stopSession('EXPIRED',now()>=session.deadline?'SESSION_DEADLINE':'HEARTBEAT_TIMEOUT')}
- function sessionStatus(projectId){checkSession();const busy=!!job&&job.context.projectId!==projectId||session?.phase==='ACTIVE'&&session.projectId!==projectId;return session?.projectId===projectId?{phase:session.phase,reason:session.reason,lastSeen:session.lastSeen,deadline:session.deadline,delivered:session.sent.length,busy}: {phase:'NONE',busy}}
+ function sessionStatus(projectId){checkSession();const busy=!!job&&job.context.projectId!==projectId||session?.phase==='ACTIVE'&&session.projectId!==projectId;return session?.projectId===projectId?{phase:session.phase,reason:session.reason,lastSeen:session.lastSeen,deadline:session.deadline,delivered:session.sent.length,busy,...(session.protocol===2?{contextObservation:contextObservation(session,threshold)}:{})}: {phase:'NONE',busy}}
  function expire(){if(job&&now()>=job.expiresAt)job=null}
  function admin(d){expire();checkSession();
  if(exact(d,['action','projectId'])&&id(d.projectId)&&d.action==='session-status')return sessionStatus(d.projectId);
@@ -26,13 +28,13 @@ export function createActivityBridge({now=Date.now}={}){
  if(exact(d,['action','projectId'])&&d.action==='cancel'&&id(d.projectId)){if(job?.context.projectId===d.projectId)job=null;return {cancelled:true}}
  throw Error('Invalid activity request');
  }
- function claim(ticket,protocol=1){expire();checkSession();if(!job||(job.context.schema===2?2:1)!==protocol||(protocol===2&&(!job.dispatched||session?.phase!=='ACTIVE'))||!hex(ticket)||!timingSafeEqual(hash(ticket),job.key))throw Error('Unavailable');const c=job.context;job=null;return c}
+ function claim(ticket,protocol=1){expire();checkSession();if(!job||(job.context.schema===2?2:1)!==protocol||(protocol===2&&(!job.dispatched||session?.phase!=='ACTIVE'))||!hex(ticket)||!timingSafeEqual(hash(ticket),job.key))throw Error('Unavailable');const c=job.context;job=null;if(protocol===2&&session?.projectId===c.projectId){const measure=observePayload(c);session.bytes+=measure.bytes;session.estimatedTokens+=measure.estimatedTokens;session.claimed++}return c}
  function sessionCall(d,protocol=1){
  expire();checkSession();
  if(exact(d,['action','code'])&&d.action==='arm'){
   if(!job||(job.context.schema===2?2:1)!==protocol||job.dispatched||!hex(d.code)||!timingSafeEqual(hash(d.code),job.key)||session?.phase==='ACTIVE')throw Error('Unavailable');
   const token=randomBytes(32).toString('hex');
-  session={projectId:job.context.projectId,repository:job.context.repository,protocol,proposalHash:job.context.proposalHash,maxActivities:protocol===2?job.context.maxActivities:5,key:hash(token),phase:'ACTIVE',deadline:now()+3000000,lastSeen:now(),sent:[]};
+  session={projectId:job.context.projectId,repository:job.context.repository,protocol,proposalHash:job.context.proposalHash,maxActivities:protocol===2?job.context.maxActivities:5,key:hash(token),phase:'ACTIVE',deadline:now()+3000000,lastSeen:now(),startedAt:now(),sent:[],bytes:0,estimatedTokens:0,claimed:0};
   return {phase:'ACTIVE',token,repository:session.repository,maxActivities:session.maxActivities,deadline:session.deadline};
  }
  if(!exact(d,['action','code'])||!hex(d.code)||session?.phase!=='ACTIVE'||session.protocol!==protocol||!session.key||!timingSafeEqual(hash(d.code),session.key))return {phase:'STOPPED'};

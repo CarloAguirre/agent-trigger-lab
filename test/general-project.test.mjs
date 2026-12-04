@@ -8,6 +8,7 @@ import {buildContext,validatePlan,methodology} from '../apps/api/src/planner.mjs
 import {createPlanningBridge} from '../apps/mcp/src/planning-bridge.mjs';
 import {createActivityBridge} from '../apps/mcp/src/activity-bridge.mjs';
 import {createProjectRunner} from '../apps/api/src/project-runner.mjs';
+import {observePayload,buildHandoff,contextWarningThreshold} from '../packages/contracts/src/context-observation.mjs';
 const id='12345678-1234-1234-1234-123456789abc',repo='Example/sandbox',base='a'.repeat(40),head='b'.repeat(40),branch='experiment/project-'+id,baseBranch='develop',workflow={id:53,path:'.github/workflows/quality.yaml'};
 const project={id,name:'Independent sample',source:{sha256:'d'.repeat(64)},activities:[{id:'alpha',wbs:'Z-42',scope:'DEVELOPMENT',title:'First',description:'First task'},{id:'beta',wbs:'W-17',scope:'DEVELOPMENT',title:'Second',description:'Second task'},{id:'qa',wbs:'X-90',scope:'EXTERNAL',title:'Review',description:'Human QA'}],assumptions:[],stages:[]};
 const config={github:{repository:repo,branch:baseBranch,baseSha:base,workflow,permissions:{push:true}},pstack:{repository:methodology.repository,ref:methodology.commit},chat:{url:'https://chatgpt.com/c/example-123456'}};
@@ -46,7 +47,7 @@ function harness(t){
 }
 test('v7 automatic next activity on arbitrary CI; human QA is separate evidence',async t=>{
  const h=harness(t);const start=await h.r.start(project,config);const token=h.activate(start.ticket);h.setHead(h.head);
- const next=await h.until(s=>s?.phase==='WAITING_COMMIT'&&s.activityId==='beta');assert.equal(next.history[0].commit,head);
+ const next=await h.until(s=>s?.phase==='WAITING_COMMIT'&&s.activityId==='beta');assert.equal(next.history[0].commit,head);assert.equal(next.contextObservation.claimed,1);assert.ok(next.contextObservation.estimatedTokens>0);
  const ready=h.b.sessionCall({action:'poll',code:token},2);assert.equal(ready.activityId,'beta');assert.equal(h.b.claim(ready.ticket,2).base,head);h.setHead(h.second);
  const paused=await h.until(s=>s?.phase==='HUMAN_REQUIRED');assert.equal(paused.history.length,2);assert.equal(paused.next.id,'qa');
  const done=await h.r.resolveHuman(project,config,{proposalHash:state.plan.proposalHash,activityId:'qa',evidence:'Browser validation recorded'});
@@ -74,4 +75,18 @@ test('v7 rejects a commit outside the approved file list even if CI would pass',
  const h=harness(t),start=await h.r.start(project,config);h.activate(start.ticket);h.invalid();h.setHead(head);
  await assert.rejects(()=>h.until(s=>s?.phase==='CI_FAILED'),/fuera del alcance/);
  assert.equal(h.r.get(id).phase,'BLOCKED');assert.equal(h.r.get(id).history.length,0);
+});
+
+test('context observation counts only claimed payloads; no duplicate charge and no secrets in status',async t=>{
+ const h=harness(t),start=await h.r.start(project,config);const {token}=h.b.sessionCall({action:'arm',code:start.ticket},2);
+ const ready=h.b.sessionCall({action:'poll',code:token},2);
+ const status=()=>h.b.admin({action:'session-status',projectId:id}).contextObservation;
+ assert.equal(status().requests,1);assert.equal(status().claimed,0);
+ const payload=h.b.claim(ready.ticket,2);assert.equal(status().claimed,1);assert.equal(status().bytes,observePayload(payload).bytes);
+ assert.throws(()=>h.b.claim(ready.ticket,2));assert.equal(status().claimed,1);
+ assert.equal(status().estimatedTokens,Math.ceil(status().bytes/4));assert.equal(JSON.stringify(status()).includes(token),false);
+ assert.equal(contextWarningThreshold('bad'),12000);assert.equal(contextWarningThreshold('1000'),1000);
+ await h.r.stopConfirmed(id);
+ const stopped=h.r.get(id),handoff=buildHandoff({...stopped,ticket:start.ticket,token});
+ assert.equal(handoff.branch,branch);assert.equal(handoff.lastVerifiedSha,base);assert.ok(!JSON.stringify(handoff).includes(start.ticket));assert.ok(!JSON.stringify(handoff).includes(token));assert.equal(buildHandoff({...stopped,phase:'WAITING_COMMIT'}),null);
 });

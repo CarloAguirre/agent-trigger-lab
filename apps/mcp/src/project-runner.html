@@ -3,9 +3,13 @@ body{font:14px system-ui;margin:0;padding:16px;color:inherit}h2{font-size:18px;m
 </style></head><body><h2>Agent Control Center · Sesión v7</h2><p>Autoriza las actividades AGENT restantes del plan revisado, en su rama aislada. Una solicitud por actividad, hasta 50 minutos. Si el componente se pierde, reanuda explícitamente desde el panel local; no se repite una solicitud automáticamente. Solo tras CI aprobado se solicita la siguiente. Se respetan las confirmaciones del host. Stop cancela nuevas solicitudes, no un turno o commit ya iniciado. Mantén abierto este componente.</p><label for="code">Código de sesión del panel local</label><input id="code" type="password" autocomplete="off" spellcheck="false"><button id="arm" disabled>Autorizar ejecución</button><button id="stop" disabled>Stop</button><p id="status" role="status">Inicializando…</p><script>
 (()=>{
 const code=document.getElementById('code'),arm=document.getElementById('arm'),stop=document.getElementById('stop'),status=document.getElementById('status');
+const probe=document.getElementById('panel-probe'),probeStatus=document.getElementById('panel-probe-status');
+let probePending=false,probeSpent=false,probeTimer=null;
 let ready=false,active=false,spent=false,token='',repository='',maxActivities=0,deadline=0,seq=10,pending=null,timer=null,timeout=null;const sent=new Set();
 const post=m=>window.parent.postMessage({jsonrpc:'2.0',...m},'*');
-const buttons=()=>{arm.disabled=!ready||active||spent;stop.disabled=!active;code.disabled=spent};
+const buttons=()=>{arm.disabled=!ready||active||spent||probePending;stop.disabled=!active;code.disabled=spent||probePending;if(probe)probe.disabled=!ready||active||spent||probePending||probeSpent};
+function finishProbe(message){clearTimeout(probeTimer);probePending=false;if(probeStatus)probeStatus.textContent=message;buttons()}
+if(probe)probe.addEventListener('click',e=>{if(!e.isTrusted||!ready||active||spent||probePending||probeSpent)return;probeSpent=true;probePending=true;buttons();probeStatus.textContent='Solicitando un único mensaje de prueba…';probeTimer=setTimeout(()=>finishProbe('Sin confirmación del host. No se reintentará.'),30000);try{post({id:'conversation-panel-ack',method:'ui/message',params:{role:'user',content:[{type:'text',text:'Prueba manual del Conversation Panel de Agent Control Center. Responde únicamente ACK-PANEL-V72. No utilices herramientas ni modifiques repositorios.'}]}})}catch{finishProbe('No se pudo solicitar el mensaje.')}});
 function halt(reason,notify=true){const key=token;active=false;token='';pending=null;clearTimeout(timer);clearTimeout(timeout);buttons();if(reason)status.textContent=reason;if(notify&&key)try{post({id:++seq,method:'tools/call',params:{name:'control_project_session_v7',arguments:{action:'stop',code:key}}})}catch{}}
 function request(action,key){if(!active||pending)return;pending={id:++seq,kind:action};timeout=setTimeout(()=>halt('Sin respuesta del host. Detenido; no se reintentará.'),30000);try{post({id:pending.id,method:'tools/call',params:{name:'control_project_session_v7',arguments:{action,code:key}}})}catch{halt('Error de comunicación. Detenido.')}}
 function schedule(){if(active)timer=setTimeout(()=>{if(Date.now()>=deadline)halt('Sesión vencida.');else request('poll',token)},5000)}
@@ -18,8 +22,9 @@ function send(v){
 }
 window.addEventListener('message',e=>{
  if(e.source!==window.parent||e.data?.jsonrpc!=='2.0')return;const m=e.data;
- if(m.method==='ui/resource-teardown'){halt('Componente cerrado.');if(m.id!==undefined)post({id:m.id,result:{}});return}
+ if(m.method==='ui/resource-teardown'){ready=false;if(probePending)finishProbe('Panel cerrado.');halt('Componente cerrado.');if(m.id!==undefined)post({id:m.id,result:{}});return}
  if(m.id===1&&!ready){if(m.error||!m.result){halt('Inicialización rechazada.');return}post({method:'ui/notifications/initialized',params:{}});ready=true;buttons();status.textContent='Introduce el código y autoriza la sesión.';return}
+ if(m.id==='conversation-panel-ack'&&probePending){finishProbe(m.error||m.result?.isError?'El host rechazó la prueba. No se reintentará.':'Host respondió. Verifica ACK-PANEL-V72 en la conversación.');return}
  if(!active||!pending||m.id!==pending.id)return;
  const kind=pending.kind;pending=null;clearTimeout(timeout);
  if(m.error||m.result?.isError){halt('El host rechazó la operación. Detenido; no se reintentará.');return}
@@ -30,9 +35,9 @@ window.addEventListener('message',e=>{
  if(v?.phase==='WAITING'){schedule();return}
  halt('Sesión finalizada o detenida.',false);
 });
-arm.addEventListener('click',e=>{if(!e.isTrusted||!ready||spent||!(/^[a-f0-9]{64}$/.test(code.value.trim())))return;const key=code.value.trim();code.value='';spent=true;active=true;buttons();request('arm',key)});
+arm.addEventListener('click',e=>{if(!e.isTrusted||!ready||spent||probePending||!(/^[a-f0-9]{64}$/.test(code.value.trim())))return;const key=code.value.trim();code.value='';spent=true;active=true;buttons();request('arm',key)});
 stop.addEventListener('click',()=>halt('Detenida por el usuario.'));
-window.addEventListener('pagehide',()=>halt('Componente cerrado.'));
+window.addEventListener('pagehide',()=>{ready=false;if(probePending)finishProbe('Panel cerrado.');halt('Componente cerrado.')});
 post({id:1,method:'ui/initialize',params:{appInfo:{name:'project-runner',version:'7.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}});
 })();
 </script></body></html>

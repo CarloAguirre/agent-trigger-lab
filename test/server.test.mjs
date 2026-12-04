@@ -14,7 +14,17 @@ test('MCP lifecycle, synthetic event and isolation', async t => {
   const read=async()=> (await rpc('tools/call',{name:'get_latest_report'})).result.structuredContent.report;
   assert.equal((await rpc('initialize',{protocolVersion:'2025-11-25'})).result.protocolVersion,'2025-11-25');
   const listed=(await rpc('tools/list')).result.tools;
-  assert.equal(listed.length,20); // Two scoped planning-pilot tools added.
+  assert.equal(listed.length,21); // Independent Conversation Panel entrypoint.
+  const panel=listed.find(t=>t.name==='open_project_conversation_panel_v72');
+  assert.deepEqual(panel._meta['openai/ui'].entrypoints,[{type:'thread'}]);
+  assert.equal(panel._meta.ui.resourceUri,'ui://widget/project-conversation-panel-v72.html');
+  assert.equal(listed.find(t=>t.name==='open_project_runner_v7')._meta['openai/ui'],undefined);
+  assert.equal((await rpc('tools/call',{name:panel.name,arguments:{}})).result.structuredContent.probe,'conversation-panel-v72');
+  assert.equal((await rpc('tools/call',{name:panel.name,arguments:{code:'x'}})).error.code,-32602);
+  const panelResource=(await rpc('resources/read',{uri:panel._meta.ui.resourceUri})).result.contents[0];
+  assert.equal(panelResource.mimeType,'text/html;profile=mcp-app');
+  assert.match(panelResource.text,/id="panel-probe"/);
+  assert.doesNotMatch((await rpc('resources/read',{uri:'ui://widget/project-runner-v7.html'})).result.contents[0].text,/id="panel-probe"/);
   const repairV62=listed.find(t=>t.name==='get_repair_v62');
   assert.equal(repairV62.annotations.readOnlyHint,true);
   assert.equal((await rpc('tools/call',{name:'get_repair_v62',arguments:{taskId:'../private'}})).error.code,-32602);

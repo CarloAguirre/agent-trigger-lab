@@ -13,11 +13,17 @@
     "ci:watch": "node scripts/watch-ci.mjs",
     "repair:v61": "node scripts/repair-v61.mjs",
     "repair:v62": "node scripts/repair-v62.mjs",
-    "control": "node src/control-server.mjs"
+    "control": "npm run build:ui && node src/control-server.mjs",
+    "build:ui": "esbuild control-react/main.jsx --bundle --minify --outfile=control-react/dist/app.js --define:process.env.NODE_ENV=\\\"production\\\""
   },
   "dependencies": {
     "exceljs": "4.4.0",
     "jszip": "3.10.1",
-    "saxes": "6.0.0"
+    "saxes": "6.0.0",
+    "react": "19.2.3",
+    "react-dom": "19.2.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
   }
 }

@@ -8,6 +8,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {taskId,runId,task,publicState} from './repair-v62.mjs';
 import {publicState as publicV61} from './repair-v61.mjs';
+import {createProjects,summarize} from './project-workspace.mjs';
 const exec=promisify(execFile);
 const root=fileURLToPath(new URL('../',import.meta.url));
 const assets=new Map([['/',['index.html','text/html; charset=utf-8']],['/app.js',['app.js','text/javascript; charset=utf-8']],['/style.css',['style.css','text/css; charset=utf-8']]]);
@@ -18,6 +19,7 @@ function readState(path){const b=readFileSync(path);if(b.length>1048576)throw Er
 export function createControl({token=randomBytes(32).toString('hex'),port=8790,stateRoot=join(homedir(),'.agent-trigger-lab'),runner=async(args)=>exec(process.execPath,[join(root,'scripts/repair-v62.mjs'),...args],{cwd:root,timeout:150000,maxBuffer:1024*1024,windowsHide:true,env:{...process.env,GH_PROMPT_DISABLED:'1'}})}={}){
  if(!hash(token)||!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid control configuration');
  const origin='http://127.0.0.1:'+port,host='127.0.0.1:'+port,busy=new Set();
+ const projects=createProjects(stateRoot);let importing=false;
  const load=id=>{if(!taskId(id))throw Error('Invalid task ID');const s=readState(join(stateRoot,'v62',id+'.json'));if(s.task?.id!==id)throw Error('State ID mismatch');return s};
  const detail=id=>{const s=load(id);return {...publicState(s),objective:s.task.objective,criteria:s.task.cases,sources:s.sources??{},proposal:s.proposal??null}};
  function list(){
@@ -40,6 +42,25 @@ export function createControl({token=randomBytes(32).toString('hex'),port=8790,s
  if(!same(req.headers.authorization,'Bearer '+token))return send(res,401,{error:'Local session required'});
  if(req.method==='POST'&&req.headers.origin!==origin)return send(res,403,{error:'Same-origin action required'});
  try{
+ if(req.method==='GET'&&req.url==='/api/projects')return send(res,200,{projects:projects.list()});
+ const projectMatch=req.url.match(/^\/api\/projects\/([a-f0-9-]{36})$/);
+ if(req.method==='GET'&&projectMatch)return send(res,200,projects.get(projectMatch[1]));
+ if(req.method==='POST'&&req.url==='/api/projects/import'){
+ if(importing)return send(res,409,{error:'Ya hay una importación en curso'});
+ if(req.headers['content-type']!=='application/json')return send(res,400,{error:'Se requiere JSON'});
+ importing=true;let temp;
+ try{
+ let bytes=0;const parts=[];for await(const chunk of req){bytes+=chunk.length;if(bytes>12*1024*1024)throw Error('Archivo excede límite');parts.push(chunk)}
+ const d=JSON.parse(Buffer.concat(parts).toString('utf8'));
+ if(!exact(d,['name','filename','base64'])||typeof d.name!=='string'||!d.name.trim()||d.name.length>160||typeof d.filename!=='string'||!d.filename.toLowerCase().endsWith('.xlsx')||typeof d.base64!=='string'||!/^[A-Za-z0-9+/]+={0,2}$/.test(d.base64))throw Error('Solicitud de importación inválida');
+ const file=Buffer.from(d.base64,'base64');if(!file.length||file.length>8*1024*1024)throw Error('Máximo 8 MB');
+ temp=mkdtempSync(join(tmpdir(),'agent-edt-'));const target=join(temp,'import.xlsx');writeFileSync(target,file);
+ const result=await exec(process.execPath,['--max-old-space-size=256',join(root,'src/edt-worker.mjs'),target],{cwd:root,timeout:30000,maxBuffer:32*1024*1024,windowsHide:true});
+ const p=projects.save({name:d.name,filename:d.filename,...JSON.parse(result.stdout)});
+ return send(res,201,{project:summarize(p)});
+ }catch(e){return send(res,400,{error:'Importación rechazada: '+String(e.stderr||e.message).slice(0,300)})}
+ finally{importing=false;if(temp)rmSync(temp,{recursive:true,force:true})}
+ }
  if(req.method==='GET'&&req.url==='/api/template')return send(res,200,task(readState(join(root,'tasks','control-001.json'))));
  if(req.method==='GET'&&req.url==='/api/tasks')return send(res,200,{tasks:list(),busy:[...busy]});
  const match=req.url.match(/^\/api\/tasks\/([a-z0-9-]{1,40})(?:\/([a-z]+))?$/);

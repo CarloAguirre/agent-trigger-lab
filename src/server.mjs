@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { normalizeReport, validRunId } from './ci-report.mjs';
+import {load as loadRepairState,publicState as publicRepairState} from './repair-v61.mjs';
 
 const uri = 'ui://widget/trigger-lab.html';
 const widget = readFileSync(new URL('./widget.html', import.meta.url), 'utf8');
@@ -46,6 +47,7 @@ const mimeType = 'text/html;profile=mcp-app';
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
 const tools = [
+  {name:'get_repair_v61',title:'Consultar rectificación v6.1',description:'Consulta manual de evidencia sintética y fase de una rectificación supervisada. Solo lectura. No aplica cambios ni envía mensajes.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations},
   { name:'ci_probe_v5', title:'GitHub Actions v5', description:'Abre diagnóstico de una ejecución específica del workflow de laboratorio. Requiere autorización explícita para un único análisis. No modifica código.', inputSchema:{type:'object',properties:{},additionalProperties:false}, annotations, _meta:{ui:{resourceUri:ciUri},'openai/outputTemplate':ciUri} },
   { name:'get_ci_report_v5', title:'Consultar reporte CI v5', description:'Lee únicamente evidencia normalizada del workflow de diagnóstico, por ID de ejecución. No expone logs crudos ni secretos.', inputSchema:{type:'object',properties:{runId:{type:'string',pattern:'^[1-9][0-9]{0,19}$'}},required:['runId'],additionalProperties:false},annotations,_meta:{'openai/widgetAccessible':true} },
   { name: 'persistence_probe_v4', title: 'Diagnóstico de persistencia v4', description: 'Abre una prueba manual de persistencia visual con un único ACK autorizado y hasta tres consultas de diagnóstico posteriores. No encadena mensajes.', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations, _meta: { ui: { resourceUri: persistenceUri }, 'openai/outputTemplate': persistenceUri } },
@@ -94,6 +96,10 @@ export function createLab({log = console.log} = {}) {
           return result({content:[{type:'text',text:JSON.stringify(signal)}],structuredContent:signal});
         }
         if (typeof args !== 'object' || args === null || Array.isArray(args) || Object.keys(args).length) return error(-32602, 'No arguments expected');
+        if (msg.params?.name === 'get_repair_v61') {
+          let state; try { state=publicRepairState(loadRepairState()); } catch { return error(-32603,'Local state unavailable'); }
+          return result({content:[{type:'text',text:state?JSON.stringify(state):'No hay una rectificación v6.1 iniciada.'}],structuredContent:{state}});
+        }
         if (msg.params?.name === 'ci_probe_v5') return result({content:[{type:'text',text:'Diagnóstico CI v5: requiere autorización explícita y un ID de ejecución.'}],structuredContent:{probe:'ci-v5'}});
         if (msg.params?.name === 'persistence_probe_v4') return result({content:[{type:'text',text:'Diagnóstico de persistencia v4. Requiere clic explícito para iniciar y otro para enviar el único ACK.'}],structuredContent:{probe:'persistence-v4'}});
         if (msg.params?.name === 'event_probe_v3') return result({content: [{type:'text',text:'Prueba de evento v3: espera autorización explícita en el panel.'}],structuredContent:{probe:'event-v3'}});

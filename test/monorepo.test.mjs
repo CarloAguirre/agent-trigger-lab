@@ -62,7 +62,8 @@ test('v6.5.1 Vite serves independent React shell and proxies authenticated API w
  const webRoot=fileURLToPath(new URL('../apps/web/',import.meta.url));
  const config=(await import('../apps/web/vite.config.mjs')).default;
  const proxy=Object.fromEntries(Object.entries(config.server.proxy).map(([k,v])=>[k,{...v,target:'http://127.0.0.1:'+apiPort}]));
- vite=await createServer({...config,configFile:false,root:webRoot,server:{...config.server,port:webPort,proxy,hmr:false,watch:null}});
+ // This test checks HTTP routing, not dependency prebundling. Do not start a background scan that can race server teardown.
+ vite=await createServer({...config,configFile:false,root:webRoot,optimizeDeps:{noDiscovery:true,include:[]},server:{...config.server,port:webPort,proxy,hmr:false,watch:null}});
  await vite.listen();
  const origin='http://127.0.0.1:'+webPort;
  const shell=await fetch(origin+'/');assert.equal(shell.status,200);const html=await shell.text();assert.match(html,/src\/entry.jsx/);assert.ok(!html.includes(token));

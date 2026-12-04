@@ -1,6 +1,6 @@
 <!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
 body{font:14px system-ui;margin:0;padding:16px;color:inherit}h2{font-size:17px;margin:0 0 8px}p{line-height:1.5}button{font:inherit;padding:9px 12px;border:1px solid #888;border-radius:8px;background:transparent;color:inherit;cursor:pointer;margin:4px 4px 4px 0}button:disabled{opacity:.5;cursor:default}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:rgba(128,128,128,.1);padding:12px;border-radius:8px}#status{font-weight:600}</style>
-<h2>Agent Trigger Lab · v0.1</h2><p>Solo datos ficticios. La prueba automática espera un evento nuevo durante 60 segundos y solicita como máximo un mensaje, previa autorización expresa. No reintenta ni elude rechazos del host.</p>
+<h2>Agent Trigger Lab · v0.1.1</h2><p id="bridge-diagnostic" role="status">MCP Apps: pendiente de inicialización.</p><p>Solo datos ficticios. La prueba automática espera un evento nuevo durante 60 segundos y solicita como máximo un mensaje, previa autorización expresa. No reintenta ni elude rechazos del host.</p>
 <button id="refresh">Consultar evento</button><button id="manual">Enviar mensaje de prueba</button><button id="arm">Autorizar una prueba de evento (60 s)</button><button id="stop" disabled>Cancelar espera</button><p id="status" role="status">Iniciando…</p><pre id="report">Sin reporte</pre>
 <script>
 (() => {
@@ -35,5 +35,36 @@ body{font:14px system-ui;margin:0;padding:16px;color:inherit}h2{font-size:17px;m
   };
   window.addEventListener('pagehide',stop);
   show(host()?.toolOutput?.report); status(typeof host()?.sendFollowUpMessage==='function'?'Bridge de mensajes disponible; ejecución aún no validada.':'Bridge de mensajes no detectado.'); buttons();
+
+  // MCP Apps handshake: keep the existing legacy controls unchanged while
+  // isolating the mount timeout. No messages or tool calls are triggered here.
+  if(window.parent && window.parent !== window){
+    const diagnostic = document.getElementById('bridge-diagnostic');
+    const initId = 1;
+    let initialized = false;
+    diagnostic.textContent = 'MCP Apps: iniciando conexión…';
+    const initTimeout = setTimeout(()=>{
+      if(!initialized) diagnostic.textContent = 'MCP Apps: sin respuesta al saludo inicial.';
+    },8000);
+    window.addEventListener('message',event=>{
+      if(event.source !== window.parent) return;
+      const msg=event.data;
+      if(!msg || msg.jsonrpc!=='2.0') return;
+      if(msg.id===initId && !initialized){
+        clearTimeout(initTimeout);
+        if(msg.error){diagnostic.textContent='MCP Apps: inicialización rechazada.';return;}
+        if(!msg.result) return;
+        initialized=true;
+        window.parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*');
+        diagnostic.textContent='MCP Apps: conexión inicializada.';
+        const legacyAvailable=typeof host()?.callTool==='function' && typeof host()?.sendFollowUpMessage==='function';
+        status(legacyAvailable?'Bridge de mensajes disponible; ejecución aún no validada.':'MCP Apps conectado; controles legacy aún no disponibles.');
+      }
+      if(msg.method==='ui/notifications/tool-result' && Object.hasOwn(msg.params?.structuredContent ?? {},'report')){
+        show(msg.params.structuredContent.report);
+      }
+    });
+    window.parent.postMessage({jsonrpc:'2.0',id:initId,method:'ui/initialize',params:{appInfo:{name:'agent-trigger-lab',version:'0.1.1'},appCapabilities:{},protocolVersion:'2026-01-26'}},'*');
+  }
 })();
 </script></html>

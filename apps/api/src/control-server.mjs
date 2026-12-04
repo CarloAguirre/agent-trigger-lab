@@ -25,7 +25,7 @@ export function createControl({token=randomBytes(32).toString('hex'),port=8790,w
  if(!hash(token)||!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid control configuration');
  if(webOrigin!==null&&webOrigin!==WEB_ORIGIN)throw Error('Invalid web origin');
  const origin='http://127.0.0.1:'+port,host='127.0.0.1:'+port,busy=new Set();const allowed=new Set([origin,...(webOrigin?[webOrigin]:[])]);
- const projects=createProjects(stateRoot), integrations=createIntegrations(stateRoot,integrationOptions);const planner=createPlanner(stateRoot,integrationOptions);const channel=createPlanningChannel(planner);const execution=createRunner(stateRoot,{planner,projects,integrations,...integrationOptions,sequence:true});let importing=false;const planning=new Set();
+ const projects=createProjects(stateRoot), integrations=createIntegrations(stateRoot,integrationOptions);const planner=createPlanner(stateRoot,{...integrationOptions,generic:true});const channel=createPlanningChannel(planner,undefined,{generic:true});const execution=createRunner(stateRoot,{planner,projects,integrations,...integrationOptions,sequence:true});let importing=false;const planning=new Set();
  const load=id=>{if(!taskId(id))throw Error('Invalid task ID');const s=readState(join(stateRoot,'v62',id+'.json'));if(s.task?.id!==id)throw Error('State ID mismatch');return s};
  const detail=id=>{const s=load(id);return {...publicState(s),objective:s.task.objective,criteria:s.task.cases,sources:s.sources??{},proposal:s.proposal??null}};
  function list(){

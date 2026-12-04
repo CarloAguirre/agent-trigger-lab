@@ -1,5 +1,6 @@
 import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
 import {validatePlan} from '../../api/src/planner.mjs';
+import {validGeneralContext} from '../../../packages/contracts/src/project-policy.mjs';
 import {PILOT_EDT,pilotBase} from '../../../packages/contracts/src/pilot-targets.mjs';
 export {PILOT_EDT,PILOT_SHA,eligiblePilot} from '../../../packages/contracts/src/pilot-targets.mjs';
 const digest=s=>createHash('sha256').update(s).digest();
@@ -13,7 +14,7 @@ export function createPlanningBridge({now=Date.now,ttl=600000}={}){
  function view(id){expire();if(!job||job.projectId!==id)return null;return {projectId:id,phase:job.phase,expiresAt:job.expiresAt,contextHash:job.contextHash}}
  function start(context){
  expire();
- if(!context||!uuid(context.projectId)||!hex(context.contextHash)||context.edtSha!==PILOT_EDT||!pilotBase(context.repository?.name)||context.repository?.branch!=='main'||context.repository?.sha!==pilotBase(context.repository?.name)||context.activities?.length!==6||Buffer.byteLength(JSON.stringify(context))>100000)fail();
+ if(!context||!uuid(context.projectId)||!hex(context.contextHash)||!(validGeneralContext(context)||(context.edtSha===PILOT_EDT&&!!pilotBase(context.repository?.name)&&context.repository?.branch==='main'&&context.repository?.sha===pilotBase(context.repository?.name)&&context.activities?.length===6&&context.schema!==2))||Buffer.byteLength(JSON.stringify(context))>100000)fail();
  if(job&&['WAITING_CHAT','CLAIMED','RECEIVED'].includes(job.phase))throw Error('Ya existe una solicitud activa. Cancélala o espera su vencimiento.');
  const ticket=randomBytes(32).toString('hex');
  job={projectId:context.projectId,contextHash:context.contextHash,context:structuredClone(context),key:digest(ticket),phase:'WAITING_CHAT',expiresAt:now()+ttl};

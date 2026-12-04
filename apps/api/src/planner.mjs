@@ -3,6 +3,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {mkdirSync,readFileSync,writeFileSync,renameSync} from 'node:fs';
 import {join} from 'node:path';
+import {safePath,validPaths,projectEligible} from '../../../packages/contracts/src/project-policy.mjs';
 const exec=promisify(execFile);
 const ghRead=async args=>JSON.parse((await exec('gh',args,{timeout:20000,maxBuffer:4*1024*1024,windowsHide:true,env:{...process.env,GH_PROMPT_DISABLED:'1',GH_HOST:'github.com'}})).stdout);
 const hash=o=>createHash('sha256').update(JSON.stringify(o)).digest('hex');
@@ -22,11 +23,12 @@ export const methodology=Object.freeze({
  ],
  adaptation:'Selección auditada de principios; no runtime ni playbook autónomo. Sin subagentes, loops, ejecución o cambios de permisos.'
 });
-export async function buildContext(project,config,{gh=ghRead}={}){
+export async function buildContext(project,config,{gh=ghRead,generic=false}={}){
  const g=config.github,p=config.pstack;
  if(!g||!config.chat||!p)fail('Configura GitHub, ChatGPT Web y Pstack primero');
  if(!repo(g.repository)||!sha(g.baseSha)||!str(g.branch,250)||!Number.isSafeInteger(g.workflow?.id))fail('Configuración GitHub inválida');
  if(p.repository!==methodology.repository||!str(p.ref,250))fail('Usa el fork Pstack auditado');
+ if(generic&&!projectEligible(project,g))fail('Proyecto, referencia o workflow inválido');
  if(project.activities.length>100)fail('Piloto limitado a 100 actividades; divide el proyecto');
  const [target,source]=await Promise.all([gh(['api','repos/'+g.repository+'/commits/'+encodeURIComponent(g.branch)]),gh(['api','repos/'+p.repository+'/commits/'+encodeURIComponent(p.ref)])]);
  if(target.sha!==g.baseSha)fail('La rama base cambió. Reconfigura GitHub antes de planificar.');
@@ -34,8 +36,8 @@ export async function buildContext(project,config,{gh=ghRead}={}){
  if(!sha(target.commit?.tree?.sha))fail('Árbol GitHub inválido');
  const tree=await gh(['api','repos/'+g.repository+'/git/trees/'+target.commit.tree.sha+'?recursive=1']);
  if(tree.truncated||!Array.isArray(tree.tree))fail('Inventario incompleto');
- const paths=tree.tree.filter(x=>x.type==='blob'&&typeof x.path==='string'&&/^(?:apps\/|packages\/|README\.md$|AGENTS\.md$|package\.json$|\.github\/workflows\/)/.test(x.path)&&!/(?:^|\/)(?:\.env[^/]*|node_modules|dist|secrets?|credentials?)(?:\/|$)/i.test(x.path)&&!/(?:\.pem|\.key|\.pfx)$/i.test(x.path)).map(x=>x.path).slice(0,250);
- const context={schema:1,projectId:project.id,projectName:project.name,edtSha:project.source.sha256,repository:{name:g.repository,branch:g.branch,sha:g.baseSha,workflow:g.workflow,paths},methodology,activities:project.activities.map(a=>({id:a.id,wbs:a.wbs,row:a.row,title:a.title,role:a.role,scope:a.scope,stage:a.stage,description:a.description})),assumptions:project.assumptions,stages:project.stages};
+ const paths=generic?tree.tree.filter(x=>x.type==='blob'&&safePath(x.path)).map(x=>x.path).slice(0,500):tree.tree.filter(x=>x.type==='blob'&&typeof x.path==='string'&&/^(?:apps\/|packages\/|README\.md$|AGENTS\.md$|package\.json$|\.github\/workflows\/)/.test(x.path)&&!/(?:^|\/)(?:\.env[^/]*|node_modules|dist|secrets?|credentials?)(?:\/|$)/i.test(x.path)&&!/(?:\.pem|\.key|\.pfx)$/i.test(x.path)).map(x=>x.path).slice(0,250);
+ const context={schema:generic?2:1,projectId:project.id,projectName:project.name,edtSha:project.source.sha256,repository:{name:g.repository,branch:g.branch,sha:g.baseSha,workflow:g.workflow,paths},methodology,activities:project.activities.map(a=>({id:a.id,wbs:a.wbs,row:a.row,title:a.title,role:a.role,scope:a.scope,stage:a.stage,description:a.description})),assumptions:project.assumptions,stages:project.stages};
  if(Buffer.byteLength(JSON.stringify(context))>100000)fail('Contexto excede límite del piloto');
  return {...context,contextHash:hash(context)};
 }
@@ -43,11 +45,12 @@ export function validatePlan(context,proposal){
  if(!exact(proposal,['contextHash','activities'])||proposal.contextHash!==context.contextHash||!Array.isArray(proposal.activities)||proposal.activities.length!==context.activities.length)fail('Propuesta no coincide con el contexto o cobertura');
  const source=new Map(context.activities.map(a=>[a.id,a])),nodes=new Map(),allowed=new Set(methodology.principles.map(p=>p.id));
  for(const a of proposal.activities){
- if(!exact(a,['id','mode','objective','dependencies','acceptance','validation','blockers','principles'])||!source.has(a.id)||nodes.has(a.id))fail('Actividad desconocida, duplicada o con campos inválidos');
+ if(!exact(a,context.schema===2?['id','mode','objective','dependencies','acceptance','validation','blockers','principles','paths']:['id','mode','objective','dependencies','acceptance','validation','blockers','principles'])||!source.has(a.id)||nodes.has(a.id))fail('Actividad desconocida, duplicada o con campos inválidos');
  if(!['AGENT','MIXED','HUMAN','EXTERNAL'].includes(a.mode)||(source.get(a.id).scope==='EXTERNAL')!==(a.mode==='EXTERNAL'))fail('Clasificación incompatible con el equipo');
  if(!str(a.objective)||!str(a.validation)||!Array.isArray(a.dependencies)||a.dependencies.length>100||new Set(a.dependencies).size!==a.dependencies.length||a.dependencies.some(d=>d===a.id||!source.has(d)))fail('Objetivo, validación o dependencias inválidas');
  if(!Array.isArray(a.acceptance)||!a.acceptance.length||a.acceptance.length>12||a.acceptance.some(x=>!str(x))||!Array.isArray(a.blockers)||a.blockers.length>12||a.blockers.some(x=>!str(x)))fail('Criterios o impedimentos inválidos');
  if(!Array.isArray(a.principles)||!a.principles.length||a.principles.some(x=>!allowed.has(x))||new Set(a.principles).size!==a.principles.length)fail('Principios no auditados');
+ if(context.schema===2&&(a.mode==='AGENT'?!validPaths(a.paths):!Array.isArray(a.paths)||a.paths.length!==0))fail('Alcance de archivos inválido; solo AGENT puede declarar rutas exactas');
  nodes.set(a.id,a);
  }
  const done=new Set(),order=[];

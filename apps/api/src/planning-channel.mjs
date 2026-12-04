@@ -1,15 +1,17 @@
 import {eligiblePilot} from '../../mcp/src/planning-bridge.mjs';
 import {validatePlan} from './planner.mjs';
+import {projectEligible} from '../../../packages/contracts/src/project-policy.mjs';
 export {eligiblePilot};
 export async function callBridge(data){
  const r=await fetch('http://127.0.0.1:8788/planner-v67',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(5000)});
  if(!r.ok)throw Error('Canal MCP no disponible o solicitud rechazada. Comprueba los servicios; no reintentes a ciegas.');
  return (await r.json()).job;
 }
-export function createPlanningChannel(planner,bridge=callBridge){
+export function createPlanningChannel(planner,bridge=callBridge,{generic=false}={}){
+ const eligible=generic?projectEligible:eligiblePilot;
  function publicJob(job){if(!job)return null;const {proposal,...safe}=job;return safe}
  async function dispatch(project,config){
- if(!eligiblePilot(project,config.github))throw Error('Piloto limitado al EDT sintético TaskFlow y su commit inicial.');
+ if(!eligible(project,config.github))throw Error('Completa las integraciones y verifica que el proyecto tenga hasta 100 actividades.');
  const existing=await bridge({action:'status',projectId:project.id});
  if(['WAITING_CHAT','CLAIMED','RECEIVED'].includes(existing?.phase))throw Error('Ya existe una solicitud activa.');
  if(planner.get(project.id)?.plan)throw Error('Ya existe una propuesta; no se reemplaza automáticamente.');
@@ -21,7 +23,7 @@ export function createPlanningChannel(planner,bridge=callBridge){
  let state=planner.get(project.id);
  if(job?.phase==='RECEIVED'){
   try{
-   if(!eligiblePilot(project,config.github)||!state||state.context.contextHash!==job.contextHash)throw Error('El contexto cambió');
+   if(!eligible(project,config.github)||!state||state.context.contextHash!==job.contextHash)throw Error('El contexto cambió');
    const expected=validatePlan(state.context,job.proposal).proposalHash;
    if(state.phase==='CONTEXT_READY')state=planner.propose(project,config,job.proposal);
    else if(state.phase!=='AWAITING_REVIEW'||state.plan.proposalHash!==expected)throw Error('El plan cambió');

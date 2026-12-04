@@ -2,6 +2,7 @@ import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { normalizeReport, validRunId } from './ci-report.mjs';
 
 const uri = 'ui://widget/trigger-lab.html';
 const widget = readFileSync(new URL('./widget.html', import.meta.url), 'utf8');
@@ -39,10 +40,14 @@ const eventProbeHtml = readFileSync(new URL('./event-probe.html', import.meta.ur
 const persistenceUri = 'ui://widget/persistence-probe-v4.html';
 const persistenceHtml = readFileSync(new URL('./persistence-probe.html', import.meta.url), 'utf8');
 const persistencePhases = ['before_send','after_5s','after_15s','after_30s'];
+const ciUri = 'ui://widget/ci-probe-v5.html';
+const ciHtml = readFileSync(new URL('./ci-probe.html', import.meta.url), 'utf8');
 const mimeType = 'text/html;profile=mcp-app';
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
 const tools = [
+  { name:'ci_probe_v5', title:'GitHub Actions v5', description:'Abre diagnóstico de una ejecución específica del workflow de laboratorio. Requiere autorización explícita para un único análisis. No modifica código.', inputSchema:{type:'object',properties:{},additionalProperties:false}, annotations, _meta:{ui:{resourceUri:ciUri},'openai/outputTemplate':ciUri} },
+  { name:'get_ci_report_v5', title:'Consultar reporte CI v5', description:'Lee únicamente evidencia normalizada del workflow de diagnóstico, por ID de ejecución. No expone logs crudos ni secretos.', inputSchema:{type:'object',properties:{runId:{type:'string',pattern:'^[1-9][0-9]{0,19}$'}},required:['runId'],additionalProperties:false},annotations,_meta:{'openai/widgetAccessible':true} },
   { name: 'persistence_probe_v4', title: 'Diagnóstico de persistencia v4', description: 'Abre una prueba manual de persistencia visual con un único ACK autorizado y hasta tres consultas de diagnóstico posteriores. No encadena mensajes.', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations, _meta: { ui: { resourceUri: persistenceUri }, 'openai/outputTemplate': persistenceUri } },
   { name: 'persistence_probe_ping', title: 'Consultar reloj de diagnóstico', description: 'Devuelve la hora del servidor y registra en el log técnico una señal sintética identificada por runId y phase. No modifica datos de negocio.', inputSchema: { type: 'object', properties: { runId: {type:'string',pattern:'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'}, phase: {type:'string',enum:persistencePhases} }, required:['runId','phase'], additionalProperties:false }, annotations, _meta: { 'openai/widgetAccessible': true } },
   { name: 'event_probe_v3', title: 'Prueba de evento único v3', description: 'Abre una prueba de 60 segundos que requiere autorización explícita en el panel. Solo observa eventos FAIL sintéticos y solicita un ACK como máximo. No ejecuta cambios.', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations, _meta: { ui: { resourceUri: eventProbeUri }, 'openai/outputTemplate': eventProbeUri } },
@@ -57,6 +62,7 @@ async function readJson(req) {
 }
 export function createLab({log = console.log} = {}) {
   let report = null;
+  const ciReports = new Map();
   const mcp = http.createServer(async (req, res) => {
     if (req.url === '/health' && req.method === 'GET') return json(res, 200, { ok: true });
     if (req.url !== '/mcp') return json(res, 404, { error: 'not found' });
@@ -70,12 +76,17 @@ export function createLab({log = console.log} = {}) {
       case 'initialize': return result({ protocolVersion: versions.includes(msg.params?.protocolVersion) ? msg.params.protocolVersion : versions[0], serverInfo: { name: 'agent-trigger-lab', version: '0.1.0' }, capabilities: { tools: {}, resources: {} } });
       case 'ping': return result({});
       case 'tools/list': return result({ tools });
-      case 'resources/list': return result({ resources: [{ uri, name: 'Trigger lab', mimeType }, { uri: probeUri, name: 'Render probe', mimeType }, { uri: eventProbeUri, name: 'Event probe v3', mimeType }, { uri: persistenceUri, name: 'Persistence probe v4', mimeType }] });
+      case 'resources/list': return result({ resources: [{ uri, name: 'Trigger lab', mimeType }, { uri: probeUri, name: 'Render probe', mimeType }, { uri: eventProbeUri, name: 'Event probe v3', mimeType }, { uri: persistenceUri, name: 'Persistence probe v4', mimeType }, { uri: ciUri, name: 'CI probe v5', mimeType }] });
       case 'resources/templates/list': return result({ resourceTemplates: [] });
-      case 'resources/read': if (msg.params?.uri === persistenceUri) return result({ contents: [{ uri: persistenceUri, mimeType, text: persistenceHtml }] }); if (msg.params?.uri === eventProbeUri) return result({ contents: [{ uri: eventProbeUri, mimeType, text: eventProbeHtml }] }); if (msg.params?.uri === probeUri) return result({ contents: [{ uri: probeUri, mimeType, text: probeHtml }] }); return msg.params?.uri === uri ? result({ contents: [{ uri, mimeType, text: widget, _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] } }, 'openai/widgetDescription': 'Panel de prueba de eventos sintéticos de CI' } }] }) : error(-32602, 'Unknown resource');
+      case 'resources/read': if (msg.params?.uri === ciUri) return result({contents:[{uri:ciUri,mimeType,text:ciHtml}]}); if (msg.params?.uri === persistenceUri) return result({ contents: [{ uri: persistenceUri, mimeType, text: persistenceHtml }] }); if (msg.params?.uri === eventProbeUri) return result({ contents: [{ uri: eventProbeUri, mimeType, text: eventProbeHtml }] }); if (msg.params?.uri === probeUri) return result({ contents: [{ uri: probeUri, mimeType, text: probeHtml }] }); return msg.params?.uri === uri ? result({ contents: [{ uri, mimeType, text: widget, _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] } }, 'openai/widgetDescription': 'Panel de prueba de eventos sintéticos de CI' } }] }) : error(-32602, 'Unknown resource');
       case 'tools/call': {
         if (!tools.some(t => t.name === msg.params?.name)) return error(-32602, 'Unknown tool');
         const args = msg.params?.arguments ?? {};
+        if (msg.params?.name === 'get_ci_report_v5') {
+          if (!args || typeof args!=='object' || Array.isArray(args) || Object.keys(args).length!==1 || !validRunId(args.runId)) return error(-32602,'Invalid run ID');
+          const ciReport=ciReports.get(args.runId)??null;
+          return result({content:[{type:'text',text:ciReport?JSON.stringify(ciReport):'Reporte CI todavía no disponible.'}],structuredContent:{report:ciReport}});
+        }
         if (msg.params?.name === 'persistence_probe_ping') {
           if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length !== 2 || typeof args.runId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(args.runId) || !persistencePhases.includes(args.phase)) return error(-32602, 'Invalid diagnostic signal');
           const signal = {runId:args.runId,phase:args.phase,serverTime:new Date().toISOString()};
@@ -83,6 +94,7 @@ export function createLab({log = console.log} = {}) {
           return result({content:[{type:'text',text:JSON.stringify(signal)}],structuredContent:signal});
         }
         if (typeof args !== 'object' || args === null || Array.isArray(args) || Object.keys(args).length) return error(-32602, 'No arguments expected');
+        if (msg.params?.name === 'ci_probe_v5') return result({content:[{type:'text',text:'Diagnóstico CI v5: requiere autorización explícita y un ID de ejecución.'}],structuredContent:{probe:'ci-v5'}});
         if (msg.params?.name === 'persistence_probe_v4') return result({content:[{type:'text',text:'Diagnóstico de persistencia v4. Requiere clic explícito para iniciar y otro para enviar el único ACK.'}],structuredContent:{probe:'persistence-v4'}});
         if (msg.params?.name === 'event_probe_v3') return result({content: [{type:'text',text:'Prueba de evento v3: espera autorización explícita en el panel.'}],structuredContent:{probe:'event-v3'}});
         if (msg.params?.name === 'render_probe') return result({content: [{type:'text',text:'Prueba visual v2; permite enviar un único ACK mediante un clic explícito.'}],structuredContent:{probe:'render-v2'}});
@@ -91,12 +103,20 @@ export function createLab({log = console.log} = {}) {
       default: return error(-32601, 'Method not found');
     }
   });
-  // This port is local only and must never be tunneled. No real CI payloads accepted.
+  // Local only: synthetic events and normalized evidence from the dedicated lab workflow. Never tunnel this port.
   const admin = http.createServer(async (req, res) => {
-    if (req.method !== 'POST' || req.url !== '/emit') return json(res, 404, { error: 'not found' });
+    if (req.method !== 'POST' || !['/emit','/ci-report-v5'].includes(req.url)) return json(res, 404, { error: 'not found' });
     if (!String(req.headers['content-type']).startsWith('application/json') || req.headers.origin) return json(res, 403, { error: 'Local CLI only' });
     try {
       const body = await readJson(req);
+      if(req.url==='/ci-report-v5'){
+        const normalized=normalizeReport(body);
+        if(ciReports.has(normalized.runId))return json(res,409,{error:'Run already published'});
+        if(ciReports.size>=100)ciReports.delete(ciReports.keys().next().value);
+        ciReports.set(normalized.runId,normalized);
+        log('[CI-V5] '+JSON.stringify(normalized));
+        return json(res,201,{report:normalized});
+      }
       if (!['PASS', 'FAIL'].includes(body.status)) return json(res, 400, { error: 'status must be PASS or FAIL' });
       report = { id: randomUUID(), taskId: 'LAB-001', source: 'synthetic', status: body.status, createdAt: new Date().toISOString(), checks: { unitTests: body.status }, error: body.status === 'FAIL' ? 'Expected 200, received 500 (synthetic)' : null };
       return json(res, 201, { report });

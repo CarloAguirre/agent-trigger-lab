@@ -1,24 +1,25 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {api} from './api.ts';
+import {nextActivation} from './launch-view.mjs';
 import {buildHandoff} from '../../../packages/contracts/src/context-observation.mjs';
 export const runnerLabels={NEXT_READY:'Siguiente actividad preparada',HUMAN_REQUIRED:'Requiere intervención humana',PROJECT_COMPLETED:'Proyecto completado',PREPARING:'Preparando rama',WAITING_COMMIT:'Esperando desarrollo en ChatGPT',WAITING_CI:'Verificando GitHub Actions',COMPLETED:'Actividad completada',CI_FAILED:'CI no aprobado',BLOCKED:'Ejecución bloqueada',STOPPED:'Detenida',EXPIRED:'Tiempo límite alcanzado',INTERRUPTED:'Seguimiento interrumpido'};
 const active=s=>['PREPARING','WAITING_COMMIT','WAITING_CI'].includes(s?.phase);
 export function useRunner(project,planner,eligible){
  const base='projects/'+project.id+'/runner';
- const [state,setState]=useState(null),[session,setSession]=useState('NONE'),[sessionInfo,setSessionInfo]=useState(null),[ticket,setTicket]=useState(''),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [state,setState]=useState(null),[session,setSession]=useState('NONE'),[sessionInfo,setSessionInfo]=useState(null),[ticket,setTicket]=useState(''),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[launching,setLaunching]=useState(false),[awaitingActivation,setAwaitingActivation]=useState(false);
  const alive=useRef(true),lock=useRef(null);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  async function call(action,data={}){
- if(lock.current&&!(action==='stop'&&lock.current.action==='status'))return;const op={action};lock.current=op;if(action!=='status')setBusy(true);
- try{const result=action==='status'?await api(base):await api(base+'/'+action,data);if(!alive.current||lock.current!==op)return;setState(result.runner);if(result.session)setSession(result.session);if(action==='status')setSessionInfo(result.sessionInfo||null);setReady(true);setError('');setTicket(result.runner?.phase==='WAITING_COMMIT'?(result.ticket||''):'')}
- catch(e){if(alive.current&&lock.current===op){setError(e.message);setReady(false)}}finally{if(lock.current===op){lock.current=null;if(alive.current)setBusy(false)}}
+ if(lock.current&&!(action==='stop'&&lock.current.action==='status'))return;const op={action};lock.current=op;if(action!=='status')setBusy(true);if(['start','resume','repair'].includes(action))setLaunching(true);
+ try{const result=action==='status'?await api(base):await api(base+'/'+action,data);if(!alive.current||lock.current!==op)return;setState(result.runner);const isStatus=action==='status';if(isStatus){setSession(result.session||'NONE');setSessionInfo(result.sessionInfo||null)}else if(['start','resume','repair'].includes(action)){setSession('NONE');setSessionInfo(null)}setReady(true);setError('');setAwaitingActivation(old=>nextActivation(old,{action,runner:result.runner,session:isStatus?result.session:'NONE',sessionInfo:result.sessionInfo,ticket:result.ticket}));setTicket(result.runner?.phase==='WAITING_COMMIT'&&(!isStatus||result.session==='NONE')?(result.ticket||''):'')}
+ catch(e){if(alive.current&&lock.current===op){setError(e.message);setReady(false)}}finally{if(lock.current===op){lock.current=null;if(alive.current){setBusy(false);setLaunching(false)}}}
  }
  useEffect(()=>{if(eligible&&planner.ready)call('status')},[eligible,planner.ready,base]);
  useEffect(()=>{if(!(active(state)||state?.phase==='NEXT_READY')||error)return;const t=setTimeout(()=>call('status'),2000);return()=>clearTimeout(t)},[state,error]);
  const generic=planner.state?.context?.schema===2&&!state?.wbs||state?.schema===2;
  const canResume=eligible&&ready&&planner.current&&(generic?['INTERRUPTED','EXPIRED','STOPPED'].includes(state?.phase):(state?.canResumeDependency===true||(['INTERRUPTED','EXPIRED','STOPPED'].includes(state?.phase)&&!state?.commit&&(!!state?.history?.length||state?.wbs==='T01.001'))));
  function start(){if(canResume){if(window.confirm('Confirma que no hay una intervención previa de ChatGPT en curso ni un commit pendiente para esta actividad. Se comprobará que la rama no cambió antes de reanudar.'))call('resume');return}if(state?.phase==='NEXT_READY'||generic&&state?.phase==='COMPLETED'){call('start');return}if(window.confirm('¿Preparar ejecución en una rama aislada? La sesión se autoriza en el componente de ChatGPT. No se modifica la rama base.'))call('start')}
- return {state,session,sessionInfo,generic,ticket,ready,busy,error,call,start,active:active(state)||state?.phase==='NEXT_READY',canStart:eligible&&ready&&planner.current&&!!planner.state?.plan&&(!generic||planner.state.phase==='PLAN_REVIEWED')&&!!planner.config.github?.permissions?.push&&(!state||state.phase==='NEXT_READY'||generic&&state.phase==='COMPLETED'||canResume)&&!busy&&!planner.busy};
+ return {state,session,sessionInfo,generic,ticket,ready,busy,error,launching,awaitingActivation,call,start,active:active(state)||state?.phase==='NEXT_READY',canStart:eligible&&ready&&planner.current&&!!planner.state?.plan&&(!generic||planner.state.phase==='PLAN_REVIEWED')&&!!planner.config.github?.permissions?.push&&(!state||state.phase==='NEXT_READY'||generic&&state.phase==='COMPLETED'||canResume)&&!busy&&!planner.busy};
 }
 export function RunnerNotice({runner:r,chatUrl}){
  const s=r.state;
@@ -46,7 +47,7 @@ export function RunnerNotice({runner:r,chatUrl}){
  {s?.next&&<p>Siguiente: {s.next.wbs} · {s.next.title}</p>}{s?.history?.length>0&&<p>{s.history.length} actividades con CI aprobado.</p>}
  {s?.phase==='NEXT_READY'&&<p>Presiona Play para preparar la solicitud de esta actividad. Activa la sesión en el componente de ChatGPT. Las siguientes solicitudes se prepararán al aprobarse su predecesora.</p>}
  {s?.phase==='WAITING_COMMIT'&&r.session==='ACTIVE'&&<p>Sesión de ChatGPT activa. Esperando desarrollo y CI; no se requiere otra solicitud manual.</p>}
- {s?.phase==='WAITING_COMMIT'&&r.session!=='ACTIVE'&&<><p>Usa el panel de ejecución si ya apareció durante la planificación. Si no está visible, solicita {s.schema===2?'open_project_runner_v7':'open_taskflow_runner_v6102'} en la conversación asociada. Introduce el código de sesión y autoriza allí. Las siguientes actividades se prepararán después de CI aprobado.</p>{r.ticket?<div className="actions"><button className="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(r.ticket)}catch{window.prompt('Código de sesión',r.ticket)}}}>Copiar código de sesión</button><a className="secondary" href={chatUrl} target="_blank" rel="noreferrer">Abrir ChatGPT</a></div>:<p>Solicitud temporal no disponible; consulta el estado.</p>}</>}
+ {s?.phase==='WAITING_COMMIT'&&r.session!=='ACTIVE'&&<p>{s.reconcileOnly?'Reconciliando el commit existente, sin solicitar otra actividad.':r.awaitingActivation?'Esperando autorización de la sesión MCP. Sigue las instrucciones del diálogo.':'Consultando el estado de la sesión MCP.'}</p>}
  {s?.commit&&<p>Commit: <a href={'https://github.com/'+s.repository+'/commit/'+s.commit} target="_blank" rel="noreferrer"><code>{s.commit.slice(0,7)}</code></a> · {s.schema===2?'Alcance revisado':s.contractVerified?'Contratos comprobados':'Pendiente'}</p>}
  {s?.runId&&<p>CI: <a href={'https://github.com/'+s.repository+'/actions/runs/'+s.runId} target="_blank" rel="noreferrer">{s.runId}</a> · {s.conclusion||'En verificación'}</p>}
  </div>

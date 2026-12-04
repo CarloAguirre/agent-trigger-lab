@@ -90,3 +90,17 @@ test('context observation counts only claimed payloads; no duplicate charge and 
  const stopped=h.r.get(id),handoff=buildHandoff({...stopped,ticket:start.ticket,token});
  assert.equal(handoff.branch,branch);assert.equal(handoff.lastVerifiedSha,base);assert.ok(!JSON.stringify(handoff).includes(start.ticket));assert.ok(!JSON.stringify(handoff).includes(token));assert.equal(buildHandoff({...stopped,phase:'WAITING_COMMIT'}),null);
 });
+
+test('generic activation acknowledgement is scoped to project and never reveals session credentials',async t=>{
+ const h=harness(t),start=await h.r.start(project,config);
+ const status=()=>h.b.admin({action:'session-status',projectId:id});
+ assert.equal(status().phase,'NONE');assert.equal(status().authorizationPending,true);
+ assert.throws(()=>h.b.sessionCall({action:'arm',code:'0'.repeat(64)},2));
+ assert.equal(status().authorizationPending,true);
+ assert.equal(h.b.admin({action:'session-status',projectId:'22345678-1234-1234-1234-123456789abc'}).authorizationPending,undefined);
+ const {token}=h.b.sessionCall({action:'arm',code:start.ticket},2);
+ assert.equal(status().phase,'ACTIVE');assert.equal(status().authorizationPending,false);
+ assert.equal(JSON.stringify(status()).includes(token),false);assert.equal(JSON.stringify(status()).includes(start.ticket),false);
+ await h.r.stopConfirmed(id);
+ assert.equal(status().phase,'STOPPED');assert.equal(status().authorizationPending,false);
+});

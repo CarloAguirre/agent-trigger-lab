@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {api} from './api.js';
+import {api} from './api.ts';
 import {Panel,Field,Icon,Badge,Modal,KV} from './components.jsx';
 
 function Connection({icon,title,description,status,tone,action,children}){

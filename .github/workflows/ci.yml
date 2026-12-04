@@ -12,8 +12,8 @@ jobs:
           node-version: '22'
       - name: Install importer dependency
         run: npm install --ignore-scripts --no-audit --no-fund
-      - name: Build React UI
-        run: npm run build:ui
+      - name: Typecheck shared contract client and build React UI
+        run: npm run build
       - name: Test
         id: tests
         run: npm test

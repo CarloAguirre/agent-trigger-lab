@@ -7,23 +7,28 @@
     "node": ">=22"
   },
   "scripts": {
-    "start": "node src/server.mjs",
+    "start": "npm run dev:mcp",
     "test": "node --test",
     "emit": "node scripts/emit.mjs",
     "ci:watch": "node scripts/watch-ci.mjs",
     "repair:v61": "node scripts/repair-v61.mjs",
     "repair:v62": "node scripts/repair-v62.mjs",
     "control": "npm run build:ui && node src/control-server.mjs",
-    "build:ui": "esbuild control-react/main.jsx --bundle --minify --outfile=control-react/dist/app.js"
+    "build:ui": "npm run build -w @agent/web && npm run build:compat -w @agent/web",
+    "dev:web": "npm run dev -w @agent/web",
+    "dev:api": "npm run dev -w @agent/api",
+    "dev:mcp": "npm run dev -w @agent/mcp",
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run typecheck && npm run build:ui",
+    "typecheck": "npm run typecheck -w @agent/web"
   },
   "dependencies": {
     "exceljs": "4.4.0",
     "jszip": "3.10.1",
-    "saxes": "6.0.0",
-    "react": "19.2.3",
-    "react-dom": "19.2.3"
+    "@agent/contracts": "0.1.0"
   },
-  "devDependencies": {
-    "esbuild": "0.25.12"
-  }
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
 }

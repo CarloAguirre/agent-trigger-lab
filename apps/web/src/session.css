@@ -1,0 +1,1 @@
+.session-screen{min-height:100vh;display:grid;place-items:center;padding:24px}.session-card{max-width:460px;width:100%;padding:30px;display:grid;gap:18px}.session-card h1{font-size:24px}.session-card form{display:grid;gap:12px}.session-card .brand{padding:0}.session-card .primary{justify-self:start}

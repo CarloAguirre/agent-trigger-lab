@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import {api,hh,readWorkbook} from './api.js';
+import {api,hh,readWorkbook} from './api.ts';
 import {Heading,Metric,Panel,Empty,Badge,Modal,Field,KV,Icon} from './components.jsx';
 import Integrations from './Integrations.jsx';
 

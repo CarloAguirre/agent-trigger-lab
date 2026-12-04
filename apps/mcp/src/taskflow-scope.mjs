@@ -11,6 +11,21 @@ export function allowedChanges(wbs,files){
  const paths=files.map(f=>f.filename);if(new Set(paths).size!==paths.length||!rule.required.every(p=>paths.includes(p)))return false;
  return files.every(f=>[...rule.required,...rule.optional].includes(f.filename)&&['added','modified'].includes(f.status)&&(!f.filename.startsWith('apps/api/test/')||f.status==='added'));
 }
+// Legacy pilot plan: this exact duplicate prerequisite refers to technical
+// contract acceptance, not to an external approval. Keep every other blocker.
+export function resolvePilotBlockers(project,a,done){
+ const original=project.activities.find(x=>x.id===a.id);
+ const dep=project.activities.find(x=>x.wbs==='T01.001'&&x.scope==='DEVELOPMENT');
+ const evidence=dep&&done.find(x=>x.activityId===dep.id&&x.wbs===dep.wbs&&x.conclusion==='success'&&x.contractVerified===true&&/^[a-f0-9]{40}$/.test(x.commit||'')&&/^\d+$/.test(x.runId||''));
+ const duplicate='contratos t01.001 deben estar aceptados antes de comenzar';
+ const resolved=[],unresolved=[];
+ for(const blocker of a.blockers){
+  if(original?.wbs==='T02.001'&&original.scope==='DEVELOPMENT'&&a.mode==='AGENT'&&dep&&a.dependencies.includes(dep.id)&&evidence&&blocker.trim().toLowerCase().replace(/\.$/,'')===duplicate){
+   resolved.push({text:blocker,dependency:dep.id,commit:evidence.commit,runId:evidence.runId});
+  }else unresolved.push(blocker);
+ }
+ return {unresolved,resolved};
+}
 export function nextTask(project,plan,done){
  const ids=new Set(done.map(x=>x.activityId));
  const remaining=plan.activities.filter(a=>!ids.has(a.id));
@@ -19,8 +34,9 @@ export function nextTask(project,plan,done){
  if(!a)return {phase:'HUMAN_REQUIRED',message:'No hay actividad con dependencias satisfechas.'};
  const original=project.activities.find(x=>x.id===a.id);
  if(!original)return {phase:'BLOCKED',message:'Actividad no encontrada'};
- const task={...a,wbs:original.wbs,title:original.title,description:original.description};
- if(a.mode!=='AGENT'||original.scope!=='DEVELOPMENT'||a.blockers.length)return {phase:'HUMAN_REQUIRED',task,message:'Requiere intervención o aceptación de otro equipo.'};
+ const {resolved,unresolved}=resolvePilotBlockers(project,a,done);
+ const task={...a,blockers:unresolved,resolvedBlockers:resolved,wbs:original.wbs,title:original.title,description:original.description};
+ if(a.mode!=='AGENT'||original.scope!=='DEVELOPMENT'||unresolved.length)return {phase:'HUMAN_REQUIRED',task,message:unresolved.length?'Impedimentos pendientes: '+unresolved.join(' · ').slice(0,350):'Requiere intervención o aceptación de otro equipo.'};
  if(!stages[task.wbs])return {phase:'BLOCKED',task,message:'Actividad fuera del alcance del piloto'};
  return {phase:'NEXT_READY',task};
 }

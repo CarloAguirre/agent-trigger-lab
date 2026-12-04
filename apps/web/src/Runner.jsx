@@ -14,7 +14,7 @@ export function useRunner(project,planner,eligible){
  }
  useEffect(()=>{if(eligible&&planner.ready)call('status')},[eligible,planner.ready,base]);
  useEffect(()=>{if(!(active(state)||state?.phase==='NEXT_READY')||error)return;const t=setTimeout(()=>call('status'),2000);return()=>clearTimeout(t)},[state,error]);
- const canResume=eligible&&ready&&planner.current&&['INTERRUPTED','EXPIRED','STOPPED'].includes(state?.phase)&&!state?.commit&&(!!state?.history?.length||state?.wbs==='T01.001');
+ const canResume=eligible&&ready&&planner.current&&(state?.canResumeDependency===true||(['INTERRUPTED','EXPIRED','STOPPED'].includes(state?.phase)&&!state?.commit&&(!!state?.history?.length||state?.wbs==='T01.001')));
  function start(){if(canResume){if(window.confirm('Confirma que no hay una intervención previa de ChatGPT en curso ni un commit pendiente para esta actividad. Se comprobará que la rama no cambió antes de reanudar.'))call('resume');return}if(state?.phase==='NEXT_READY'){call('start');return}if(window.confirm('¿Autorizar el piloto TaskFlow en una rama aislada? La sesión se autoriza en el componente de ChatGPT. No se modifica main.'))call('start')}
  return {state,session,ticket,ready,busy,error,call,start,active:active(state)||state?.phase==='NEXT_READY',canStart:eligible&&ready&&planner.current&&!!planner.state?.plan&&!!planner.config.github?.permissions?.push&&(!state||state.phase==='NEXT_READY'||canResume)&&!busy&&!planner.busy};
 }
@@ -24,6 +24,8 @@ export function RunnerNotice({runner:r,chatUrl}){
 
  return <div className="callout" role="status"><strong>{runnerLabels[s?.phase]||'Runner piloto'}</strong>{s&&<p>{s.wbs} · {s.title} · <code>{s.branch}</code></p>}{s?.message&&<p>{s.message}</p>}
  {r.error&&<p className="inline-error" role="alert">{r.error} <button className="secondary" onClick={()=>r.call('status')}>Consultar estado</button></p>}
+ {s?.canResumeDependency&&<p>La dependencia técnica ya tiene evidencia CI. Presiona Play para verificar la rama y reanudar; no se repetirá la actividad aprobada.</p>}
+ {s?.resolvedBlockers?.map(x=><p key={x.text}>Dependencia satisfecha: {x.text} · CI <a href={'https://github.com/'+s.repository+'/actions/runs/'+x.runId} target="_blank" rel="noreferrer">{x.runId}</a></p>)}
  {s?.next&&<p>Siguiente: {s.next.wbs} · {s.next.title}</p>}{s?.history?.length>0&&<p>{s.history.length} actividades con CI aprobado.</p>}
  {s?.phase==='NEXT_READY'&&<p>Presiona Play para preparar la solicitud de esta actividad. Activa la sesión en el componente de ChatGPT. Las siguientes solicitudes se prepararán al aprobarse su predecesora.</p>}
  {s?.phase==='WAITING_COMMIT'&&r.session==='ACTIVE'&&<p>Sesión de ChatGPT activa. Esperando desarrollo y CI; no se requiere otra solicitud manual.</p>}

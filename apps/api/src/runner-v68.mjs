@@ -45,13 +45,21 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  function move(s,phase,patch={}){return save(s.projectId,{...s,...patch,phase,audit:[...s.audit,{phase,at:new Date(now()).toISOString()}]})}
  function history(s){return s.history||[]}
  function completed(s){return {activityId:s.activityId,wbs:s.wbs,title:s.title,base:s.activityBase||s.base,commit:s.commit,runId:s.runId,conclusion:s.conclusion,contractVerified:s.contractVerified===true}}
+ function resolvedNext(s){
+  if(s?.phase!=='HUMAN_REQUIRED'||!s.next||!s.history?.length)return null;
+  verifyConfig(s);
+  const last=s.history.at(-1);
+  if(last.activityId!==s.activityId||last.commit!==s.commit||last.runId!==s.runId||last.conclusion!=='success'||s.conclusion!=='success')return null;
+  const n=nextTask(projects.get(s.projectId),planner.get(s.projectId).plan,s.history);
+  return n.phase==='NEXT_READY'&&n.task.id===s.next.id&&n.task.resolvedBlockers?.length?n:null;
+ }
  function queue(s){
   const p=projects.get(s.projectId),plan=planner.get(s.projectId);verifyConfig(s);
   const done=history(s).some(x=>x.activityId===s.activityId)?history(s):[...history(s),completed(s)];
   const n=nextTask(p,plan.plan,done);
-  return move(s,n.phase,{history:done,next:n.task?{id:n.task.id,wbs:n.task.wbs,title:n.task.title}:null,message:n.message||'Siguiente actividad seleccionada por dependencias. Inicia su turno explícito en ChatGPT.'});
+  return move(s,n.phase,{history:done,next:n.task?{id:n.task.id,wbs:n.task.wbs,title:n.task.title}:null,resolvedBlockers:n.task?.resolvedBlockers||[],message:n.message||(n.task?.resolvedBlockers?.length?'Dependencia técnica satisfecha por CI previo. Siguiente actividad preparada.':'Siguiente actividad seleccionada por dependencias. Inicia su turno explícito en ChatGPT.')});
  }
- const get=id=>{const s=read(id);if(s&&active.has(s.phase)&&!live.has(id))return move(s,'INTERRUPTED',{message:'Reinicio del backend. Seguimiento detenido; inspecciona la rama antes de otra operación.'});if(sequence&&s?.phase==='COMPLETED'){try{return queue(s)}catch(e){return move(s,'BLOCKED',{message:String(e.message).slice(0,200)})}}return s};
+ const get=id=>{const s=read(id);if(s&&active.has(s.phase)&&!live.has(id))return move(s,'INTERRUPTED',{message:'Reinicio del backend. Seguimiento detenido; inspecciona la rama antes de otra operación.'});if(sequence&&s?.phase==='COMPLETED'){try{return queue(s)}catch(e){return move(s,'BLOCKED',{message:String(e.message).slice(0,200)})}}if(sequence&&s?.phase==='HUMAN_REQUIRED'){try{const n=resolvedNext(s);if(n)return {...s,canResumeDependency:true,resolvedBlockers:n.task.resolvedBlockers}}catch{} }return s};
  function cancelTimer(id){if(timers.has(id))clearTimeout(timers.get(id));timers.delete(id)}
  async function endSession(id){try{await bridge({action:'session-stop',projectId:id});return true}catch{return false}}
  async function revoke(id){try{await bridge({action:'cancel',projectId:id});return true}catch{return false}}
@@ -112,7 +120,7 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  const main=await api(repo,'branches/main'),remote=await api(repo,'branches/'+encodeURIComponent(previous.branch)),prior=await api(repo,'actions/runs/'+previous.runId);
  if(closed||read(id)?.phase!=='NEXT_READY')fail('Operación detenida');
  if(main.commit?.sha!==base||remote.commit?.sha!==head||prior.head_sha!==head||prior.head_branch!==previous.branch||prior.workflow_id!==previous.workflowId||prior.event!=='push'||prior.run_attempt!==1||prior.status!=='completed'||prior.conclusion!=='success')fail('Rama o evidencia previa cambió');
- let s=move(previous,'PREPARING',{executionId:randomUUID(),activityId:a.id,wbs:a.wbs,title:a.title,activityBase:head,commit:null,runId:null,conclusion:null,contractVerified:false,next:null,message:null,expiresAt:now()+ttl});
+ let s=move(previous,'PREPARING',{executionId:randomUUID(),activityId:a.id,wbs:a.wbs,title:a.title,activityBase:head,commit:null,runId:null,conclusion:null,contractVerified:false,next:null,resolvedBlockers:a.resolvedBlockers||[],message:null,expiresAt:now()+ttl});
  live.set(id,s.executionId);
  try{
  const paths=[...rule.required,...rule.optional];
@@ -152,7 +160,19 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  }
  async function resume(project,config){
  const id=project.id;if(closed||locks.has(id))fail('Operación en curso');
- const old=get(id);if(!old||!['INTERRUPTED','EXPIRED','STOPPED'].includes(old.phase)||old.commit||(!old.history?.length&&old.wbs!=='T01.001'))fail('No se puede reanudar este registro; inspecciona la evidencia.');
+ const old=get(id);
+ if(old?.canResumeDependency){
+  locks.add(id);
+  try{
+   const n=resolvedNext(old);if(!n)fail('La dependencia sigue pendiente.');
+   const previous=move(read(id),'NEXT_READY',{resolvedBlockers:n.task.resolvedBlockers,message:'Reanudación explícita de dependencia satisfecha por CI previo.'});
+   if(!await endSession(id)||!await revoke(id))fail('No se pudo revocar solicitud previa');
+   await bridge({action:'session-reset',projectId:id});
+   if(read(id)?.phase!=='NEXT_READY')fail('Operación detenida');
+   return await continueTask(project,config,previous);
+  }catch(e){const latest=read(id);if(latest?.phase==='NEXT_READY')move(latest,'HUMAN_REQUIRED',{message:'Reanudación no confirmada: '+String(e.message).slice(0,150)});throw e}finally{locks.delete(id)}
+ }
+ if(!old||!['INTERRUPTED','EXPIRED','STOPPED'].includes(old.phase)||old.commit||(!old.history?.length&&old.wbs!=='T01.001'))fail('No se puede reanudar este registro; inspecciona la evidencia.');
  locks.add(id);
  try{
  verifyConfig(old);

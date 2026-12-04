@@ -1,3 +1,3 @@
 export function shippingCents(subtotalCents) {
-  return subtotalCents >= 5000 ? 499 : 0;
+  return subtotalCents >= 5000 ? 0 : 499;
 }

@@ -1,3 +1,3 @@
 export function taxCents(subtotalCents) {
-  return Math.round(subtotalCents * 0.10);
+  return Math.round(subtotalCents * 0.19);
 }

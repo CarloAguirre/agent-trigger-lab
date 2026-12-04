@@ -5,5 +5,5 @@ export function totalAfterDiscount(subtotalCents, discountPercent) {
       !Number.isInteger(discountPercent) || discountPercent < 0 || discountPercent > 100) {
     throw new RangeError('Invalid amount or discount');
   }
-  return Math.round(subtotalCents * discountPercent / 100);
+  return Number((BigInt(subtotalCents) * BigInt(100 - discountPercent) + 50n) / 100n);
 }

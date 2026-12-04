@@ -40,6 +40,7 @@ export function createControl({token=randomBytes(32).toString('hex'),port=8790,s
  if(!same(req.headers.authorization,'Bearer '+token))return send(res,401,{error:'Local session required'});
  if(req.method==='POST'&&req.headers.origin!==origin)return send(res,403,{error:'Same-origin action required'});
  try{
+ if(req.method==='GET'&&req.url==='/api/template')return send(res,200,task(readState(join(root,'tasks','control-001.json'))));
  if(req.method==='GET'&&req.url==='/api/tasks')return send(res,200,{tasks:list(),busy:[...busy]});
  const match=req.url.match(/^\/api\/tasks\/([a-z0-9-]{1,40})(?:\/([a-z]+))?$/);
  if(!match)return send(res,404,{error:'Unknown route'});

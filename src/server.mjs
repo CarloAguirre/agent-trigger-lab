@@ -34,10 +34,13 @@ button.addEventListener('click', (event) => {
 });
 window.parent.postMessage({jsonrpc:'2.0',id:1,method:'ui/initialize',params:{appInfo:{name:'render-probe',version:'2.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}},'*');
 </script></body></html>`;
+const eventProbeUri = 'ui://widget/event-probe-v3.html';
+const eventProbeHtml = readFileSync(new URL('./event-probe.html', import.meta.url), 'utf8');
 const mimeType = 'text/html;profile=mcp-app';
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
 const tools = [
+  { name: 'event_probe_v3', title: 'Prueba de evento único v3', description: 'Abre una prueba de 60 segundos que requiere autorización explícita en el panel. Solo observa eventos FAIL sintéticos y solicita un ACK como máximo. No ejecuta cambios.', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations, _meta: { ui: { resourceUri: eventProbeUri }, 'openai/outputTemplate': eventProbeUri } },
   { name: 'render_probe', title: 'Prueba visual mínima', description: 'Muestra un componente de diagnóstico con un botón para solicitar un único mensaje de prueba mediante un clic explícito. No envía mensajes al abrirse.', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations, _meta: { ui: { resourceUri: probeUri }, 'openai/outputTemplate': probeUri } },
   { name: 'open_trigger_lab', title: 'Abrir laboratorio de eventos', description: 'Muestra el panel para una prueba manual o una prueba de un solo evento sintético, expresamente armada por el usuario.', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations, _meta: { ui: { resourceUri: uri }, 'openai/outputTemplate': uri, 'openai/widgetAccessible': true } },
   { name: 'get_latest_report', title: 'Consultar evento de prueba', description: 'Devuelve el último evento sintético de CI. No contiene información de clientes.', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations, _meta: { 'openai/widgetAccessible': true } }
@@ -62,13 +65,14 @@ export function createLab() {
       case 'initialize': return result({ protocolVersion: versions.includes(msg.params?.protocolVersion) ? msg.params.protocolVersion : versions[0], serverInfo: { name: 'agent-trigger-lab', version: '0.1.0' }, capabilities: { tools: {}, resources: {} } });
       case 'ping': return result({});
       case 'tools/list': return result({ tools });
-      case 'resources/list': return result({ resources: [{ uri, name: 'Trigger lab', mimeType }, { uri: probeUri, name: 'Render probe', mimeType }] });
+      case 'resources/list': return result({ resources: [{ uri, name: 'Trigger lab', mimeType }, { uri: probeUri, name: 'Render probe', mimeType }, { uri: eventProbeUri, name: 'Event probe v3', mimeType }] });
       case 'resources/templates/list': return result({ resourceTemplates: [] });
-      case 'resources/read': if (msg.params?.uri === probeUri) return result({ contents: [{ uri: probeUri, mimeType, text: probeHtml }] }); return msg.params?.uri === uri ? result({ contents: [{ uri, mimeType, text: widget, _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] } }, 'openai/widgetDescription': 'Panel de prueba de eventos sintéticos de CI' } }] }) : error(-32602, 'Unknown resource');
+      case 'resources/read': if (msg.params?.uri === eventProbeUri) return result({ contents: [{ uri: eventProbeUri, mimeType, text: eventProbeHtml }] }); if (msg.params?.uri === probeUri) return result({ contents: [{ uri: probeUri, mimeType, text: probeHtml }] }); return msg.params?.uri === uri ? result({ contents: [{ uri, mimeType, text: widget, _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] } }, 'openai/widgetDescription': 'Panel de prueba de eventos sintéticos de CI' } }] }) : error(-32602, 'Unknown resource');
       case 'tools/call': {
         if (!tools.some(t => t.name === msg.params?.name)) return error(-32602, 'Unknown tool');
         const args = msg.params?.arguments ?? {};
         if (typeof args !== 'object' || args === null || Array.isArray(args) || Object.keys(args).length) return error(-32602, 'No arguments expected');
+        if (msg.params?.name === 'event_probe_v3') return result({content: [{type:'text',text:'Prueba de evento v3: espera autorización explícita en el panel.'}],structuredContent:{probe:'event-v3'}});
         if (msg.params?.name === 'render_probe') return result({content: [{type:'text',text:'Prueba visual v2; permite enviar un único ACK mediante un clic explícito.'}],structuredContent:{probe:'render-v2'}});
         return result({ content: [{ type: 'text', text: report ? JSON.stringify(report) : 'No hay eventos de prueba.' }], structuredContent: { report } });
       }

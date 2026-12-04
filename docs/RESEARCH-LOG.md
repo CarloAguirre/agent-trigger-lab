@@ -44,3 +44,12 @@ No confundir aceptación de un mensaje MCP con generación de respuesta: verific
 
 ## Fuentes internas
 README histórico; src/server.mjs; src/ci-report.mjs; scripts/watch-ci.mjs; src/repair-v61.mjs; scripts/repair-v61.mjs; test/repair-v61.test.mjs; logs y ACK de la conversación del laboratorio. Las afirmaciones sobre Pstack se basan en la evaluación previa del fork, no en una nueva auditoría de su HEAD.
+
+## Actualización: v6.2 validada (2026-12-04)
+- Motor: experiment/v62-orchestrator, cfd5f2e1f8d3528f6d628e3edff89eb2bd8f21cb; CI 47347618769 (23/23).
+- Tarea checkout-001: manifiesto declarativo, dos fuentes, seis criterios, 18 pruebas totales. Base 7ae95f49c766b24ec2da4233578987f8d67fc172, run 47347081815 (13 PASS, 5 FAIL).
+- Propuesta no predeterminada en el motor: invertir condición de envío, cambiar tasa 10% a 19%; aprobación digest 7028492f68bd987b8b8249027b0513697d92bd2ce900e15cbe25d213295712da.
+- Commit único a25112f52d1c793250c59d2d9729aab60de7881d, run 47349590755 (18 PASS, 0 FAIL). Estado COMPLETED confirmado por CLI y get_repair_v62 vía MCP. No se modificaron tests funcionales ni main.
+- Auditoría UTC: inicio 13:53:08.096, fallo 13:53:20.937, contexto 13:55:10.901, propuesta 13:57:35.700, aplicación 14:01:24.974–14:01:32.736, verificación 14:06:54.558–14:07:01.244. Total 833.148 s; intervalos delimitados collect 12.841 s, apply 7.762 s, verify 6.686 s, suma 27.289 s. Otros intervalos mezclan interacción, CI y espera; no son mediciones de inferencia ni ahorro de cuota.
+- Alcance: repositorio/ramas de laboratorio, hasta cinco reemplazos de fuentes existentes, contexto compartido manualmente y autorización explícita. No generalización productiva.
+- Roadmap vigente: v6.2 VALIDADA en ese alcance; v6.3 panel local autenticado con lectura, revisión y acciones supervisadas; v7 medición comparativa; v8 Pstack. El registro anterior se conserva como fotografía histórica.

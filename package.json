@@ -12,6 +12,7 @@
     "emit": "node scripts/emit.mjs",
     "ci:watch": "node scripts/watch-ci.mjs",
     "repair:v61": "node scripts/repair-v61.mjs",
-    "repair:v62": "node scripts/repair-v62.mjs"
+    "repair:v62": "node scripts/repair-v62.mjs",
+    "control": "node src/control-server.mjs"
   }
 }

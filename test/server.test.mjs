@@ -5,7 +5,8 @@ import {readFileSync} from 'node:fs';
 import { createLab } from '../src/server.mjs';
 
 test('MCP lifecycle, synthetic event and isolation', async t => {
-  const {mcp,admin}=createLab();
+  const logs=[];
+  const {mcp,admin}=createLab({log:line=>logs.push(line)});
   await Promise.all([mcp,admin].map(s=>new Promise(resolve=>s.listen(0,'127.0.0.1',resolve))));
   t.after(async()=>{await Promise.all([mcp,admin].map(s=>new Promise(resolve=>s.close(resolve))));});
   const base=`http://127.0.0.1:${mcp.address().port}`, local=`http://127.0.0.1:${admin.address().port}`;
@@ -13,7 +14,7 @@ test('MCP lifecycle, synthetic event and isolation', async t => {
   const read=async()=> (await rpc('tools/call',{name:'get_latest_report'})).result.structuredContent.report;
   assert.equal((await rpc('initialize',{protocolVersion:'2025-11-25'})).result.protocolVersion,'2025-11-25');
   const listed=(await rpc('tools/list')).result.tools;
-  assert.equal(listed.length,4);
+  assert.equal(listed.length,6);
   assert.equal(listed.find(t=>t.name==='render_probe')._meta.ui.resourceUri,'ui://widget/render-probe-v2.html');
   const probe=(await rpc('resources/read',{uri:'ui://widget/render-probe-v2.html'})).result.contents[0];
   assert.equal(probe.mimeType,'text/html;profile=mcp-app');
@@ -51,6 +52,19 @@ test('MCP lifecycle, synthetic event and isolation', async t => {
   assert.equal(eventProbe.mimeType,'text/html;profile=mcp-app');
   assert.match(eventProbe.text,/Autorizar un evento FAIL/);
   assert.equal((await rpc('tools/call',{name:'event_probe_v3'})).result.structuredContent.probe,'event-v3');
+  const persistence=listed.find(t=>t.name==='persistence_probe_v4');
+  assert.equal(persistence._meta.ui.resourceUri,'ui://widget/persistence-probe-v4.html');
+  const v4=(await rpc('resources/read',{uri:persistence._meta.ui.resourceUri})).result.contents[0];
+  assert.equal(v4.mimeType,'text/html;profile=mcp-app');
+  assert.match(v4.text,/ACK-MCP-V4/);
+  assert.equal((await rpc('tools/call',{name:'persistence_probe_v4'})).result.structuredContent.probe,'persistence-v4');
+  const runId='ac060acf-3eaf-4f02-8785-0bb348f0b8ab';
+  const signal=(await rpc('tools/call',{name:'persistence_probe_ping',arguments:{runId,phase:'before_send'}})).result.structuredContent;
+  assert.equal(signal.runId,runId);assert.equal(signal.phase,'before_send');assert.ok(Number.isFinite(Date.parse(signal.serverTime)));
+  assert.equal(logs.length,1);assert.match(logs[0],/PERSISTENCE-V4/);
+  assert.equal((await rpc('tools/call',{name:'persistence_probe_ping',arguments:{runId,phase:'arbitrary'}})).error.code,-32602);
+  assert.equal((await rpc('tools/call',{name:'persistence_probe_ping',arguments:{runId:'injected',phase:'before_send'}})).error.code,-32602);
+  assert.equal(logs.length,1);
   const widget=(await rpc('resources/read',{uri:'ui://widget/trigger-lab.html'})).result.contents[0];
   assert.match(widget.text,/sendFollowUpMessage/);assert.equal(widget.mimeType,'text/html;profile=mcp-app');
   assert.equal(await read(),null);
@@ -109,4 +123,51 @@ test('event v3 stops on tool denial',()=>{
   const h=eventHarness();h.arm();h.receive({id:h.lastCall().id,error:{code:-1,message:'denied'}});
   h.advance(120000);assert.equal(h.messages().length,0);assert.equal(h.timers.size,0);
   assert.match(h.elements.status.textContent,/rechazada/);
+});
+
+function persistenceHarness(){
+  const html=readFileSync(new URL('../src/persistence-probe.html',import.meta.url),'utf8');
+  const elements={start:{},send:{},stop:{},status:{},log:{textContent:''}},handlers={},posted=[],timers=new Map();
+  const runId='ac060acf-3eaf-4f02-8785-0bb348f0b8ab';let clock=0,tid=0;
+  const parent={postMessage(msg){posted.push(msg);}};
+  const window={parent,addEventListener(type,fn){handlers[type]=fn;}};
+  for(const name of ['start','send','stop'])elements[name].addEventListener=(type,fn)=>{handlers[name]=fn;};
+  vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],{
+    window,crypto:{randomUUID:()=>runId},document:{getElementById(id){return elements[id];}},
+    Date:{now:()=>clock},setTimeout(fn,ms){timers.set(++tid,{fn,at:clock+ms});return tid;},
+    clearTimeout(id){timers.delete(id);}
+  });
+  const receive=msg=>handlers.message({source:parent,data:{jsonrpc:'2.0',...msg}});
+  const advance=ms=>{const end=clock+ms;for(;;){const next=[...timers].filter(([,t])=>t.at<=end).sort((a,b)=>a[1].at-b[1].at)[0];if(!next)break;clock=next[1].at;timers.delete(next[0]);next[1].fn();}clock=end;};
+  const calls=()=>posted.filter(x=>x.method==='tools/call');
+  const messages=()=>posted.filter(x=>x.method==='ui/message');
+  const reply=()=>{const last=calls().at(-1);receive({id:last.id,result:{structuredContent:{...last.params.arguments,serverTime:'2026-12-04T12:00:00Z'}}});};
+  receive({id:1,result:{}});
+  const click=(name,isTrusted=true)=>handlers[name]({isTrusted});
+  return {elements,handlers,posted,timers,receive,advance,calls,messages,reply,click};
+}
+test('persistence v4 observes one explicit ACK and three bounded read-only heartbeats',()=>{
+  const h=persistenceHarness();h.advance(10000);
+  h.click('send');h.click('start',false);assert.equal(h.calls().length,0);assert.equal(h.messages().length,0);
+  h.click('start');h.reply();h.click('send',false);assert.equal(h.messages().length,0);
+  h.click('send');h.click('send');assert.equal(h.messages().length,1);
+  assert.match(h.messages()[0].params.content[0].text,/ACK-MCP-V4/);
+  h.receive({id:h.messages()[0].id,result:{}});
+  for(const ms of [5000,10000,15000]){h.advance(ms);h.reply();}
+  assert.deepEqual(h.calls().map(x=>x.params.arguments.phase),['before_send','after_5s','after_15s','after_30s']);
+  assert.match(h.elements.status.textContent,/completo/);
+  h.advance(120000);assert.equal(h.calls().length,4);assert.equal(h.messages().length,1);assert.equal(h.timers.size,0);
+});
+test('persistence v4 stops on teardown, pagehide, cancellation, expiry or message denial',()=>{
+  for(const mode of ['teardown','pagehide','cancel','expiry','denial']){
+    const h=persistenceHarness();h.click('start');h.reply();h.click('send');
+    if(mode==='teardown')h.receive({id:77,method:'ui/resource-teardown'});
+    else if(mode==='pagehide')h.handlers.pagehide();
+    else if(mode==='cancel')h.click('stop');
+    else if(mode==='denial')h.receive({id:h.messages()[0].id,error:{code:-1,message:'denied'}});
+    else h.advance(40000);
+    const count=h.calls().length;h.advance(120000);
+    assert.equal(h.calls().length,count);assert.equal(h.messages().length,1);assert.equal(h.timers.size,0);
+    if(mode==='teardown')assert.ok(h.posted.some(x=>x.id===77&&x.result));
+  }
 });

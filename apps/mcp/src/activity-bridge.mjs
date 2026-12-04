@@ -1,5 +1,5 @@
 import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
-import {PILOT_SHA,PILOT_EDT} from './planning-bridge.mjs';
+import {PILOT_EDT,pilotBase} from '../../../packages/contracts/src/pilot-targets.mjs';
 import {stages} from './taskflow-scope.mjs';
 const hash=s=>createHash('sha256').update(s).digest();
 const hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
@@ -17,7 +17,7 @@ export function createActivityBridge({now=Date.now}={}){
  if(exact(d,['action','projectId'])&&id(d.projectId)&&d.action==='session-reset'){if(session?.projectId===d.projectId&&session.phase!=='ACTIVE')session=null;return sessionStatus(d.projectId)}
  if(exact(d,['action','context'])&&d.action==='start'){
  const c=d.context;
- if(job||session?.phase==='ACTIVE'&&session.projectId!==c?.projectId||!id(c?.projectId)||c.edtSha!==PILOT_EDT||c.repository!=='CarloAguirre/agent_test_app'||!(/^[a-f0-9]{40}$/.test(c.base||''))||c.branch!=='experiment/taskflow-'+c.projectId||!Object.hasOwn(stages,c.wbs)||(c.wbs==='T01.001'?(c.base!==PILOT_SHA||c.path!=='packages/contracts/src/index.ts'):(JSON.stringify(c.paths)!==JSON.stringify([...stages[c.wbs].required,...stages[c.wbs].optional])))||!Number.isSafeInteger(c.expiresAt)||c.expiresAt<=now()||c.expiresAt>now()+600000||Buffer.byteLength(JSON.stringify(c))>20000)throw Error('Invalid activity scope');
+ if(job||session?.phase==='ACTIVE'&&(session.projectId!==c?.projectId||session.repository!==c?.repository)||!id(c?.projectId)||c.edtSha!==PILOT_EDT||!pilotBase(c.repository)||!(/^[a-f0-9]{40}$/.test(c.base||''))||c.branch!=='experiment/taskflow-'+c.projectId||!Object.hasOwn(stages,c.wbs)||(c.wbs==='T01.001'?(c.base!==pilotBase(c.repository)||c.path!=='packages/contracts/src/index.ts'):(JSON.stringify(c.paths)!==JSON.stringify([...stages[c.wbs].required,...stages[c.wbs].optional])))||!Number.isSafeInteger(c.expiresAt)||c.expiresAt<=now()||c.expiresAt>now()+600000||Buffer.byteLength(JSON.stringify(c))>20000)throw Error('Invalid activity scope');
  const ticket=randomBytes(32).toString('hex');job={context:structuredClone(c),key:hash(ticket),ticket,expiresAt:c.expiresAt,dispatched:false};return {ticket};
  }
  if(exact(d,['action','projectId'])&&d.action==='cancel'&&id(d.projectId)){if(job?.context.projectId===d.projectId)job=null;return {cancelled:true}}
@@ -29,8 +29,8 @@ export function createActivityBridge({now=Date.now}={}){
  if(exact(d,['action','code'])&&d.action==='arm'){
   if(!job||job.dispatched||!hex(d.code)||!timingSafeEqual(hash(d.code),job.key)||session?.phase==='ACTIVE')throw Error('Unavailable');
   const token=randomBytes(32).toString('hex');
-  session={projectId:job.context.projectId,key:hash(token),phase:'ACTIVE',deadline:now()+3000000,lastSeen:now(),sent:[]};
-  return {phase:'ACTIVE',token,deadline:session.deadline};
+  session={projectId:job.context.projectId,repository:job.context.repository,key:hash(token),phase:'ACTIVE',deadline:now()+3000000,lastSeen:now(),sent:[]};
+  return {phase:'ACTIVE',token,repository:session.repository,deadline:session.deadline};
  }
  if(!exact(d,['action','code'])||!hex(d.code)||session?.phase!=='ACTIVE'||!session.key||!timingSafeEqual(hash(d.code),session.key))return {phase:'STOPPED'};
  if(d.action==='stop'){stopSession('STOPPED');return {phase:'STOPPED'}}
@@ -39,7 +39,7 @@ export function createActivityBridge({now=Date.now}={}){
  if(!job||job.context.projectId!==session.projectId||job.dispatched)return {phase:'WAITING'};
  if(session.sent.length>=5||session.sent.includes(job.context.wbs)){stopSession('STOPPED');return {phase:'STOPPED'}}
  job.dispatched=true;session.sent.push(job.context.wbs);
- return {phase:'READY',wbs:job.context.wbs,ticket:job.ticket,expiresAt:job.expiresAt,deadline:session.deadline};
+ return {phase:'READY',repository:session.repository,wbs:job.context.wbs,ticket:job.ticket,expiresAt:job.expiresAt,deadline:session.deadline};
  }
  return {admin,claim,sessionCall};
 }

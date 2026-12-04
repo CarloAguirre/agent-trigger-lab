@@ -12,13 +12,13 @@ function harness(){
  function respond(result,error){const req=posted.at(-1);handlers.message({source:parent,data:{jsonrpc:'2.0',id:req.id,result,error}})}
  function advance(){const [id,fn]=timers.entries().next().value;timers.delete(id);fn()}
  function init(){respond({});elements.code.value='a'.repeat(64)}
- function arm(){handlers.armclick({isTrusted:true});respond({structuredContent:{phase:'ACTIVE',token:'b'.repeat(64),deadline:Date.now()+600000}})}
- const ready=wbs=>({structuredContent:{phase:'READY',wbs,ticket:'c'.repeat(64),expiresAt:Date.now()+600000}});
+ function arm(){handlers.armclick({isTrusted:true});respond({structuredContent:{phase:'ACTIVE',repository:'CarloAguirre/agent_lab_test',token:'b'.repeat(64),deadline:Date.now()+600000}})}
+ const ready=wbs=>({structuredContent:{phase:'READY',repository:'CarloAguirre/agent_lab_test',wbs,ticket:'c'.repeat(64),expiresAt:Date.now()+600000}});
  return {parent,posted,handlers,elements,timers,respond,advance,init,arm,ready,messages:()=>posted.filter(x=>x.method==='ui/message')};
 }
 test('v6.10 widget requires explicit arm and sends one message per ready activity, stops on host rejection',()=>{
  const h=harness();h.init();h.handlers.armclick({isTrusted:false});assert.equal(h.messages().length,0);h.arm();
- h.respond(h.ready('T02.001'));assert.equal(h.messages().length,1);h.respond({});h.advance();h.respond({structuredContent:{phase:'WAITING'}});h.advance();h.respond(h.ready('T02.002'));assert.equal(h.messages().length,2);
+ h.respond(h.ready('T02.001'));assert.equal(h.messages().length,1);assert.match(h.messages()[0].params.content[0].text,/CarloAguirre\/agent_lab_test/);h.respond({});h.advance();h.respond({structuredContent:{phase:'WAITING'}});h.advance();h.respond(h.ready('T02.002'));assert.equal(h.messages().length,2);
  h.respond(undefined,{code:-1});assert.equal(h.posted.at(-1).params.arguments.action,'stop');assert.equal(h.timers.size,0);assert.equal(h.messages().length,2);
 });
 test('v6.10 widget ignores late reply after Stop and refuses repeated activity',()=>{

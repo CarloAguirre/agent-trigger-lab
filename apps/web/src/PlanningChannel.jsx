@@ -1,10 +1,11 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {api} from './api.ts';
+import {eligiblePilot} from '../../../packages/contracts/src/pilot-targets.mjs';
 const active=p=>['WAITING_CHAT','CLAIMED','RECEIVED'].includes(p);
 export const labels={WAITING_CHAT:'Esperando solicitud en ChatGPT',CLAIMED:'ChatGPT recibió el contexto',RECEIVED:'Validando propuesta',REGISTERED:'Propuesta registrada',CANCELLED:'Solicitud cancelada',EXPIRED:'Solicitud vencida',REJECTED:'Propuesta rechazada'};
 export function usePlanningChannel(project,planner){
  const base='projects/'+project.id+'/planning-channel/';
- const eligible=project.source.sha256==='512972de537d397adeed2f771d1a3f77074c1bd0d0c34d9cc3aee5799f220eff'&&project.activities.length===6&&planner.config.github?.repository==='CarloAguirre/agent_test_app'&&planner.config.github?.baseSha==='d81861474057362187ba220e4ee53dde9c40782e'&&planner.config.github?.branch==='main';
+ const eligible=eligiblePilot(project,planner.config.github);
  const [job,setJob]=useState(null),[ticket,setTicket]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const lock=useRef(false),alive=useRef(true);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);

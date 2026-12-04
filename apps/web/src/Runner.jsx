@@ -28,8 +28,8 @@ export function RunnerNotice({runner:r,chatUrl}){
  {s?.phase==='NEXT_READY'&&<p>Presiona Play para preparar la solicitud de esta actividad. Activa la sesión en el componente de ChatGPT. Las siguientes solicitudes se prepararán al aprobarse su predecesora.</p>}
  {s?.phase==='WAITING_COMMIT'&&r.session==='ACTIVE'&&<p>Sesión de ChatGPT activa. Esperando desarrollo y CI; no se requiere otra solicitud manual.</p>}
  {s?.phase==='WAITING_COMMIT'&&r.session!=='ACTIVE'&&<><p>Activa una vez el panel de ejecución en la conversación asociada (open_taskflow_runner_v610). Introduce el código de sesión y autoriza allí. Las siguientes actividades se prepararán después de CI aprobado.</p>{r.ticket?<div className="actions"><button className="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(r.ticket)}catch{window.prompt('Código de sesión',r.ticket)}}}>Copiar código de sesión</button><a className="secondary" href={chatUrl} target="_blank" rel="noreferrer">Abrir ChatGPT</a></div>:<p>Solicitud temporal no disponible; consulta el estado.</p>}</>}
- {s?.commit&&<p>Commit: <a href={'https://github.com/CarloAguirre/agent_test_app/commit/'+s.commit} target="_blank" rel="noreferrer"><code>{s.commit.slice(0,7)}</code></a> · {s.contractVerified?'Contratos comprobados':'Pendiente'}</p>}
- {s?.runId&&<p>CI: <a href={'https://github.com/CarloAguirre/agent_test_app/actions/runs/'+s.runId} target="_blank" rel="noreferrer">{s.runId}</a> · {s.conclusion||'En verificación'}</p>}
+ {s?.commit&&<p>Commit: <a href={'https://github.com/'+s.repository+'/commit/'+s.commit} target="_blank" rel="noreferrer"><code>{s.commit.slice(0,7)}</code></a> · {s.contractVerified?'Contratos comprobados':'Pendiente'}</p>}
+ {s?.runId&&<p>CI: <a href={'https://github.com/'+s.repository+'/actions/runs/'+s.runId} target="_blank" rel="noreferrer">{s.runId}</a> · {s.conclusion||'En verificación'}</p>}
  </div>
 }
 export function activityExecution(activity,planning,state){

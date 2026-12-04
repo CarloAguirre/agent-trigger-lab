@@ -3,16 +3,16 @@ body{font:14px system-ui;margin:0;padding:16px;color:inherit}h2{font-size:18px;m
 </style></head><body><h2>TaskFlow · Control de ejecución</h2><p>Autoriza las actividades restantes del piloto, en su rama aislada. Hasta cinco solicitudes, máximo 50 minutos; una por actividad. Solo tras CI aprobado se solicita la siguiente. Se respetan las confirmaciones del host. Stop cancela nuevas solicitudes, no un turno o commit ya iniciado. Mantén abierto este componente.</p><label for="code">Código de sesión del panel local</label><input id="code" type="password" autocomplete="off" spellcheck="false"><button id="arm" disabled>Autorizar ejecución</button><button id="stop" disabled>Stop</button><p id="status" role="status">Inicializando…</p><script>
 (()=>{
 const code=document.getElementById('code'),arm=document.getElementById('arm'),stop=document.getElementById('stop'),status=document.getElementById('status');
-let ready=false,active=false,spent=false,token='',deadline=0,seq=10,pending=null,timer=null,timeout=null;const sent=new Set();
+let ready=false,active=false,spent=false,token='',repository='',deadline=0,seq=10,pending=null,timer=null,timeout=null;const sent=new Set();
 const post=m=>window.parent.postMessage({jsonrpc:'2.0',...m},'*');
 const buttons=()=>{arm.disabled=!ready||active||spent;stop.disabled=!active;code.disabled=spent};
 function halt(reason,notify=true){const key=token;active=false;token='';pending=null;clearTimeout(timer);clearTimeout(timeout);buttons();if(reason)status.textContent=reason;if(notify&&key)try{post({id:++seq,method:'tools/call',params:{name:'control_taskflow_session_v610',arguments:{action:'stop',code:key}}})}catch{}}
 function request(action,key){if(!active||pending)return;pending={id:++seq,kind:action};timeout=setTimeout(()=>halt('Sin respuesta del host. Detenido; no se reintentará.'),30000);try{post({id:pending.id,method:'tools/call',params:{name:'control_taskflow_session_v610',arguments:{action,code:key}}})}catch{halt('Error de comunicación. Detenido.')}}
 function schedule(){if(active)timer=setTimeout(()=>{if(Date.now()>=deadline)halt('Sesión vencida.');else request('poll',token)},5000)}
 function send(v){
- if(!active||Date.now()>=Math.min(deadline,v.expiresAt)||sent.size>=5||sent.has(v.wbs)||!/^T0[123]\.00[123]$/.test(v.wbs)||!/^[a-f0-9]{64}$/.test(v.ticket)){halt('Solicitud inválida o repetida. Detenido.');return}
+ if(!active||v.repository!==repository||Date.now()>=Math.min(deadline,v.expiresAt)||sent.size>=5||sent.has(v.wbs)||!/^T0[123]\.00[123]$/.test(v.wbs)||!/^[a-f0-9]{64}$/.test(v.ticket)){halt('Solicitud inválida o repetida. Detenido.');return}
  sent.add(v.wbs);status.textContent='Solicitando '+v.wbs+' · '+sent.size+' actividades enviadas.';
- const text='Ejecuta exclusivamente la actividad piloto '+v.wbs+' de TaskFlow. Recupera el contexto mediante get_taskflow_activity_v68 con el código '+v.ticket+'. Según mi autorización de esta sesión, realiza un único commit directo sobre el SHA base y rama aislada indicados, exclusivamente en las rutas autorizadas de CarloAguirre/agent_test_app. Respeta todas las confirmaciones de GitHub y del host. Preserva main, CI y pruebas existentes. No despliegues ni inicies otra actividad. Informa el SHA o el impedimento.';
+ const text='Ejecuta exclusivamente la actividad piloto '+v.wbs+' de TaskFlow. Recupera el contexto mediante get_taskflow_activity_v68 con el código '+v.ticket+'. Según mi autorización de esta sesión, realiza un único commit directo sobre el SHA base y rama aislada indicados, exclusivamente en las rutas autorizadas de '+repository+'. Respeta todas las confirmaciones de GitHub y del host. Preserva main, CI y pruebas existentes. No despliegues ni inicies otra actividad. Informa el SHA o el impedimento.';
  pending={id:++seq,kind:'message'};timeout=setTimeout(()=>halt('El host no confirmó el mensaje. Detenido; no se repetirá.'),30000);
  try{post({id:pending.id,method:'ui/message',params:{role:'user',content:[{type:'text',text}]}})}catch{halt('El mensaje no pudo enviarse. Detenido.')}
 }
@@ -25,7 +25,7 @@ window.addEventListener('message',e=>{
  if(m.error||m.result?.isError){halt('El host rechazó la operación. Detenido; no se reintentará.');return}
  if(kind==='message'){status.textContent='Mensaje solicitado. Esperando commit y CI.';schedule();return}
  const v=m.result?.structuredContent;
- if(kind==='arm'){if(v?.phase!=='ACTIVE'||!/^[a-f0-9]{64}$/.test(v.token)||!Number.isFinite(v.deadline)){halt('No se autorizó la sesión.');return}token=v.token;deadline=v.deadline;status.textContent='Sesión autorizada.';request('poll',token);return}
+ if(kind==='arm'){if(v?.phase!=='ACTIVE'||!/^[a-f0-9]{64}$/.test(v.token)||!['CarloAguirre/agent_test_app','CarloAguirre/agent_lab_test'].includes(v.repository)||!Number.isFinite(v.deadline)){halt('No se autorizó la sesión.');return}token=v.token;repository=v.repository;deadline=v.deadline;status.textContent='Sesión autorizada.';request('poll',token);return}
  if(v?.phase==='READY'){send(v);return}
  if(v?.phase==='WAITING'){schedule();return}
  halt('Sesión finalizada o detenida.',false);

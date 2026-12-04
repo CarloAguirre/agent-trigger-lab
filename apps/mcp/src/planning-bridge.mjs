@@ -1,20 +1,19 @@
 import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
 import {validatePlan} from '../../api/src/planner.mjs';
-export const PILOT_EDT='512972de537d397adeed2f771d1a3f77074c1bd0d0c34d9cc3aee5799f220eff';
-export const PILOT_SHA='d81861474057362187ba220e4ee53dde9c40782e';
+import {PILOT_EDT,pilotBase} from '../../../packages/contracts/src/pilot-targets.mjs';
+export {PILOT_EDT,PILOT_SHA,eligiblePilot} from '../../../packages/contracts/src/pilot-targets.mjs';
 const digest=s=>createHash('sha256').update(s).digest();
 const uuid=s=>typeof s==='string'&&/^[a-f0-9-]{36}$/.test(s);
 const hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
 const fail=()=>{throw Error('Solicitud piloto inválida, vencida o no disponible')};
-export function eligiblePilot(p,g){return p?.source?.sha256===PILOT_EDT&&p.activities?.length===6&&g?.repository==='CarloAguirre/agent_test_app'&&g.branch==='main'&&g.baseSha===PILOT_SHA}
 export function createPlanningBridge({now=Date.now,ttl=600000}={}){
  let job=null;
  function expire(){if(job&&['WAITING_CHAT','CLAIMED','RECEIVED'].includes(job.phase)&&now()>=job.expiresAt){job.phase='EXPIRED';delete job.context;delete job.proposal;delete job.key}}
  function view(id){expire();if(!job||job.projectId!==id)return null;return {projectId:id,phase:job.phase,expiresAt:job.expiresAt,contextHash:job.contextHash}}
  function start(context){
  expire();
- if(!context||!uuid(context.projectId)||!hex(context.contextHash)||context.edtSha!==PILOT_EDT||context.repository?.name!=='CarloAguirre/agent_test_app'||context.repository?.branch!=='main'||context.repository?.sha!==PILOT_SHA||context.activities?.length!==6||Buffer.byteLength(JSON.stringify(context))>100000)fail();
+ if(!context||!uuid(context.projectId)||!hex(context.contextHash)||context.edtSha!==PILOT_EDT||!pilotBase(context.repository?.name)||context.repository?.branch!=='main'||context.repository?.sha!==pilotBase(context.repository?.name)||context.activities?.length!==6||Buffer.byteLength(JSON.stringify(context))>100000)fail();
  if(job&&['WAITING_CHAT','CLAIMED','RECEIVED'].includes(job.phase))throw Error('Ya existe una solicitud activa. Cancélala o espera su vencimiento.');
  const ticket=randomBytes(32).toString('hex');
  job={projectId:context.projectId,contextHash:context.contextHash,context:structuredClone(context),key:digest(ticket),phase:'WAITING_CHAT',expiresAt:now()+ttl};

@@ -4,10 +4,10 @@ import {mkdirSync,readFileSync,writeFileSync,renameSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import ts from 'typescript';
-import {eligiblePilot,PILOT_SHA,PILOT_EDT} from '../../mcp/src/planning-bridge.mjs';
+import {eligiblePilot,PILOT_EDT,pilotBase} from '../../../packages/contracts/src/pilot-targets.mjs';
 import {validatePlan} from './planner.mjs';
 import {stages,allowedChanges,nextTask} from '../../mcp/src/taskflow-scope.mjs';
-const exec=promisify(execFile),repo='CarloAguirre/agent_test_app',file='packages/contracts/src/index.ts';
+const exec=promisify(execFile),file='packages/contracts/src/index.ts';
 const active=new Set(['PREPARING','WAITING_COMMIT','WAITING_CI']);
 const sha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x);
 const fail=m=>{throw Error(m)};
@@ -31,7 +31,7 @@ export function verifyContracts(source){
 export function selectActivity(project,config,state){
  if(!eligiblePilot(project,config.github)||!config.github.permissions?.push||config.github.workflow?.path!=='.github/workflows/ci.yml'||!Number.isSafeInteger(config.github.workflow?.id))fail('Piloto limitado a TaskFlow y su CI original con permiso de escritura.');
  const c=state?.context,g=config.github;
- if(!state?.plan||!['AWAITING_REVIEW','PLAN_REVIEWED'].includes(state.phase)||c?.projectId!==project.id||c.edtSha!==PILOT_EDT||c.repository.name!==repo||c.repository.sha!==PILOT_SHA||c.repository.branch!=='main'||c.repository.workflow.id!==g.workflow.id||c.methodology.repository!==config.pstack?.repository||state.pstackRef!==config.pstack?.ref||state.chatUrl!==config.chat?.url)fail('Plan no disponible o configuración modificada');
+ if(!state?.plan||!['AWAITING_REVIEW','PLAN_REVIEWED'].includes(state.phase)||c?.projectId!==project.id||c.edtSha!==PILOT_EDT||c.repository.name!==g.repository||c.repository.sha!==g.baseSha||c.repository.branch!=='main'||c.repository.workflow.id!==g.workflow.id||c.methodology.repository!==config.pstack?.repository||state.pstackRef!==config.pstack?.ref||state.chatUrl!==config.chat?.url)fail('Plan no disponible o configuración modificada');
  const checked=validatePlan(c,{contextHash:c.contextHash,activities:state.plan.activities});
  const a=checked.activities[0],original=project.activities.find(x=>x.id===a.id);
  if(original?.wbs!=='T01.001'||original.scope!=='DEVELOPMENT'||a.mode!=='AGENT'||a.dependencies.length||a.blockers.length)fail('Primera actividad no elegible; requiere revisión.');
@@ -58,25 +58,26 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  function stop(id){const s=read(id);cancelTimer(id);live.delete(id);tickets.delete(id);if(!s||!(active.has(s.phase)||s.phase==='NEXT_READY'))return s;const stopped=move(s,'STOPPED',{message:'Seguimiento cancelado. No revoca permisos de GitHub ni interrumpe un turno en curso.'});void endSession(id);void revoke(id);return stopped}
  function finish(s,phase,patch){cancelTimer(s.projectId);live.delete(s.projectId);tickets.delete(s.projectId);const result=move(s,phase,patch);void endSession(s.projectId);void revoke(s.projectId);return result}
  function current(s){return !closed&&live.get(s.projectId)===s.executionId&&active.has(read(s.projectId)?.phase)}
- function verifyConfig(s){const p=projects.get(s.projectId),c=integrations.get(s.projectId),state=planner.get(s.projectId),a=selectActivity(p,c,state);if((!sequence&&a.id!==s.activityId)||!state.plan.activities.some(x=>x.id===s.activityId)||state.plan.proposalHash!==s.proposalHash||c.github.workflow.id!==s.workflowId)fail('Configuración o plan cambió')}
- const api=path=>gh(['api','repos/'+repo+'/'+path]);
+ function verifyConfig(s){const p=projects.get(s.projectId),c=integrations.get(s.projectId),state=planner.get(s.projectId),a=selectActivity(p,c,state);if(s.repository!==c.github.repository||s.base!==c.github.baseSha||s.branch!=='experiment/taskflow-'+s.projectId||(!sequence&&a.id!==s.activityId)||!state.plan.activities.some(x=>x.id===s.activityId)||state.plan.proposalHash!==s.proposalHash||c.github.workflow.id!==s.workflowId)fail('Configuración o plan cambió')}
+ const api=(repo,path)=>{if(!pilotBase(repo))fail('Repositorio fuera del piloto');return gh(['api','repos/'+repo+'/'+path])};
  async function tick(id){
  const s=read(id);if(!s||!current(s))return;
  try{
  if(now()>=s.expiresAt){finish(s,'EXPIRED',{message:'Tiempo límite alcanzado. No se reintentará automáticamente.'});return}
  if(sequence){const session=await bridge({action:'session-status',projectId:id});if(!current(s))return;if(['STOPPED','EXPIRED'].includes(session?.phase)){finish(s,'STOPPED',{message:'Sesión de ChatGPT detenida o vencida.'});return}}
  verifyConfig(s);
- const main=await api('branches/main');if(!current(s))return;if(main.commit?.sha!==PILOT_SHA)fail('main cambió durante el piloto');
- const head=(await api('branches/'+encodeURIComponent(s.branch))).commit?.sha;if(!current(s))return;
+ const repo=s.repository,base=s.base;
+ const main=await api(repo,'branches/main');if(!current(s))return;if(main.commit?.sha!==base)fail('main cambió durante el piloto');
+ const head=(await api(repo,'branches/'+encodeURIComponent(s.branch))).commit?.sha;if(!current(s))return;
  if(!sha(head))fail('SHA de rama inválido');
- if(head===(s.activityBase||PILOT_SHA)){if(s.commit)fail('La rama retrocedió');schedule(id);return}
+ if(head===(s.activityBase||base)){if(s.commit)fail('La rama retrocedió');schedule(id);return}
  if(s.commit&&head!==s.commit)fail('La rama cambió después de detectar el commit');
- const commit=await api('commits/'+head);if(!current(s))return;
- if(commit.sha!==head||commit.parents?.length!==1||commit.parents[0].sha!==(s.activityBase||PILOT_SHA)||!allowedChanges(s.wbs,commit.files)||(s.wbs==='T01.001'&&commit.files[0].status!=='modified'))fail('Commit fuera del alcance autorizado o padre incorrecto');
- const content=await api('contents/'+file+'?ref='+head);if(!current(s))return;
+ const commit=await api(repo,'commits/'+head);if(!current(s))return;
+ if(commit.sha!==head||commit.parents?.length!==1||commit.parents[0].sha!==(s.activityBase||base)||!allowedChanges(s.wbs,commit.files)||(s.wbs==='T01.001'&&commit.files[0].status!=='modified'))fail('Commit fuera del alcance autorizado o padre incorrecto');
+ const content=await api(repo,'contents/'+file+'?ref='+head);if(!current(s))return;
  if(content.encoding!=='base64'||typeof content.content!=='string'||(s.wbs==='T01.001'&&content.sha!==commit.files[0].sha)||!verifyContracts(Buffer.from(content.content,'base64').toString('utf8')))fail('Contratos no cumplen la comprobación independiente de tipos y documentación');
  tickets.delete(id);const waiting=s.commit?s:move(s,'WAITING_CI',{commit:head,contractVerified:true});
- const response=await api('actions/workflows/'+s.workflowId+'/runs?event=push&head_sha='+head+'&branch='+encodeURIComponent(s.branch)+'&per_page=10');if(!current(s))return;
+ const response=await api(repo,'actions/workflows/'+s.workflowId+'/runs?event=push&head_sha='+head+'&branch='+encodeURIComponent(s.branch)+'&per_page=10');if(!current(s))return;
  const runs=(response.workflow_runs||[]).filter(r=>r.head_sha===head&&r.head_branch===s.branch&&r.workflow_id===s.workflowId&&r.event==='push');
  if(runs.length>1||runs.some(r=>r.run_attempt!==1)||waiting.runId&&runs.length&&waiting.runId!==String(runs[0].id))fail('Ejecución CI ambigua o reejecutada');
  if(!runs.length){schedule(id);return}
@@ -84,11 +85,11 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  const observed=waiting.runId?waiting:move(waiting,'WAITING_CI',{runId});
  if(r.status!=='completed'){schedule(id);return}
  if(r.conclusion!=='success'){finish(observed,'CI_FAILED',{conclusion:r.conclusion,message:'CI no aprobado. Se requiere diagnóstico; no se publica otra corrección automáticamente.'});return}
- const jobs=await api('actions/runs/'+runId+'/jobs?filter=latest');if(!current(s))return;
+ const jobs=await api(repo,'actions/runs/'+runId+'/jobs?filter=latest');if(!current(s))return;
  const checks=(jobs.jobs||[]).filter(j=>j.head_sha===head&&j.conclusion==='success'&&j.name==='validate'&&['Install','Build workspaces','Test'].every(n=>j.steps?.some(x=>x.name===n&&x.conclusion==='success')));
  if(checks.length!==1)fail('CI sin evidencia de compilación y pruebas esperadas');
  verifyConfig(s);if(now()>=s.expiresAt)fail('Tiempo límite alcanzado antes de validar evidencia');
- const finalHead=await api('branches/'+encodeURIComponent(s.branch));if(!current(s))return;if(finalHead.commit?.sha!==head)fail('La rama cambió antes de completar');
+ const finalHead=await api(repo,'branches/'+encodeURIComponent(s.branch));if(!current(s))return;if(finalHead.commit?.sha!==head)fail('La rama cambió antes de completar');
  const summary={conclusion:'success',message:'Contratos preservados, alcance y CI comprobados. Aceptación funcional final queda para QA.'};
  if(!sequence){finish(observed,'COMPLETED',summary);return}
  cancelTimer(id);live.delete(id);tickets.delete(id);
@@ -103,14 +104,14 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  }
  function schedule(id){cancelTimer(id);if(closed||!live.has(id))return;const t=setTimeout(()=>{timers.delete(id);void tick(id)},interval);t.unref?.();timers.set(id,t)}
  async function continueTask(project,config,previous){
- const id=project.id;verifyConfig(previous);
+ const id=project.id;verifyConfig(previous);const repo=previous.repository,base=previous.base;
  const plan=planner.get(id),n=nextTask(project,plan.plan,history(previous));
  if(n.phase!=='NEXT_READY'||n.task.id!==previous.next?.id)fail('No hay siguiente actividad elegible');
  const a=n.task,rule=stages[a.wbs],head=previous.commit;
  if(!sha(head)||previous.conclusion!=='success')fail('Evidencia previa incompleta');
- const main=await api('branches/main'),remote=await api('branches/'+encodeURIComponent(previous.branch)),prior=await api('actions/runs/'+previous.runId);
+ const main=await api(repo,'branches/main'),remote=await api(repo,'branches/'+encodeURIComponent(previous.branch)),prior=await api(repo,'actions/runs/'+previous.runId);
  if(closed||read(id)?.phase!=='NEXT_READY')fail('Operación detenida');
- if(main.commit?.sha!==PILOT_SHA||remote.commit?.sha!==head||prior.head_sha!==head||prior.head_branch!==previous.branch||prior.workflow_id!==previous.workflowId||prior.event!=='push'||prior.run_attempt!==1||prior.status!=='completed'||prior.conclusion!=='success')fail('Rama o evidencia previa cambió');
+ if(main.commit?.sha!==base||remote.commit?.sha!==head||prior.head_sha!==head||prior.head_branch!==previous.branch||prior.workflow_id!==previous.workflowId||prior.event!=='push'||prior.run_attempt!==1||prior.status!=='completed'||prior.conclusion!=='success')fail('Rama o evidencia previa cambió');
  let s=move(previous,'PREPARING',{executionId:randomUUID(),activityId:a.id,wbs:a.wbs,title:a.title,activityBase:head,commit:null,runId:null,conclusion:null,contractVerified:false,next:null,message:null,expiresAt:now()+ttl});
  live.set(id,s.executionId);
  try{
@@ -127,17 +128,17 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  locks.add(id);
  try{
  if(previous)return await continueTask(project,config,previous);
- const plan=planner.get(id),a=selectActivity(project,config,plan),branch='experiment/taskflow-'+id;
- const main=await api('branches/main');if(main.commit?.sha!==PILOT_SHA)fail('main cambió desde la planificación');
- const workflow=await api('actions/workflows/'+config.github.workflow.id);if(workflow.path!=='.github/workflows/ci.yml'||workflow.state!=='active')fail('Workflow no disponible');
+ const plan=planner.get(id),a=selectActivity(project,config,plan),branch='experiment/taskflow-'+id,repo=config.github.repository,base=config.github.baseSha;
+ const main=await api(repo,'branches/main');if(main.commit?.sha!==base)fail('main cambió desde la planificación');
+ const workflow=await api(repo,'actions/workflows/'+config.github.workflow.id);if(workflow.path!=='.github/workflows/ci.yml'||workflow.state!=='active')fail('Workflow no disponible');
  if(closed)fail('Runner detenido');
- let s=save(id,{projectId:id,executionId:randomUUID(),activityId:a.id,wbs:a.wbs,title:a.title,proposalHash:plan.plan.proposalHash,repository:repo,branch,base:PILOT_SHA,workflowId:config.github.workflow.id,expiresAt:now()+ttl,phase:'PREPARING',audit:[{phase:'PREPARING',at:new Date(now()).toISOString()}]});
+ let s=save(id,{projectId:id,executionId:randomUUID(),activityId:a.id,wbs:a.wbs,title:a.title,proposalHash:plan.plan.proposalHash,repository:repo,branch,base:base,workflowId:config.github.workflow.id,expiresAt:now()+ttl,phase:'PREPARING',audit:[{phase:'PREPARING',at:new Date(now()).toISOString()}]});
  live.set(id,s.executionId);
  try{
- const ref=await gh(['api','repos/'+repo+'/git/refs','--method','POST','-f','ref=refs/heads/'+branch,'-f','sha='+PILOT_SHA]);
+ const ref=await gh(['api','repos/'+repo+'/git/refs','--method','POST','-f','ref=refs/heads/'+branch,'-f','sha='+base]);
  if(!current(s))fail('Operación detenida; comprueba si se creó la rama');
- if(ref.ref!=='refs/heads/'+branch||ref.object?.sha!==PILOT_SHA)fail('Rama no confirmada');
- const context={projectId:id,edtSha:PILOT_EDT,repository:repo,branch,base:PILOT_SHA,wbs:a.wbs,path:file,expiresAt:s.expiresAt,activity:a,methodology:plan.context.methodology,restrictions:['Un único commit directo sobre base exacta; solo packages/contracts/src/index.ts.','Exportar interfaces Task {id:string;title:string;completed:boolean}, CreateTaskDto {title:string} y preservar HealthResponse. Documentar trim y límite 120; validación runtime queda para API.','No alterar tests, CI, main ni desplegar. No iniciar otra actividad. Respetar confirmaciones GitHub.']};
+ if(ref.ref!=='refs/heads/'+branch||ref.object?.sha!==base)fail('Rama no confirmada');
+ const context={projectId:id,edtSha:PILOT_EDT,repository:repo,branch,base:base,wbs:a.wbs,path:file,expiresAt:s.expiresAt,activity:a,methodology:plan.context.methodology,restrictions:['Un único commit directo sobre base exacta; solo packages/contracts/src/index.ts.','Exportar interfaces Task {id:string;title:string;completed:boolean}, CreateTaskDto {title:string} y preservar HealthResponse. Documentar trim y límite 120; validación runtime queda para API.','No alterar tests, CI, main ni desplegar. No iniciar otra actividad. Respetar confirmaciones GitHub.']};
  const {ticket}=await bridge({action:'start',context});
  if(!current(s)){await revoke(id);fail('Solicitud cancelada')}
  if(typeof ticket!=='string'||!/^[a-f0-9]{64}$/.test(ticket))fail('MCP no confirmó la solicitud');
@@ -153,7 +154,7 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  verifyConfig(old);
  const last=old.history.at(-1),n=nextTask(project,planner.get(id).plan,old.history);
  if(n.phase!=='NEXT_READY'||n.task.id!==old.activityId||old.activityBase!==last.commit||last.conclusion!=='success')fail('No coincide la última actividad aprobada');
- const remote=await api('branches/'+encodeURIComponent(old.branch));
+ const remote=await api(old.repository,'branches/'+encodeURIComponent(old.branch));
  if(remote.commit?.sha!==last.commit)fail('La rama cambió; no se reemitirá la solicitud.');
  const previous=move(old,'NEXT_READY',{activityId:last.activityId,wbs:last.wbs,title:last.title,activityBase:last.base,commit:last.commit,runId:last.runId,conclusion:last.conclusion,contractVerified:last.contractVerified,next:{id:n.task.id,wbs:n.task.wbs,title:n.task.title},message:'Reanudación explícita tras comprobar rama sin cambios.'});
  await revoke(id);await bridge({action:'session-stop',projectId:id});await bridge({action:'session-reset',projectId:id});

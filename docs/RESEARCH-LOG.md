@@ -1,0 +1,46 @@
+# Agent Trigger Lab — registro de investigación y roadmap
+Fecha de corte: 2026-12-04. Estado: v6.1 validada de extremo a extremo en laboratorio supervisado.
+
+## Objetivo y límites
+Investigar una arquitectura donde un orquestador determinista local gestione tareas, evidencia, estados, autorización, Git y QA; el modelo aporte razonamiento cuando sea necesario. Pstack es una biblioteca de metodología (skills, playbooks, principios), no un runtime agéntico; su integración es posterior. El experimento emplea ChatGPT Plus en chat clásico con un MCP personalizado registrado por el usuario, GitHub privado y GitHub CLI autenticado localmente. No se emplearon scraping, credenciales de inferencia ni evasión de controles. Los experimentos de eventos se limitaron a una solicitud por autorización, con plazo y detención ante rechazo. Los resultados no constituyen garantía de soporte comercial, disponibilidad en otros planes, automatización desatendida, ahorro de cuota o permiso para eludir límites. MCP Events documentado para otras superficies no se considera probado aquí.
+
+## Registro experimental
+| Versión | Hipótesis comprobada | Evidencia | Límite |
+|---|---|---|---|
+| v1 | Render mínimo MCP Apps | Handshake ui/initialize e initialized; widget visible | No prueba mensajería |
+| v2 | Mensaje por clic explícito | ACK-MCP-V2 visible en chat | Una solicitud; se resolvió caché al actualizar plugin/chat |
+| v3 | Evento nuevo FAIL después de autorización | ACK-MCP-V3 858c4ad7-5717-4efa-bd8e-9016b23ca5d2 | Ventana de 60 s, sondeo 5 s, sin segundo clic; no segundo plano |
+| v4 | Persistencia después de nuevo turno | run 680c4448-760a-4380-a05b-6b8582d6ffbe; consultas 5/15/30 s | Solo 30 s con interfaz activa; commit 0173dff |
+| v5 | Evidencia real de GitHub Actions a ChatGPT | run 47335592412, commit 8a6a86e, logVerified true, ACK-CI-V5 47335592412 | HTTP 500 sintético deliberado; una solicitud autorizada, sin escritura |
+| v6 | Reparación funcional supervisada | run 47337814282 (14/18), commit f55ed81, run 47338448026 (18/18) | GitHub connector gestionó operaciones |
+| v6.1 | Orquestador local gestiona rectificación | rama experiment/v61-live-fixture, run 47340230143 (14/18), commit 74ffb327ba9af2ab00c7a68d2f591aa40eff2b55, run 47344638910 (18/18); estado COMPLETED leído por MCP | Propuesta prepermitida, comandos manuales, un fixture |
+
+### Evidencia v6.1
+- Orquestador: rama experiment/v61-orchestrator, commit 0ab488608461922066c7eba2625c9c62156293ab; CI 47340752403, pruebas locales 18/18.
+- Base del defecto: 9b0f4a8dcc4751322af3008b3e36d1988d50d675.
+- Propuesta: calcular precio final tras descuento con redondeo entero; digest 4bf272a953edcbf4fe4dcbaf283c8fe116c5a6f0753467dece1fd1e8e0d32c49.
+- Casos antes/después (esperado): estándar 2000/8000 (8000), descuento cero 0/10000 (10000), descuento total 10000/0 (0), redondeo 150/849 (849), subtotal cero 0/0 (0).
+- No se cambiaron pruebas funcionales ni main. En la rama del orquestador se actualizó una prueba de inventario MCP de 8 a 9 herramientas y se añadieron validaciones de solo lectura y rechazo de escrituras; el primer CI de esa rama falló por el inventario anterior y el siguiente pasó.
+- Evidencias de CI: https://github.com/CarloAguirre/agent-trigger-lab/actions/runs/47340230143 y https://github.com/CarloAguirre/agent-trigger-lab/actions/runs/47344638910.
+- Estado persistido en disco, leído por get_repair_v61; no se usó el conector GitHub para aplicar/verificar la reparación v6.1. La aprobación y los comandos fueron manuales.
+
+## Arquitectura y operación
+GitHub Actions -> artifact/logs -> CLI local gh -> normalización/correlación -> estado persistente -> MCP de solo lectura -> ChatGPT (consulta manual) -> propuesta revisada -> autorización por digest -> commit en rama experimental -> CI -> verificación -> COMPLETED. El puerto 8787 expone únicamente datos sintéticos; 8788 administrativo nunca se publica. El túnel usa un dominio ngrok estable; el servidor debe reiniciarse tras cambiar de rama y se actualizan las herramientas del plugin. Si el host bloquea una acción, se detiene. No exponer código de clientes ni secretos en un MCP sin autenticación.
+
+Máquina v6.1: WAITING_CI -> FAILURE_DETECTED -> ANALYSIS_REQUESTED -> AWAITING_APPROVAL -> APPLYING -> PATCH_APPLIED -> VERIFYING -> COMPLETED; STOPPED ante error de publicación. Se valida commit base, alcance del diff, digest, run ID, intento, rama, workflow, evidencia y resultados. La expresión correctiva se preconoce: no demuestra reparación genérica ni capacidad de generalización del modelo.
+
+## Roadmap y criterios de aceptación
+| Etapa | Estado al corte | Criterio |
+|---|---|---|
+| v1–v6.1 | Validado en alcance descrito | Evidencias anteriores |
+| v6.2 | Pendiente al corte | Manifiesto por tarea, evidencia estructurada, contexto local, propuesta multiarchivo no predeterminada, diff íntegro autorizado, publicación atómica en rama de laboratorio, CI correlacionado y auditoría; pruebas de rechazo |
+| v6.3 | Pendiente | Panel de revisión/consentimiento y estado, autenticación, mínimo privilegio, cancelación; no escritura pública |
+| v7 | Pendiente | Medir tiempo humano, llamadas al modelo, tiempo de CI, latencia, costo observable y tasa de éxito frente al flujo manual; no inferir cuota si no es visible |
+| v8 | Pendiente | Integrar skills/playbooks/principios de Pstack como insumos versionados y evaluables; medir calidad frente a baseline |
+| Producción | No aprobada | Soporte oficial del modo de uso, seguridad, aislamiento, permisos, observabilidad y aprobación organizacional |
+
+## Riesgos y decisiones
+No confundir aceptación de un mensaje MCP con generación de respuesta: verificar ACK. No confundir éxito del pipeline de pruebas con seguridad productiva. No probar contra repositorios de clientes. Separar propuesta y ejecución; rechazar cambios en tests, configuración CI, secretos, dependencias o rutas fuera de alcance. No publicar automáticamente ni reintentar escrituras ambiguas; reconciliar manualmente. Para trabajo asíncrono usar mecanismos oficialmente soportados, no asumir que chat clásico constituye un runtime desatendido. El laboratorio documenta un comportamiento observado en esta cuenta y sesión, no una característica contractual.
+
+## Fuentes internas
+README histórico; src/server.mjs; src/ci-report.mjs; scripts/watch-ci.mjs; src/repair-v61.mjs; scripts/repair-v61.mjs; test/repair-v61.test.mjs; logs y ACK de la conversación del laboratorio. Las afirmaciones sobre Pstack se basan en la evaluación previa del fork, no en una nueva auditoría de su HEAD.

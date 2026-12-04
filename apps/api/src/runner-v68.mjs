@@ -53,9 +53,10 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  }
  const get=id=>{const s=read(id);if(s&&active.has(s.phase)&&!live.has(id))return move(s,'INTERRUPTED',{message:'Reinicio del backend. Seguimiento detenido; inspecciona la rama antes de otra operación.'});if(sequence&&s?.phase==='COMPLETED'){try{return queue(s)}catch(e){return move(s,'BLOCKED',{message:String(e.message).slice(0,200)})}}return s};
  function cancelTimer(id){if(timers.has(id))clearTimeout(timers.get(id));timers.delete(id)}
+ async function endSession(id){try{await bridge({action:'session-stop',projectId:id})}catch{}}
  async function revoke(id){try{await bridge({action:'cancel',projectId:id});return true}catch{return false}}
- function stop(id){const s=read(id);cancelTimer(id);live.delete(id);tickets.delete(id);if(!s||!(active.has(s.phase)||s.phase==='NEXT_READY'))return s;const stopped=move(s,'STOPPED',{message:'Seguimiento cancelado. No revoca permisos de GitHub ni interrumpe un turno en curso.'});void revoke(id);return stopped}
- function finish(s,phase,patch){cancelTimer(s.projectId);live.delete(s.projectId);tickets.delete(s.projectId);const result=move(s,phase,patch);void revoke(s.projectId);return result}
+ function stop(id){const s=read(id);cancelTimer(id);live.delete(id);tickets.delete(id);if(!s||!(active.has(s.phase)||s.phase==='NEXT_READY'))return s;const stopped=move(s,'STOPPED',{message:'Seguimiento cancelado. No revoca permisos de GitHub ni interrumpe un turno en curso.'});void endSession(id);void revoke(id);return stopped}
+ function finish(s,phase,patch){cancelTimer(s.projectId);live.delete(s.projectId);tickets.delete(s.projectId);const result=move(s,phase,patch);void endSession(s.projectId);void revoke(s.projectId);return result}
  function current(s){return !closed&&live.get(s.projectId)===s.executionId&&active.has(read(s.projectId)?.phase)}
  function verifyConfig(s){const p=projects.get(s.projectId),c=integrations.get(s.projectId),state=planner.get(s.projectId),a=selectActivity(p,c,state);if((!sequence&&a.id!==s.activityId)||!state.plan.activities.some(x=>x.id===s.activityId)||state.plan.proposalHash!==s.proposalHash||c.github.workflow.id!==s.workflowId)fail('Configuración o plan cambió')}
  const api=path=>gh(['api','repos/'+repo+'/'+path]);
@@ -63,6 +64,7 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  const s=read(id);if(!s||!current(s))return;
  try{
  if(now()>=s.expiresAt){finish(s,'EXPIRED',{message:'Tiempo límite alcanzado. No se reintentará automáticamente.'});return}
+ if(sequence){const session=await bridge({action:'session-status',projectId:id});if(!current(s))return;if(['STOPPED','EXPIRED'].includes(session?.phase)){finish(s,'STOPPED',{message:'Sesión de ChatGPT detenida o vencida.'});return}}
  verifyConfig(s);
  const main=await api('branches/main');if(!current(s))return;if(main.commit?.sha!==PILOT_SHA)fail('main cambió durante el piloto');
  const head=(await api('branches/'+encodeURIComponent(s.branch))).commit?.sha;if(!current(s))return;
@@ -92,7 +94,8 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  cancelTimer(id);live.delete(id);tickets.delete(id);
  const next=queue(move(observed,'COMPLETED',summary));
  await revoke(id);
- if(closed||next.phase!=='NEXT_READY'||read(id)?.phase!=='NEXT_READY')return;
+ if(closed||next.phase!=='NEXT_READY'||read(id)?.phase!=='NEXT_READY'){await endSession(id);return}
+ const session=await bridge({action:'session-status',projectId:id});if(['STOPPED','EXPIRED'].includes(session?.phase)){stop(id);return}
  try{await start(projects.get(id),integrations.get(id))}catch(e){
  const latest=read(id);if(latest?.phase==='NEXT_READY')move(latest,'BLOCKED',{message:'No se pudo preparar la siguiente actividad: '+String(e.message).slice(0,140)});
  }
@@ -142,7 +145,22 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  }catch(e){if(current(s))finish(s,'BLOCKED',{message:'Inicio no confirmado; inspecciona rama y servicios. No se repetirá automáticamente.'});throw e}
  }finally{locks.delete(id)}
  }
+ async function resume(project,config){
+ const id=project.id;if(closed||locks.has(id))fail('Operación en curso');
+ const old=get(id);if(!old||!['INTERRUPTED','EXPIRED','STOPPED'].includes(old.phase)||old.commit||!old.history?.length||old.wbs==='T01.001')fail('No se puede reanudar este registro; inspecciona la evidencia.');
+ locks.add(id);
+ try{
+ verifyConfig(old);
+ const last=old.history.at(-1),n=nextTask(project,planner.get(id).plan,old.history);
+ if(n.phase!=='NEXT_READY'||n.task.id!==old.activityId||old.activityBase!==last.commit||last.conclusion!=='success')fail('No coincide la última actividad aprobada');
+ const remote=await api('branches/'+encodeURIComponent(old.branch));
+ if(remote.commit?.sha!==last.commit)fail('La rama cambió; no se reemitirá la solicitud.');
+ const previous=move(old,'NEXT_READY',{activityId:last.activityId,wbs:last.wbs,title:last.title,activityBase:last.base,commit:last.commit,runId:last.runId,conclusion:last.conclusion,contractVerified:last.contractVerified,next:{id:n.task.id,wbs:n.task.wbs,title:n.task.title},message:'Reanudación explícita tras comprobar rama sin cambios.'});
+ await revoke(id);await bridge({action:'session-stop',projectId:id});await bridge({action:'session-reset',projectId:id});
+ return await continueTask(project,config,previous);
+ }finally{locks.delete(id)}
+ }
  function close(){closed=true;for(const id of live.keys())stop(id);tickets.clear()}
  function getTicket(id){const s=read(id);return s?.phase==='WAITING_COMMIT'&&now()<s.expiresAt?tickets.get(id):undefined}
- return {get,start,stop,close,getTicket};
+ return {get,start,stop,resume,close,getTicket};
 }

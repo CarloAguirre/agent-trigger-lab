@@ -6,7 +6,7 @@ import {randomUUID} from 'node:crypto';
 import ts from 'typescript';
 import {eligiblePilot,PILOT_EDT,pilotBase} from '../../../packages/contracts/src/pilot-targets.mjs';
 import {validatePlan} from './planner.mjs';
-import {stages,allowedChanges,nextTask} from '../../mcp/src/taskflow-scope.mjs';
+import {stages,allowedChanges,nextTask,reviewableBlockers,validateDependencyReview} from '../../mcp/src/taskflow-scope.mjs';
 const exec=promisify(execFile),file='packages/contracts/src/index.ts';
 const active=new Set(['PREPARING','WAITING_COMMIT','WAITING_CI']);
 const sha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x);
@@ -45,21 +45,22 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  function move(s,phase,patch={}){return save(s.projectId,{...s,...patch,phase,audit:[...s.audit,{phase,at:new Date(now()).toISOString()}]})}
  function history(s){return s.history||[]}
  function completed(s){return {activityId:s.activityId,wbs:s.wbs,title:s.title,base:s.activityBase||s.base,commit:s.commit,runId:s.runId,conclusion:s.conclusion,contractVerified:s.contractVerified===true}}
+ function dependencyReview(s){return s.dependencyReview?.proposalHash===s.proposalHash?s.dependencyReview.selections:[]}
  function resolvedNext(s){
   if(s?.phase!=='HUMAN_REQUIRED'||!s.next||!s.history?.length)return null;
   verifyConfig(s);
   const last=s.history.at(-1);
   if(last.activityId!==s.activityId||last.commit!==s.commit||last.runId!==s.runId||last.conclusion!=='success'||s.conclusion!=='success')return null;
-  const n=nextTask(projects.get(s.projectId),planner.get(s.projectId).plan,s.history);
+  const n=nextTask(projects.get(s.projectId),planner.get(s.projectId).plan,s.history,dependencyReview(s));
   return n.phase==='NEXT_READY'&&n.task.id===s.next.id&&n.task.resolvedBlockers?.length?n:null;
  }
  function queue(s){
   const p=projects.get(s.projectId),plan=planner.get(s.projectId);verifyConfig(s);
   const done=history(s).some(x=>x.activityId===s.activityId)?history(s):[...history(s),completed(s)];
-  const n=nextTask(p,plan.plan,done);
+  const n=nextTask(p,plan.plan,done,dependencyReview(s));
   return move(s,n.phase,{history:done,next:n.task?{id:n.task.id,wbs:n.task.wbs,title:n.task.title}:null,resolvedBlockers:n.task?.resolvedBlockers||[],message:n.message||(n.task?.resolvedBlockers?.length?'Dependencia técnica satisfecha por CI previo. Siguiente actividad preparada.':'Siguiente actividad seleccionada por dependencias. Inicia su turno explícito en ChatGPT.')});
  }
- const get=id=>{const s=read(id);if(s&&active.has(s.phase)&&!live.has(id))return move(s,'INTERRUPTED',{message:'Reinicio del backend. Seguimiento detenido; inspecciona la rama antes de otra operación.'});if(sequence&&s?.phase==='COMPLETED'){try{return queue(s)}catch(e){return move(s,'BLOCKED',{message:String(e.message).slice(0,200)})}}if(sequence&&s?.phase==='HUMAN_REQUIRED'){try{const n=resolvedNext(s);if(n)return {...s,canResumeDependency:true,resolvedBlockers:n.task.resolvedBlockers}}catch{} }return s};
+ const get=id=>{const s=read(id);if(s&&active.has(s.phase)&&!live.has(id))return move(s,'INTERRUPTED',{message:'Reinicio del backend. Seguimiento detenido; inspecciona la rama antes de otra operación.'});if(sequence&&s?.phase==='COMPLETED'){try{return queue(s)}catch(e){return move(s,'BLOCKED',{message:String(e.message).slice(0,200)})}}if(sequence&&s?.phase==='HUMAN_REQUIRED'){try{const n=resolvedNext(s);const reviewed=dependencyReview(s);const candidates=reviewableBlockers(projects.get(id),planner.get(id).plan,s.history).filter(c=>!reviewed.some(r=>r.activityId===c.activityId&&r.index===c.index&&r.text===c.text));return {...s,reviewCandidates:candidates,canResumeDependency:!!n,resolvedBlockers:n?.task.resolvedBlockers||[]}}catch{} }return s};
  function cancelTimer(id){if(timers.has(id))clearTimeout(timers.get(id));timers.delete(id)}
  async function endSession(id){try{await bridge({action:'session-stop',projectId:id});return true}catch{return false}}
  async function revoke(id){try{await bridge({action:'cancel',projectId:id});return true}catch{return false}}
@@ -113,7 +114,7 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  function schedule(id){cancelTimer(id);if(closed||!live.has(id))return;const t=setTimeout(()=>{timers.delete(id);void tick(id)},interval);t.unref?.();timers.set(id,t)}
  async function continueTask(project,config,previous){
  const id=project.id;verifyConfig(previous);const repo=previous.repository,base=previous.base;
- const plan=planner.get(id),n=nextTask(project,plan.plan,history(previous));
+ const plan=planner.get(id),n=nextTask(project,plan.plan,history(previous),dependencyReview(previous));
  if(n.phase!=='NEXT_READY'||n.task.id!==previous.next?.id)fail('No hay siguiente actividad elegible');
  const a=n.task,rule=stages[a.wbs],head=previous.commit;
  if(!sha(head)||previous.conclusion!=='success')fail('Evidencia previa incompleta');
@@ -158,6 +159,17 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  }catch(e){if(current(s))finish(s,'BLOCKED',{message:'Inicio no confirmado; inspecciona rama y servicios. No se repetirá automáticamente.'});throw e}
  }finally{locks.delete(id)}
  }
+ function reviewDependencies(project,config,request){
+ const id=project.id,s=read(id);
+ if(closed||locks.has(id)||live.has(id)||s?.phase!=='HUMAN_REQUIRED'||!s.history?.length)fail('La revisión solo se permite en una pausa humana con evidencia previa.');
+ verifyConfig(s);
+ if(!request||Object.keys(request).length!==2||request.proposalHash!==s.proposalHash)fail('El plan cambió; vuelve a consultar el estado.');
+ const newItems=validateDependencyReview(project,planner.get(id).plan,s.history,request.selections);
+ const existing=dependencyReview(s);
+ if(newItems.some(n=>existing.some(r=>r.activityId===n.activityId&&r.index===n.index)))fail('Condición ya clasificada');
+ move(s,'HUMAN_REQUIRED',{dependencyReview:{proposalHash:s.proposalHash,selections:[...existing,...newItems],reviewedAt:new Date(now()).toISOString()},message:'Clasificación de dependencias registrada. No se ha iniciado ningún turno.'});
+ return get(id);
+ }
  async function resume(project,config){
  const id=project.id;if(closed||locks.has(id))fail('Operación en curso');
  const old=get(id);
@@ -192,7 +204,7 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
    return await prepareFirst(s,a,plan);
   }catch(e){if(current(s))finish(s,'BLOCKED',{message:'No se pudo rearmar la primera actividad. No se reintentará automáticamente.'});throw e}
  }
- const last=old.history.at(-1),n=nextTask(project,planner.get(id).plan,old.history);
+ const last=old.history.at(-1),n=nextTask(project,planner.get(id).plan,old.history,dependencyReview(old));
  if(n.phase!=='NEXT_READY'||n.task.id!==old.activityId||old.activityBase!==last.commit||last.conclusion!=='success')fail('No coincide la última actividad aprobada');
  const remote=await api(old.repository,'branches/'+encodeURIComponent(old.branch));
  if(remote.commit?.sha!==last.commit)fail('La rama cambió; no se reemitirá la solicitud.');
@@ -205,5 +217,5 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  function getTicket(id){const s=read(id);return s?.phase==='WAITING_COMMIT'&&now()<s.expiresAt?tickets.get(id):undefined}
  async function getSession(id){if(!active.has(read(id)?.phase))return 'NONE';try{return (await bridge({action:'session-status',projectId:id})).phase}catch{return 'UNAVAILABLE'}}
  async function stopConfirmed(id){const s=stop(id);const sessionStopped=await endSession(id),ticketRevoked=await revoke(id);if(!sessionStopped||!ticketRevoked)throw Error('Seguimiento local detenido; no se confirmó la revocación MCP. Detén también el componente en ChatGPT y comprueba la conexión.');return s}
- return {get,start,stop,stopConfirmed,resume,close,getTicket,getSession};
+ return {get,start,stop,stopConfirmed,resume,reviewDependencies,close,getTicket,getSession};
 }

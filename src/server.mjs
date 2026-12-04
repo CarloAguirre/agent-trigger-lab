@@ -4,6 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { normalizeReport, validRunId } from './ci-report.mjs';
 import {load as loadRepairState,publicState as publicRepairState} from './repair-v61.mjs';
+import {taskId as validTaskV62,publicState as publicRepairV62} from './repair-v62.mjs';
+import {homedir} from 'node:os';
+import {join} from 'node:path';
 
 const uri = 'ui://widget/trigger-lab.html';
 const widget = readFileSync(new URL('./widget.html', import.meta.url), 'utf8');
@@ -47,6 +50,7 @@ const mimeType = 'text/html;profile=mcp-app';
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
 const tools = [
+  {name:'get_repair_v62',title:'Consultar tarea v6.2',description:'Consulta manual de estado y evidencia normalizada de una tarea sintética v6.2 por ID. No muestra fuentes ni propuestas completas, no modifica código.',inputSchema:{type:'object',properties:{taskId:{type:'string',pattern:'^[a-z0-9-]{1,40}$'}},required:['taskId'],additionalProperties:false},annotations},
   {name:'get_repair_v61',title:'Consultar rectificación v6.1',description:'Consulta manual de evidencia sintética y fase de una rectificación supervisada. Solo lectura. No aplica cambios ni envía mensajes.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations},
   { name:'ci_probe_v5', title:'GitHub Actions v5', description:'Abre diagnóstico de una ejecución específica del workflow de laboratorio. Requiere autorización explícita para un único análisis. No modifica código.', inputSchema:{type:'object',properties:{},additionalProperties:false}, annotations, _meta:{ui:{resourceUri:ciUri},'openai/outputTemplate':ciUri} },
   { name:'get_ci_report_v5', title:'Consultar reporte CI v5', description:'Lee únicamente evidencia normalizada del workflow de diagnóstico, por ID de ejecución. No expone logs crudos ni secretos.', inputSchema:{type:'object',properties:{runId:{type:'string',pattern:'^[1-9][0-9]{0,19}$'}},required:['runId'],additionalProperties:false},annotations,_meta:{'openai/widgetAccessible':true} },
@@ -84,6 +88,12 @@ export function createLab({log = console.log} = {}) {
       case 'tools/call': {
         if (!tools.some(t => t.name === msg.params?.name)) return error(-32602, 'Unknown tool');
         const args = msg.params?.arguments ?? {};
+        if (msg.params?.name === 'get_repair_v62') {
+          if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length!==1 || !validTaskV62(args.taskId)) return error(-32602,'Invalid task ID');
+          let state=null;
+          try { const raw=readFileSync(join(homedir(),'.agent-trigger-lab','v62',args.taskId+'.json')); if(raw.length>1048576) throw Error('State too large'); const stored=JSON.parse(raw.toString('utf8')); if(stored.task?.id!==args.taskId) throw Error('Task mismatch'); state=publicRepairV62(stored); } catch(e) { if(e.code!=='ENOENT')return error(-32603,'Local state unavailable'); }
+          return result({content:[{type:'text',text:state?JSON.stringify(state):'Tarea v6.2 no iniciada.'}],structuredContent:{state}});
+        }
         if (msg.params?.name === 'get_ci_report_v5') {
           if (!args || typeof args!=='object' || Array.isArray(args) || Object.keys(args).length!==1 || !validRunId(args.runId)) return error(-32602,'Invalid run ID');
           const ciReport=ciReports.get(args.runId)??null;

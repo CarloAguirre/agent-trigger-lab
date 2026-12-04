@@ -4,6 +4,8 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import http from 'node:http';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {createControl} from '../src/control-server.mjs';
 const manifest=JSON.parse(readFileSync(new URL('../tasks/checkout-001.json',import.meta.url),'utf8'));
 test('v6.3 control isolates local session and only delegates explicitly confirmed operations',async t=>{
@@ -36,3 +38,5 @@ test('v6.3 control isolates local session and only delegates explicitly confirme
  assert.deepEqual(calls,[['apply','checkout-001',digest,'--approve']]);
  assert.equal((await req('/api/tasks/checkout-001/shell',{method:'POST',originHeader:origin,body:{}})).status,400);
 });
+
+test('v6.3 browser script parses',()=>{execFileSync(process.execPath,['--check',fileURLToPath(new URL('../control/app.js',import.meta.url))]);});

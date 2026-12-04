@@ -2,6 +2,7 @@ import React,{useState} from 'react';
 import {api,hh,readWorkbook} from './api.ts';
 import {Heading,Metric,Panel,Empty,Badge,Modal,Field,KV,Icon} from './components.jsx';
 import Integrations from './Integrations.jsx';
+import Planner from './Planner.jsx';
 
 export function ProjectImport({onClose,onCreated}){
  const [name,setName]=useState(''),[file,setFile]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -23,10 +24,11 @@ function Roadmap({project:p}){
 export function ProjectDetail({project:p,onBack}){
  const [tab,setTab]=useState('roadmap');const dev=p.activities.filter(a=>a.scope==='DEVELOPMENT'),weeks=Math.max(0,...p.stages.map(s=>s.end||0));
  return <><button className="quiet back-link" onClick={onBack}>← Proyectos</button><Heading title={p.name} subtitle={'EDT importada · '+p.source.filename}><Badge>Plan de origen</Badge><button className="secondary" disabled title="Runner pendiente"><Icon name="stop" size={14}/> Stop</button><button className="primary" disabled title="Requiere planner y runner"><Icon name="play" size={14}/> Play</button></Heading><div className="metrics"><Metric label="Desarrollo" value={dev.length} caption="Actividades importadas"/><Metric label="Otros equipos" value={p.activities.length-dev.length} caption="Alcance externo"/><Metric label="HH Desarrollo" value={hh(dev.reduce((n,a)=>n+a.hours,0))} caption="Estimación original"/><Metric label="Horizonte" value={weeks?weeks+' sem.':'—'} caption="Referencial"/></div>
- <div className="tabs">{[['roadmap','Roadmap'],['assumptions','Supuestos'],['weekly','Carga semanal'],['connections','Integraciones']].map(([k,v])=><button key={k} onClick={()=>setTab(k)} className={tab===k?'active':''}>{v}</button>)}</div>
+ <div className="tabs">{[['roadmap','Roadmap'],['planner','Plan técnico'],['assumptions','Supuestos'],['weekly','Carga semanal'],['connections','Integraciones']].map(([k,v])=><button key={k} onClick={()=>setTab(k)} className={tab===k?'active':''}>{v}</button>)}</div>
  <div className="project-detail">{tab==='roadmap'&&<Roadmap project={p}/>}
  {tab==='assumptions'&&<Panel title="Supuestos y exclusiones">{p.assumptions.length?<div className="panel-body">{p.assumptions.map((a,i)=><div className="assumption" key={i}><strong>{a.type}</strong><small>{a.source}</small><p>{a.condition}</p></div>)}</div>:<Empty title="Sin supuestos importados">No hay datos reconocidos.</Empty>}</Panel>}
  {tab==='weekly'&&<Panel title="Carga semanal de Desarrollo">{p.weekly.length?<div className="table-wrap"><table><thead><tr><th>Semana</th><th>HH Desarrollo</th><th>Fases activas</th></tr></thead><tbody>{p.weekly.map((w,i)=><tr key={i}><td>{w.week}</td><td>{hh(w.development)}</td><td>{w.phases}</td></tr>)}</tbody></table></div>:<Empty title="Sin carga semanal">No hay datos reconocidos.</Empty>}</Panel>}
+ {tab==='planner'&&<Planner key={p.id} project={p}/>}
  {tab==='connections'&&<Integrations key={p.id} project={p}/>}</div>
  <Panel title="Origen y validación"><div className="panel-body"><KV rows={ [['Archivo',p.source.filename],['Hoja',p.source.sheet],['Cabecera',p.source.headerRow],['SHA-256',<code>{p.source.sha256}</code>],['Avisos',p.warnings.length]]}/>{p.warnings.map((w,i)=><p className="warn" key={i}>{w}</p>)}</div></Panel></>
 }

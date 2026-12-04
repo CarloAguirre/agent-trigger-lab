@@ -10,6 +10,7 @@ import {taskId,runId,task,publicState} from '../../../src/repair-v62.mjs';
 import {isProjectImportRequest,WEB_ORIGIN,PORTS} from '@agent/contracts';
 import {publicState as publicV61} from '../../../src/repair-v61.mjs';
 import {createProjects,summarize} from './project-workspace.mjs';
+import {createPlanner} from './planner.mjs';
 import {createIntegrations} from './integrations.mjs';
 const exec=promisify(execFile);
 const root=fileURLToPath(new URL('../../../',import.meta.url));
@@ -22,7 +23,7 @@ export function createControl({token=randomBytes(32).toString('hex'),port=8790,w
  if(!hash(token)||!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid control configuration');
  if(webOrigin!==null&&webOrigin!==WEB_ORIGIN)throw Error('Invalid web origin');
  const origin='http://127.0.0.1:'+port,host='127.0.0.1:'+port,busy=new Set();const allowed=new Set([origin,...(webOrigin?[webOrigin]:[])]);
- const projects=createProjects(stateRoot), integrations=createIntegrations(stateRoot,integrationOptions);let importing=false;
+ const projects=createProjects(stateRoot), integrations=createIntegrations(stateRoot,integrationOptions);const planner=createPlanner(stateRoot,integrationOptions);let importing=false;const planning=new Set();
  const load=id=>{if(!taskId(id))throw Error('Invalid task ID');const s=readState(join(stateRoot,'v62',id+'.json'));if(s.task?.id!==id)throw Error('State ID mismatch');return s};
  const detail=id=>{const s=load(id);return {...publicState(s),objective:s.task.objective,criteria:s.task.cases,sources:s.sources??{},proposal:s.proposal??null}};
  function list(){
@@ -50,6 +51,16 @@ export function createControl({token=randomBytes(32).toString('hex'),port=8790,w
  if(!same(req.headers.authorization,'Bearer '+token))return send(res,401,{error:'Local session required'});
  if(req.method==='POST'&&!allowed.has(req.headers.origin))return send(res,403,{error:'Same-origin action required'});
  try{
+ const planMatch=req.url.match(/^\/api\/projects\/([a-f0-9-]{36})\/planner(?:\/(context|proposal|approve))?$/);
+ if(planMatch){
+ const [,id,action]=planMatch;const project=projects.get(id),config=integrations.get(id);
+ if(req.method==='GET'&&!action)return send(res,200,{planner:planner.get(id)});
+ if(req.method!=='POST'||!action)return send(res,405,{error:'Operación no admitida'});
+ if(planning.has(id))return send(res,409,{error:'Planificación en curso'});
+ planning.add(id);
+ try{const data=await body(req);const result=action==='context'&&exact(data,[])?await planner.prepare(project,config):action==='proposal'?planner.propose(project,config,data):action==='approve'?planner.approve(project,config,data):null;if(!result)return send(res,400,{error:'Solicitud inválida'});return send(res,200,{planner:result})}
+ catch(e){return send(res,400,{error:String(e.message).slice(0,300)})}finally{planning.delete(id)}
+ }
  const integrationMatch=req.url.match(/^\/api\/projects\/([a-f0-9-]{36})\/integrations(?:\/(github|chat|pstack|health|repositories|options))?$/);
  if(integrationMatch){
  const [,projectId,kind]=integrationMatch;projects.get(projectId);

@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const token=location.hash.slice(1)||sessionStorage.getItem('agent-control-session')||'';
-if(/^[a-f0-9]{64}$/.test(token)){sessionStorage.setItem('agent-control-session',token);history.replaceState(null,'','/');}
+if(/^[a-f0-9]{64}$/.test(token)){sessionStorage.setItem('agent-control-session',token);history.replaceState(null,'',location.pathname);}
 const esc=x=>String(x??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=x=>x?new Date(x).toLocaleString('es-CL'):'—';
 const short=x=>x?x.slice(0,7):'—';

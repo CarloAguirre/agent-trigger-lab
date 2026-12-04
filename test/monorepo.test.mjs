@@ -48,3 +48,26 @@ test('v6.5.1 split API permits only configured local origins with bearer session
  assert.equal((await request('/api/session',{auth:false})).status,401);
  assert.equal((await request('/mcp')).status,404);
 });
+
+test('v6.5.1 Vite serves independent React shell and proxies authenticated API without rewriting Origin',async t=>{
+ const {createServer}=await import('vite');
+ const {createServer:netServer}=await import('node:net');
+ const {fileURLToPath}=await import('node:url');
+ async function freePort(){const s=netServer();await new Promise((r,j)=>{s.once('error',j);s.listen(0,'127.0.0.1',r)});const p=s.address().port;await new Promise(r=>s.close(r));return p}
+ const root=mkdtempSync(join(tmpdir(),'monorepo-proxy-'));const apiPort=await freePort(),webPort=await freePort(),token='d'.repeat(64);
+ const {server}=createControl({port:apiPort,webOrigin:WEB_ORIGIN,token,stateRoot:root});
+ await new Promise((r,j)=>{server.once('error',j);server.listen(apiPort,'127.0.0.1',r)});
+ let vite;
+ t.after(async()=>{if(vite)await vite.close();await new Promise(r=>server.close(r));rmSync(root,{recursive:true,force:true})});
+ const webRoot=fileURLToPath(new URL('../apps/web/',import.meta.url));
+ const config=(await import('../apps/web/vite.config.mjs')).default;
+ const proxy=Object.fromEntries(Object.entries(config.server.proxy).map(([k,v])=>[k,{...v,target:'http://127.0.0.1:'+apiPort}]));
+ vite=await createServer({...config,configFile:false,root:webRoot,server:{...config.server,port:webPort,proxy,hmr:false,watch:null}});
+ await vite.listen();
+ const origin='http://127.0.0.1:'+webPort;
+ const shell=await fetch(origin+'/');assert.equal(shell.status,200);const html=await shell.text();assert.match(html,/src\/entry.jsx/);assert.ok(!html.includes(token));
+ assert.equal((await fetch(origin+'/api/projects')).status,401);
+ const ok=await fetch(origin+'/api/projects',{headers:{Authorization:'Bearer '+token,Origin:WEB_ORIGIN}});assert.equal(ok.status,200);assert.deepEqual(await ok.json(),{projects:[]});
+ assert.equal((await fetch(origin+'/api/projects',{headers:{Authorization:'Bearer '+token,Origin:'https://external.example'}})).status,403);
+ const legacy=await fetch(origin+'/legacy');assert.equal(legacy.status,200);assert.match(await legacy.text(),/Agent Control Center/);
+});

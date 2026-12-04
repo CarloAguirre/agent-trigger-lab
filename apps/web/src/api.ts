@@ -13,7 +13,10 @@ export async function api(path:'projects/import',data:import('@agent/contracts')
 export async function api(path:`projects/${string}/integrations/health`):Promise<Health>;
 export async function api(path:`projects/${string}/integrations/repositories`):Promise<RepositoryList>;
 export async function api(path:`projects/${string}/integrations/options`,data:import('@agent/contracts').RepositoryOptionsRequest):Promise<RepositoryOptions>;
-export async function api(path:`projects/${string}/integrations`,data?:ApiRequest):Promise<Integrations>;
+export async function api(path:`projects/${string}/integrations`):Promise<Integrations>;
+export async function api(path:`projects/${string}/integrations/github`,data:import('@agent/contracts').GithubConfigRequest):Promise<Integrations>;
+export async function api(path:`projects/${string}/integrations/chat`,data:import('@agent/contracts').ChatConfigRequest):Promise<Integrations>;
+export async function api(path:`projects/${string}/integrations/pstack`,data:import('@agent/contracts').PstackConfigRequest):Promise<Integrations>;
 export async function api(path:`projects/${string}`):Promise<ProjectDetail>;
 export async function api<T=unknown>(path:string,data?:ApiRequest):Promise<T>;
 export async function api(path:string,data?:ApiRequest):Promise<unknown>{

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import { createLab } from '../src/server.mjs';
 
 test('MCP lifecycle, synthetic event and isolation', async t => {
@@ -12,13 +13,37 @@ test('MCP lifecycle, synthetic event and isolation', async t => {
   assert.equal((await rpc('initialize',{protocolVersion:'2025-11-25'})).result.protocolVersion,'2025-11-25');
   const listed=(await rpc('tools/list')).result.tools;
   assert.equal(listed.length,3);
-  assert.equal(listed.find(t=>t.name==='render_probe')._meta.ui.resourceUri,'ui://widget/render-probe-v1.html');
-  const probe=(await rpc('resources/read',{uri:'ui://widget/render-probe-v1.html'})).result.contents[0];
+  assert.equal(listed.find(t=>t.name==='render_probe')._meta.ui.resourceUri,'ui://widget/render-probe-v2.html');
+  const probe=(await rpc('resources/read',{uri:'ui://widget/render-probe-v2.html'})).result.contents[0];
   assert.equal(probe.mimeType,'text/html;profile=mcp-app');
   assert.match(probe.text,/ui\/initialize/);
   assert.match(probe.text,/ui\/notifications\/initialized/);
   assert.doesNotMatch(probe.text,/sendFollowUpMessage|setTimeout|setInterval/);
-  assert.equal((await rpc('tools/call',{name:'render_probe'})).result.structuredContent.probe,'render-v1');
+  // Verify the UI only requests a message after initialization and a real user click.
+  const posted=[], elements={status:{},send:{disabled:true}}, handlers={};
+  const parent={postMessage(message){posted.push(message);}};
+  const window={parent,addEventListener(type,handler){handlers[type]=handler;}};
+  elements.send.addEventListener=(type,handler)=>{handlers[type]=handler;};
+  vm.runInNewContext(probe.text.match(/<script>([\s\S]*?)<\/script>/)[1],{window,document:{getElementById(id){return elements[id];}}});
+  assert.equal(posted.length,1);
+  assert.equal(posted[0].method,'ui/initialize');
+  handlers.click({isTrusted:true});
+  assert.equal(posted.length,1);
+  handlers.message({source:parent,data:{jsonrpc:'2.0',id:1,result:{}}});
+  assert.equal(elements.send.disabled,false);
+  assert.equal(posted[1].method,'ui/notifications/initialized');
+  handlers.click({isTrusted:false});
+  assert.equal(posted.length,2);
+  handlers.click({isTrusted:true});
+  handlers.click({isTrusted:true});
+  assert.equal(posted.length,3);
+  assert.equal(posted[2].method,'ui/message');
+  assert.match(posted[2].params.content[0].text,/ACK-MCP-V2/);
+  handlers.message({source:parent,data:{jsonrpc:'2.0',id:2,error:{code:-1,message:'denied'}}});
+  assert.match(elements.status.textContent,/rechazó/);
+  assert.equal(elements.send.disabled,true);
+
+  assert.equal((await rpc('tools/call',{name:'render_probe'})).result.structuredContent.probe,'render-v2');
   const widget=(await rpc('resources/read',{uri:'ui://widget/trigger-lab.html'})).result.contents[0];
   assert.match(widget.text,/sendFollowUpMessage/);assert.equal(widget.mimeType,'text/html;profile=mcp-app');
   assert.equal(await read(),null);

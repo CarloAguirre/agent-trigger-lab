@@ -25,22 +25,24 @@ test('v7 arbitrary repo/branch/WBS, exact scopes and generic planning exchange',
  assert.equal(context.schema,2);assert.deepEqual(context.repository.paths,['src/a.ts']);
 });
 function harness(t){
- const root=mkdtempSync(join(tmpdir(),'general-v7-')),b=createActivityBridge(),calls=[];let remote=base,second='c'.repeat(40),failed=false,invalid=false;
+ const root=mkdtempSync(join(tmpdir(),'general-v7-')),b=createActivityBridge(),calls=[];let remote=base,second='c'.repeat(40),failed=false,invalid=false;const repairHead='f'.repeat(40);
  const gh=async a=>{calls.push(a);const p=a[1];assert.ok(p.startsWith('repos/'+repo+'/'));
  if(p.endsWith('/branches/'+baseBranch))return {commit:{sha:base}};
  if(p.includes('/branches/'))return {commit:{sha:remote}};
  if(p.endsWith('/actions/workflows/53'))return {...workflow,state:'active'};
  if(p.endsWith('/git/refs'))return {ref:'refs/heads/'+branch,object:{sha:base}};
  if(p.endsWith('/commits/'+head))return {sha:head,parents:[{sha:base}],files:[{filename:invalid?'unexpected.ts':'src/alpha.ts',status:'added'}]};
+ if(p.endsWith('/actions/runs/100'))return {head_sha:head,head_branch:branch,workflow_id:53,event:'push',run_attempt:1,status:'completed',conclusion:'failure'};
+ if(p.endsWith('/commits/'+repairHead))return {sha:repairHead,parents:[{sha:head}],files:[{filename:'src/alpha.ts',status:'modified'}]};
  if(p.endsWith('/commits/'+second))return {sha:second,parents:[{sha:head}],files:[{filename:'src/beta.ts',status:'modified'}]};
- if(p.includes('/runs?'))return {workflow_runs:[{id:remote===head?100:101,head_sha:remote,head_branch:branch,workflow_id:53,event:'push',run_attempt:1,status:'completed',conclusion:failed?'failure':'success'}]};
+ if(p.includes('/runs?'))return {workflow_runs:[{id:remote===head?100:remote===repairHead?102:101,head_sha:remote,head_branch:branch,workflow_id:53,event:'push',run_attempt:1,status:'completed',conclusion:failed&&remote===head?'failure':'success'}]};
  if(p.includes('/jobs?'))return {total_count:1,jobs:[{name:'custom-check',head_sha:remote,conclusion:'success'}]};
  throw Error('Unexpected '+p)};
  const r=createProjectRunner(root,{planner:{get:()=>state},projects:{get:()=>project},integrations:{get:()=>config},gh,bridge:async d=>b.admin(d),interval:5});
  t.after(()=>{r.close();rmSync(root,{recursive:true,force:true})});
  async function until(fn){for(let i=0;i<200;i++){const x=r.get(id);if(fn(x))return x;if(x?.phase==='BLOCKED')throw Error(x.message);await new Promise(r=>setTimeout(r,5))}throw Error('Timeout')}
  function activate(ticket){assert.throws(()=>b.sessionCall({action:'arm',code:ticket}));const {token}=b.sessionCall({action:'arm',code:ticket},2);const v=b.sessionCall({action:'poll',code:token},2);assert.equal(v.phase,'READY');assert.equal(b.claim(v.ticket,2).repository,repo);return token}
- return {r,b,calls,until,activate,setHead:v=>remote=v,head,second,fail:()=>failed=true,invalid:()=>invalid=true};
+ return {r,b,calls,until,activate,setHead:v=>remote=v,head,second,repairHead,fail:()=>failed=true,invalid:()=>invalid=true};
 }
 test('v7 automatic next activity on arbitrary CI; human QA is separate evidence',async t=>{
  const h=harness(t);const start=await h.r.start(project,config);const token=h.activate(start.ticket);h.setHead(h.head);
@@ -60,4 +62,16 @@ test('v7 CI failure and scope violations stop without advancing',async t=>{
  const h=harness(t),start=await h.r.start(project,config);h.activate(start.ticket);h.fail();h.setHead(head);
  const failed=await h.until(s=>s?.phase==='CI_FAILED');assert.equal(failed.history.length,0);assert.equal(h.r.getTicket(id),undefined);
  await assert.rejects(()=>h.r.resume(project,config));
+});
+
+test('v7 explicit CI repair uses the failed commit as parent and preserves original task scope',async t=>{
+ const h=harness(t),start=await h.r.start(project,config);h.activate(start.ticket);h.fail();h.setHead(head);await h.until(s=>s?.phase==='CI_FAILED');
+ const repair=await h.r.repair(project,config);assert.equal(repair.runner.activityBase,head);assert.equal(repair.runner.repairEvidence.runId,'100');assert.equal(repair.runner.activityId,'alpha');assert.equal(repair.runner.repairAttempts.length,1);
+ h.activate(repair.ticket);h.setHead(h.repairHead);const next=await h.until(s=>s?.phase==='WAITING_COMMIT'&&s.activityId==='beta');
+ assert.equal(next.history[0].commit,h.repairHead);assert.equal(next.history[0].repairOf.commit,head);assert.equal(h.calls.filter(a=>a.includes('POST')).length,1);
+});
+test('v7 rejects a commit outside the approved file list even if CI would pass',async t=>{
+ const h=harness(t),start=await h.r.start(project,config);h.activate(start.ticket);h.invalid();h.setHead(head);
+ await assert.rejects(()=>h.until(s=>s?.phase==='CI_FAILED'),/fuera del alcance/);
+ assert.equal(h.r.get(id).phase,'BLOCKED');assert.equal(h.r.get(id).history.length,0);
 });

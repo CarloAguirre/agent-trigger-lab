@@ -9,7 +9,7 @@ export function usePlanningChannel(project,planner){
  const lock=useRef(false),alive=useRef(true);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  async function call(action){
- if(lock.current)return;lock.current=true;if(action!=='sync')setBusy(true);
+ if(lock.current)return;lock.current=true;setBusy(true);
  try{const r=await api(base+action,{});if(!alive.current)return;setJob(r.job);planner.setState(r.planner);setError('');if(action==='dispatch')setTicket(r.job.ticket);else if(!active(r.job?.phase))setTicket('')}
  catch(e){if(alive.current)setError(e.message)}finally{lock.current=false;if(alive.current)setBusy(false)}
  }
@@ -19,9 +19,9 @@ export function usePlanningChannel(project,planner){
 }
 export function PlanningNotice({channel:c,chatUrl}){
  if(!c.job&&!c.error)return null;
- const request=c.ticket?'Recupera la solicitud piloto TaskFlow con get_taskflow_plan_context_v67 usando el código '+c.ticket+'. Planifica exclusivamente con el contexto recuperado, cubre todos los IDs una vez, usa los principios auditados y llama submit_taskflow_plan_v67 con el mismo código y la propuesta {contextHash,activities:[{id,mode,objective,dependencies,acceptance,validation,blockers,principles}]}. Usa EXTERNAL para otros equipos. No modifiques repositorios ni inicies otras solicitudes. Respeta las confirmaciones de herramientas.':'';
+ const request=c.ticket?'Planifica TaskFlow y registra la propuesta mediante las herramientas MCP v6.7. Código temporal: '+c.ticket+'. Solo planificación; no modifiques repositorios.': '';
  return <div className="callout" role="status"><strong>{labels[c.job?.phase]||'Canal de planificación'}</strong>{c.error&&<p role="alert" className="inline-error">{c.error} <button className="secondary" disabled={c.busy} onClick={()=>c.call('sync')}>Consultar estado</button></p>}
- {c.job?.phase==='WAITING_CHAT'&&<><p>Abre el chat asociado e inicia una única solicitud piloto. No es necesario copiar el EDT ni pegar la respuesta.</p>{request&&<div className="actions"><button className="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(request)}catch{window.prompt('Copia la solicitud temporal',request)}}}>Copiar solicitud temporal</button><a className="secondary" href={chatUrl} target="_blank" rel="noreferrer">Abrir ChatGPT</a></div>}{!request&&<p>El código no se conserva al recargar. Cancela esta solicitud si aún no la enviaste.</p>}</>}
+ {c.job?.phase==='WAITING_CHAT'&&<><p>Abre el chat asociado e inicia una única solicitud piloto. No es necesario copiar el EDT ni pegar la respuesta.</p>{request&&<div className="actions"><button className="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(request)}catch{window.prompt('Copia la solicitud temporal',request)}}}>Copiar solicitud de inicio</button><a className="secondary" href={chatUrl} target="_blank" rel="noreferrer">Abrir ChatGPT</a></div>}{!request&&<p>El código no se conserva al recargar. Cancela esta solicitud si aún no la enviaste.</p>}</>}
  {c.job?.phase==='CLAIMED'&&<p>Esperando la propuesta estructurada. No se ha iniciado desarrollo.</p>}
  {c.job?.phase==='REGISTERED'&&<p>El plan se ha guardado en el roadmap. La ejecución de código no está habilitada.</p>}
  </div>

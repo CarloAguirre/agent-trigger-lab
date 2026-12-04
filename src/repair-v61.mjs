@@ -42,7 +42,8 @@ export function patch(source,expression){
 }
 export const phases=['WAITING_CI','FAILURE_DETECTED','ANALYSIS_REQUESTED','AWAITING_APPROVAL','APPLYING','PATCH_APPLIED','VERIFYING','COMPLETED','STOPPED'];
 export function transition(state,from,to,fields={}){
- if(!state||state.phase!==from||!phases.includes(to))throw Error('Invalid state transition');
+ const edges={WAITING_CI:['FAILURE_DETECTED'],FAILURE_DETECTED:['ANALYSIS_REQUESTED'],ANALYSIS_REQUESTED:['AWAITING_APPROVAL'],AWAITING_APPROVAL:['APPLYING'],APPLYING:['PATCH_APPLIED','STOPPED'],PATCH_APPLIED:['VERIFYING'],VERIFYING:['COMPLETED','STOPPED']};
+ if(!state||state.phase!==from||!edges[from]?.includes(to))throw Error('Invalid state transition');
  return {...state,...fields,phase:to,updatedAt:new Date().toISOString()};
 }
 export function load(){try{return JSON.parse(readFileSync(statePath,'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}}

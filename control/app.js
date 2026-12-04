@@ -42,7 +42,7 @@ function timeline(audit){
  return '<div class="timeline">'+audit.map((a,i)=>'<div class="event"><strong>'+esc(phases[a.to]||a.to)+'</strong><small>'+esc(fmt(a.at))+(i?' · +'+((Date.parse(a.at)-Date.parse(audit[i-1].at))/1000).toFixed(1)+' s':'')+'</small><div><code>'+esc(a.to)+'</code></div></div>').join('')+'</div>';
 }
 function qa(t){
- const run=r=>r?'<div class="panel-body"><div class="actions"><strong class="'+(r.fail?'bad':'good')+'">'+r.pass+' / '+r.tests+' PASS</strong>'+linkRun(r.runId)+'</div><progress max="'+Number(r.tests)+'" value="'+Number(r.pass)+'" aria-label="Pruebas aprobadas"></progress><div class="muted">'+r.fail+' fallos · '+linkCommit(r.sha)+'</div></div>':empty('Sin ejecución','Todavía no hay evidencia para esta etapa.');
+ const run=r=>r?'<div class="panel-body"><div class="actions"><strong class="'+(r.fail?'bad':'good')+'">'+esc(r.pass)+' / '+esc(r.tests)+' PASS</strong>'+linkRun(r.runId)+'</div><progress max="'+Number(r.tests)+'" value="'+Number(r.pass)+'" aria-label="Pruebas aprobadas"></progress><div class="muted">'+esc(r.fail)+' fallos · '+linkCommit(r.sha)+'</div></div>':empty('Sin ejecución','Todavía no hay evidencia para esta etapa.');
  const rows=t.failure?.rows||[];
  return panel('Pipeline inicial',run(t.failure))+panel('Pipeline de verificación',run(t.verification))+panel('Criterios de aceptación',rows.length?'<div class="table-wrap"><table><thead><tr><th>Caso</th><th>Entrada</th><th>Esperado</th><th>Antes</th><th>Después</th></tr></thead><tbody>'+rows.map(r=>{const v=t.verification?.rows?.find(x=>x.name===r.name);return '<tr><td><code>'+esc(r.name)+'</code></td><td>'+esc(r.input??r.subtotal)+'</td><td>'+esc(r.expected)+'</td><td class="'+(r.actual===r.expected?'good':'bad')+'">'+esc(r.actual)+'</td><td class="'+(v&&v.actual===r.expected?'good':'')+'">'+esc(v?.actual)+'</td></tr>'}).join('')+'</tbody></table></div>':empty('Sin casos','Recupera la evidencia primero.'));
 }
@@ -96,7 +96,7 @@ async function action(id,name,data){
 }
 const field=(id,label,placeholder='')=>'<label class="field">'+esc(label)+'<input id="'+id+'" placeholder="'+esc(placeholder)+'" autocomplete="off"></label>';
 const area=(id,label)=>'<label class="field">'+esc(label)+'<textarea id="'+id+'" spellcheck="false" placeholder="{ … }"></textarea></label>';
-function newTask(){modal('Nueva tarea',area('manifest','Manifiesto JSON autorizado')+'<p class="muted">Solo ramas y archivos del laboratorio definidos por v6.2.</p>','Inicializar',()=>{const manifest=JSON.parse($('manifest').value);if(!/^[a-z0-9-]{1,40}$/.test(manifest.id||''))throw Error('ID inválido');return action(manifest.id,'init',{manifest})})}
+async function newTask(){modal('Nueva tarea',area('manifest','Manifiesto JSON autorizado')+'<p class="muted">Solo ramas y archivos del laboratorio definidos por v6.2.</p>','Inicializar',()=>{const manifest=JSON.parse($('manifest').value);if(!/^[a-z0-9-]{1,40}$/.test(manifest.id||''))throw Error('ID inválido');return action(manifest.id,'init',{manifest})});try{const template=await api('template');if($('manifest')&&!$('manifest').value)$('manifest').value=JSON.stringify(template,null,2)}catch(e){note(e.message,true)}}
 async function handle(a){
  const t=state.detail,id=state.selected;
  if(a==='all-tasks'){state.view='tasks';render();return}

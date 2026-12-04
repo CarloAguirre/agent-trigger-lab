@@ -123,6 +123,14 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  s=move(s,'WAITING_COMMIT');tickets.set(id,ticket);schedule(id);return {runner:s,ticket};
  }catch(e){if(current(s))finish(s,'BLOCKED',{message:'Inicio no confirmado. Inspecciona el registro; no se reintentará automáticamente.'});throw e}
  }
+ async function prepareFirst(s,a,plan){
+ const id=s.projectId,repo=s.repository,branch=s.branch,base=s.base;
+ const context={projectId:id,edtSha:PILOT_EDT,repository:repo,branch,base:base,wbs:a.wbs,path:file,expiresAt:s.expiresAt,activity:a,methodology:plan.context.methodology,restrictions:['Un único commit directo sobre base exacta; solo packages/contracts/src/index.ts.','Exportar interfaces Task {id:string;title:string;completed:boolean}, CreateTaskDto {title:string} y preservar HealthResponse. Documentar trim y límite 120; validación runtime queda para API.','No alterar tests, CI, main ni desplegar. No iniciar otra actividad. Respetar confirmaciones GitHub.']};
+ const {ticket}=await bridge({action:'start',context});
+ if(!current(s)){await revoke(id);fail('Solicitud cancelada')}
+ if(typeof ticket!=='string'||!/^[a-f0-9]{64}$/.test(ticket))fail('MCP no confirmó la solicitud');
+ s=move(s,'WAITING_COMMIT');tickets.set(id,ticket);schedule(id);return {runner:s,ticket};
+ }
  async function start(project,config){
  const id=project.id;if(closed||locks.has(id))fail('Operación en curso');const previous=get(id);if(previous&&!(sequence&&previous.phase==='NEXT_READY'))fail('Ya existe una ejecución o registro piloto. No se repite una publicación ambigua.');
  locks.add(id);
@@ -138,20 +146,32 @@ export function createRunner(root,{planner,projects,integrations,gh=ghDefault,br
  const ref=await gh(['api','repos/'+repo+'/git/refs','--method','POST','-f','ref=refs/heads/'+branch,'-f','sha='+base]);
  if(!current(s))fail('Operación detenida; comprueba si se creó la rama');
  if(ref.ref!=='refs/heads/'+branch||ref.object?.sha!==base)fail('Rama no confirmada');
- const context={projectId:id,edtSha:PILOT_EDT,repository:repo,branch,base:base,wbs:a.wbs,path:file,expiresAt:s.expiresAt,activity:a,methodology:plan.context.methodology,restrictions:['Un único commit directo sobre base exacta; solo packages/contracts/src/index.ts.','Exportar interfaces Task {id:string;title:string;completed:boolean}, CreateTaskDto {title:string} y preservar HealthResponse. Documentar trim y límite 120; validación runtime queda para API.','No alterar tests, CI, main ni desplegar. No iniciar otra actividad. Respetar confirmaciones GitHub.']};
- const {ticket}=await bridge({action:'start',context});
- if(!current(s)){await revoke(id);fail('Solicitud cancelada')}
- if(typeof ticket!=='string'||!/^[a-f0-9]{64}$/.test(ticket))fail('MCP no confirmó la solicitud');
- s=move(s,'WAITING_COMMIT');tickets.set(id,ticket);schedule(id);return {runner:s,ticket};
+ return await prepareFirst(s,a,plan);
  }catch(e){if(current(s))finish(s,'BLOCKED',{message:'Inicio no confirmado; inspecciona rama y servicios. No se repetirá automáticamente.'});throw e}
  }finally{locks.delete(id)}
  }
  async function resume(project,config){
  const id=project.id;if(closed||locks.has(id))fail('Operación en curso');
- const old=get(id);if(!old||!['INTERRUPTED','EXPIRED','STOPPED'].includes(old.phase)||old.commit||!old.history?.length||old.wbs==='T01.001')fail('No se puede reanudar este registro; inspecciona la evidencia.');
+ const old=get(id);if(!old||!['INTERRUPTED','EXPIRED','STOPPED'].includes(old.phase)||old.commit||(!old.history?.length&&old.wbs!=='T01.001'))fail('No se puede reanudar este registro; inspecciona la evidencia.');
  locks.add(id);
  try{
  verifyConfig(old);
+ if(old.wbs==='T01.001'&&!old.history?.length){
+  const plan=planner.get(id),a=selectActivity(project,config,plan);
+  if(a.id!==old.activityId)fail('Actividad inicial no coincide');
+  const main=await api(old.repository,'branches/main'),remote=await api(old.repository,'branches/'+encodeURIComponent(old.branch)),workflow=await api(old.repository,'actions/workflows/'+old.workflowId);
+  if(closed||read(id)?.phase!==old.phase||read(id)?.executionId!==old.executionId)fail('Estado cambió durante reanudación');
+  if(main.commit?.sha!==old.base||remote.commit?.sha!==old.base||workflow.path!=='.github/workflows/ci.yml'||workflow.state!=='active')fail('Rama o CI cambió; no se reemitirá la solicitud.');
+  let s=move(old,'PREPARING',{executionId:randomUUID(),expiresAt:now()+ttl,message:null,runId:null,conclusion:null,contractVerified:false});
+  live.set(id,s.executionId);
+  try{
+   if(!await endSession(id)||!await revoke(id))fail('No se pudo revocar solicitud previa');
+   await bridge({action:'session-reset',projectId:id});
+   if(!current(s))fail('Solicitud cancelada');
+   verifyConfig(s);
+   return await prepareFirst(s,a,plan);
+  }catch(e){if(current(s))finish(s,'BLOCKED',{message:'No se pudo rearmar la primera actividad. No se reintentará automáticamente.'});throw e}
+ }
  const last=old.history.at(-1),n=nextTask(project,planner.get(id).plan,old.history);
  if(n.phase!=='NEXT_READY'||n.task.id!==old.activityId||old.activityBase!==last.commit||last.conclusion!=='success')fail('No coincide la última actividad aprobada');
  const remote=await api(old.repository,'branches/'+encodeURIComponent(old.branch));

@@ -25,3 +25,7 @@ test('v6.10 widget ignores late reply after Stop and refuses repeated activity',
  const h=harness();h.init();h.arm();const req=h.posted.at(-1);h.handlers.stopclick();h.handlers.message({source:h.parent,data:{jsonrpc:'2.0',id:req.id,result:h.ready('T02.001')}});assert.equal(h.messages().length,0);assert.equal(h.timers.size,0);
  const j=harness();j.init();j.arm();j.respond(j.ready('T02.001'));j.respond({});j.advance();j.respond(j.ready('T02.001'));assert.equal(j.messages().length,1);assert.equal(j.timers.size,0);
 });
+
+test('v6.10.2 widget refuses a repository different from the authorized session',()=>{
+ const h=harness();h.init();h.arm();const v=h.ready('T02.001');v.structuredContent.repository='CarloAguirre/agent_test_app';h.respond(v);assert.equal(h.messages().length,0);assert.equal(h.posted.at(-1).params.name,'control_taskflow_session_v6102');assert.equal(h.posted.at(-1).params.arguments.action,'stop');
+});

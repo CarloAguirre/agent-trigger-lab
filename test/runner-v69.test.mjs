@@ -48,4 +48,16 @@ test('v6.10.1 sequential runner isolates '+target+' and halts at human QA',async
  assert.equal(calls.filter(a=>a.includes('POST')).length,1);await assert.rejects(()=>r.start(p,config));
 });
 
+test('v6.10.2 resumes the untouched first activity in '+target+' without creating another branch',async t=>{
+ const root=mkdtempSync(join(tmpdir(),'runner-v6102-')),calls=[],bridge=createActivityBridge();
+ let remote=baseSha;
+ const gh=async a=>{calls.push(a);assert.ok(a[1].startsWith('repos/'+target+'/'));if(a[1].endsWith('/actions/workflows/1'))return {path:'.github/workflows/ci.yml',state:'active'};if(a[1].endsWith('/git/refs'))return {ref:'refs/heads/'+branch,object:{sha:baseSha}};if(a[1].endsWith('/branches/main'))return {commit:{sha:baseSha}};if(a[1].includes('/branches/'))return {commit:{sha:remote}};throw Error('Unexpected '+a[1])};
+ const r=createRunner(root,{planner:{get:()=>state},projects:{get:()=>project},integrations:{get:()=>config},gh,bridge:async d=>bridge.admin(d),interval:600000,sequence:true});
+ t.after(()=>{r.close();rmSync(root,{recursive:true,force:true})});
+ const first=await r.start(project,config);assert.equal(bridge.claim(first.ticket).repository,target);await r.stopConfirmed(id);
+ remote='f'.repeat(40);await assert.rejects(()=>r.resume(project,config),/Rama o CI cambió/);
+ remote=baseSha;const retry=await r.resume(project,config);
+ assert.equal(retry.runner.wbs,'T01.001');assert.equal(retry.runner.branch,branch);assert.equal(retry.runner.phase,'WAITING_COMMIT');assert.notEqual(first.ticket,retry.ticket);assert.equal(bridge.claim(retry.ticket).repository,target);assert.equal(calls.filter(a=>a.includes('POST')).length,1);
+});
+
 }

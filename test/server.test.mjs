@@ -14,7 +14,7 @@ test('MCP lifecycle, synthetic event and isolation', async t => {
   const read=async()=> (await rpc('tools/call',{name:'get_latest_report'})).result.structuredContent.report;
   assert.equal((await rpc('initialize',{protocolVersion:'2025-11-25'})).result.protocolVersion,'2025-11-25');
   const listed=(await rpc('tools/list')).result.tools;
-  assert.equal(listed.length,15); // Two scoped planning-pilot tools added.
+  assert.equal(listed.length,18); // Two scoped planning-pilot tools added.
   const repairV62=listed.find(t=>t.name==='get_repair_v62');
   assert.equal(repairV62.annotations.readOnlyHint,true);
   assert.equal((await rpc('tools/call',{name:'get_repair_v62',arguments:{taskId:'../private'}})).error.code,-32602);

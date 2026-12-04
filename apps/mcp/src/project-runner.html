@@ -1,0 +1,38 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{font:14px system-ui;margin:0;padding:16px;color:inherit}h2{font-size:18px;margin:0 0 10px}p{line-height:1.5}input,button{font:inherit;padding:9px;border:1px solid #888;border-radius:8px;background:transparent;color:inherit}input{width:100%;box-sizing:border-box;margin:8px 0}button{margin-right:8px}button:disabled{opacity:.45}#status{font-weight:600}
+</style></head><body><h2>Agent Control Center · Sesión v7</h2><p>Autoriza las actividades AGENT restantes del plan revisado, en su rama aislada. Una solicitud por actividad, hasta 50 minutos. Si el componente se pierde, reanuda explícitamente desde el panel local; no se repite una solicitud automáticamente. Solo tras CI aprobado se solicita la siguiente. Se respetan las confirmaciones del host. Stop cancela nuevas solicitudes, no un turno o commit ya iniciado. Mantén abierto este componente.</p><label for="code">Código de sesión del panel local</label><input id="code" type="password" autocomplete="off" spellcheck="false"><button id="arm" disabled>Autorizar ejecución</button><button id="stop" disabled>Stop</button><p id="status" role="status">Inicializando…</p><script>
+(()=>{
+const code=document.getElementById('code'),arm=document.getElementById('arm'),stop=document.getElementById('stop'),status=document.getElementById('status');
+let ready=false,active=false,spent=false,token='',repository='',maxActivities=0,deadline=0,seq=10,pending=null,timer=null,timeout=null;const sent=new Set();
+const post=m=>window.parent.postMessage({jsonrpc:'2.0',...m},'*');
+const buttons=()=>{arm.disabled=!ready||active||spent;stop.disabled=!active;code.disabled=spent};
+function halt(reason,notify=true){const key=token;active=false;token='';pending=null;clearTimeout(timer);clearTimeout(timeout);buttons();if(reason)status.textContent=reason;if(notify&&key)try{post({id:++seq,method:'tools/call',params:{name:'control_project_session_v7',arguments:{action:'stop',code:key}}})}catch{}}
+function request(action,key){if(!active||pending)return;pending={id:++seq,kind:action};timeout=setTimeout(()=>halt('Sin respuesta del host. Detenido; no se reintentará.'),30000);try{post({id:pending.id,method:'tools/call',params:{name:'control_project_session_v7',arguments:{action,code:key}}})}catch{halt('Error de comunicación. Detenido.')}}
+function schedule(){if(active)timer=setTimeout(()=>{if(Date.now()>=deadline)halt('Sesión vencida.');else request('poll',token)},5000)}
+function send(v){
+ if(!active||v.repository!==repository||Date.now()>=Math.min(deadline,v.expiresAt)||sent.size>=maxActivities||sent.has(v.activityId)||typeof v.activityId!=='string'||!v.activityId||v.activityId.length>200||!/^[a-f0-9]{64}$/.test(v.ticket)){halt('Solicitud inválida o repetida. Detenido.');return}
+ sent.add(v.activityId);status.textContent='Solicitando '+v.wbs+' · '+sent.size+' actividades enviadas.';
+ const text='Ejecuta exclusivamente la actividad autorizada '+v.activityId+' (WBS '+v.wbs+') del proyecto revisado. Recupera el contexto mediante get_project_activity_v7 con el código '+v.ticket+'. Según mi autorización de esta sesión, realiza un único commit directo sobre el SHA base y rama aislada indicados, exclusivamente en las rutas autorizadas de '+repository+'. Respeta todas las confirmaciones de GitHub y del host. Preserva la rama base, el workflow y las garantías de las pruebas. No debilites pruebas para obtener CI verde. No despliegues ni inicies otra actividad. Informa el SHA o el impedimento.';
+ pending={id:++seq,kind:'message'};timeout=setTimeout(()=>halt('El host no confirmó el mensaje. Detenido; no se repetirá.'),30000);
+ try{post({id:pending.id,method:'ui/message',params:{role:'user',content:[{type:'text',text}]}})}catch{halt('El mensaje no pudo enviarse. Detenido.')}
+}
+window.addEventListener('message',e=>{
+ if(e.source!==window.parent||e.data?.jsonrpc!=='2.0')return;const m=e.data;
+ if(m.method==='ui/resource-teardown'){halt('Componente cerrado.');if(m.id!==undefined)post({id:m.id,result:{}});return}
+ if(m.id===1&&!ready){if(m.error||!m.result){halt('Inicialización rechazada.');return}post({method:'ui/notifications/initialized',params:{}});ready=true;buttons();status.textContent='Introduce el código y autoriza la sesión.';return}
+ if(!active||!pending||m.id!==pending.id)return;
+ const kind=pending.kind;pending=null;clearTimeout(timeout);
+ if(m.error||m.result?.isError){halt('El host rechazó la operación. Detenido; no se reintentará.');return}
+ if(kind==='message'){status.textContent='Mensaje solicitado. Esperando commit y CI.';schedule();return}
+ const v=m.result?.structuredContent;
+ if(kind==='arm'){if(v?.phase!=='ACTIVE'||!/^[a-f0-9]{64}$/.test(v.token)||!(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_.-]{1,100}$/.test(v.repository||''))||!Number.isSafeInteger(v.maxActivities)||v.maxActivities<1||v.maxActivities>100||!Number.isFinite(v.deadline)){halt('No se autorizó la sesión.');return}token=v.token;repository=v.repository;maxActivities=v.maxActivities;deadline=v.deadline;status.textContent='Sesión autorizada: '+repository+' · '+maxActivities+' actividades máximo';request('poll',token);return}
+ if(v?.phase==='READY'){send(v);return}
+ if(v?.phase==='WAITING'){schedule();return}
+ halt('Sesión finalizada o detenida.',false);
+});
+arm.addEventListener('click',e=>{if(!e.isTrusted||!ready||spent||!(/^[a-f0-9]{64}$/.test(code.value.trim())))return;const key=code.value.trim();code.value='';spent=true;active=true;buttons();request('arm',key)});
+stop.addEventListener('click',()=>halt('Detenida por el usuario.'));
+window.addEventListener('pagehide',()=>halt('Componente cerrado.'));
+post({id:1,method:'ui/initialize',params:{appInfo:{name:'project-runner',version:'7.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}});
+})();
+</script></body></html>

@@ -1,0 +1,109 @@
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {mkdirSync,readFileSync,writeFileSync,renameSync} from 'node:fs';
+import {join} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import ts from 'typescript';
+import {eligiblePilot,PILOT_SHA,PILOT_EDT} from '../../mcp/src/planning-bridge.mjs';
+import {validatePlan} from './planner.mjs';
+const exec=promisify(execFile),repo='CarloAguirre/agent_test_app',file='packages/contracts/src/index.ts';
+const active=new Set(['PREPARING','WAITING_COMMIT','WAITING_CI']);
+const sha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x);
+const fail=m=>{throw Error(m)};
+const ghDefault=async args=>JSON.parse((await exec('gh',args,{timeout:20000,maxBuffer:4*1024*1024,windowsHide:true,env:{...process.env,GH_PROMPT_DISABLED:'1',GH_HOST:'github.com'}})).stdout);
+async function bridgeDefault(data){const r=await fetch('http://127.0.0.1:8788/activity-v68',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(5000)});if(!r.ok)fail('MCP no disponible');return r.json()}
+export function verifyContracts(source){
+ if(typeof source!=='string'||source.length>12000)return false;
+ const f=ts.createSourceFile('index.ts',source,ts.ScriptTarget.ES2022,true);
+ if(f.parseDiagnostics.length||f.statements.length!==3)return false;
+ const expected={HealthResponse:{status:"'ok'"},Task:{id:'string',title:'string',completed:'boolean'},CreateTaskDto:{title:'string'}};
+ const seen=new Set();
+ for(const n of f.statements){
+ if(!ts.isInterfaceDeclaration(n)||n.typeParameters||n.heritageClauses||n.modifiers?.length!==1||n.modifiers[0].kind!==ts.SyntaxKind.ExportKeyword)return false;
+ const name=n.name.text,want=expected[name];if(!Object.hasOwn(expected,name)||seen.has(name)||n.members.length!==Object.keys(want).length)return false;
+ seen.add(name);const fields=new Set();
+ for(const m of n.members){if(!ts.isPropertySignature(m)||!ts.isIdentifier(m.name)||m.questionToken||m.modifiers?.length||!m.type||fields.has(m.name.text)||!Object.hasOwn(want,m.name.text))return false;fields.add(m.name.text);const type=m.type.getText(f).replace(/"/g,"'");if(type!==want[m.name.text])return false}
+ }
+ const comments=source.match(/\/\*\*[\s\S]*?\*\/|\/\/[^\r\n]*/g)||[];
+ return comments.some(c=>/120/.test(c)&&/trim/i.test(c));
+}
+export function selectActivity(project,config,state){
+ if(!eligiblePilot(project,config.github)||!config.github.permissions?.push||config.github.workflow?.path!=='.github/workflows/ci.yml'||!Number.isSafeInteger(config.github.workflow?.id))fail('Piloto limitado a TaskFlow y su CI original con permiso de escritura.');
+ const c=state?.context,g=config.github;
+ if(!state?.plan||!['AWAITING_REVIEW','PLAN_REVIEWED'].includes(state.phase)||c?.projectId!==project.id||c.edtSha!==PILOT_EDT||c.repository.name!==repo||c.repository.sha!==PILOT_SHA||c.repository.branch!=='main'||c.repository.workflow.id!==g.workflow.id||c.methodology.repository!==config.pstack?.repository||state.pstackRef!==config.pstack?.ref||state.chatUrl!==config.chat?.url)fail('Plan no disponible o configuración modificada');
+ const checked=validatePlan(c,{contextHash:c.contextHash,activities:state.plan.activities});
+ const a=checked.activities[0],original=project.activities.find(x=>x.id===a.id);
+ if(original?.wbs!=='T01.001'||original.scope!=='DEVELOPMENT'||a.mode!=='AGENT'||a.dependencies.length||a.blockers.length)fail('Primera actividad no elegible; requiere revisión.');
+ return {...a,wbs:original.wbs,title:original.title,description:original.description};
+}
+export function createRunner(root,{planner,projects,integrations,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000}){
+ const dir=join(root,'runner-v68'),timers=new Map(),locks=new Set(),live=new Map();let closed=false;
+ const path=id=>{if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))fail('ID inválido');return join(dir,id+'.json')};
+ function read(id){try{return JSON.parse(readFileSync(path(id),'utf8'))}catch(e){if(e.code==='ENOENT')return null;throw e}}
+ function save(id,s){mkdirSync(dir,{recursive:true,mode:0o700});const p=path(id),tmp=p+'.'+randomUUID()+'.tmp';writeFileSync(tmp,JSON.stringify(s,null,2),{mode:0o600,flag:'wx'});renameSync(tmp,p);return s}
+ function move(s,phase,patch={}){return save(s.projectId,{...s,...patch,phase,audit:[...s.audit,{phase,at:new Date(now()).toISOString()}]})}
+ const get=id=>{const s=read(id);return s&&active.has(s.phase)&&!live.has(id)?move(s,'INTERRUPTED',{message:'Reinicio del backend. Seguimiento detenido; inspecciona la rama antes de otra operación.'}):s};
+ function cancelTimer(id){if(timers.has(id))clearTimeout(timers.get(id));timers.delete(id)}
+ async function revoke(id){try{await bridge({action:'cancel',projectId:id});return true}catch{return false}}
+ function stop(id){const s=read(id);cancelTimer(id);live.delete(id);if(!s||!active.has(s.phase))return s;const stopped=move(s,'STOPPED',{message:'Seguimiento cancelado. No revoca permisos de GitHub ni interrumpe un turno en curso.'});void revoke(id);return stopped}
+ function finish(s,phase,patch){cancelTimer(s.projectId);live.delete(s.projectId);const result=move(s,phase,patch);void revoke(s.projectId);return result}
+ function current(s){return !closed&&live.get(s.projectId)===s.executionId&&active.has(read(s.projectId)?.phase)}
+ function verifyConfig(s){const p=projects.get(s.projectId),c=integrations.get(s.projectId),state=planner.get(s.projectId),a=selectActivity(p,c,state);if(a.id!==s.activityId||state.plan.proposalHash!==s.proposalHash||c.github.workflow.id!==s.workflowId)fail('Configuración o plan cambió')}
+ const api=path=>gh(['api','repos/'+repo+'/'+path]);
+ async function tick(id){
+ const s=read(id);if(!s||!current(s))return;
+ try{
+ if(now()>=s.expiresAt){finish(s,'EXPIRED',{message:'Tiempo límite alcanzado. No se reintentará automáticamente.'});return}
+ verifyConfig(s);
+ const main=await api('branches/main');if(!current(s))return;if(main.commit?.sha!==PILOT_SHA)fail('main cambió durante el piloto');
+ const head=(await api('branches/'+encodeURIComponent(s.branch))).commit?.sha;if(!current(s))return;
+ if(!sha(head))fail('SHA de rama inválido');
+ if(head===PILOT_SHA){if(s.commit)fail('La rama retrocedió');schedule(id);return}
+ if(s.commit&&head!==s.commit)fail('La rama cambió después de detectar el commit');
+ const commit=await api('commits/'+head);if(!current(s))return;
+ if(commit.sha!==head||commit.parents?.length!==1||commit.parents[0].sha!==PILOT_SHA||commit.files?.length!==1||commit.files[0].filename!==file||commit.files[0].status!=='modified')fail('Commit fuera del alcance autorizado: un único archivo y padre exacto');
+ const content=await api('contents/'+file+'?ref='+head);if(!current(s))return;
+ if(content.encoding!=='base64'||typeof content.content!=='string'||content.sha!==commit.files[0].sha||!verifyContracts(Buffer.from(content.content,'base64').toString('utf8')))fail('Contratos no cumplen la comprobación independiente de tipos y documentación');
+ const waiting=s.commit?s:move(s,'WAITING_CI',{commit:head,contractVerified:true});
+ const response=await api('actions/workflows/'+s.workflowId+'/runs?event=push&head_sha='+head+'&branch='+encodeURIComponent(s.branch)+'&per_page=10');if(!current(s))return;
+ const runs=(response.workflow_runs||[]).filter(r=>r.head_sha===head&&r.head_branch===s.branch&&r.workflow_id===s.workflowId&&r.event==='push');
+ if(runs.length>1||runs.some(r=>r.run_attempt!==1)||waiting.runId&&runs.length&&waiting.runId!==String(runs[0].id))fail('Ejecución CI ambigua o reejecutada');
+ if(!runs.length){schedule(id);return}
+ const r=runs[0],runId=String(r.id);if(!/^\d+$/.test(runId))fail('Run inválido');
+ const observed=waiting.runId?waiting:move(waiting,'WAITING_CI',{runId});
+ if(r.status!=='completed'){schedule(id);return}
+ if(r.conclusion!=='success'){finish(observed,'CI_FAILED',{conclusion:r.conclusion,message:'CI no aprobado. Se requiere diagnóstico; no se publica otra corrección automáticamente.'});return}
+ const jobs=await api('actions/runs/'+runId+'/jobs?filter=latest');if(!current(s))return;
+ const checks=(jobs.jobs||[]).filter(j=>j.head_sha===head&&j.conclusion==='success'&&j.name==='validate'&&['Install','Build workspaces','Test'].every(n=>j.steps?.some(x=>x.name===n&&x.conclusion==='success')));
+ if(checks.length!==1)fail('CI sin evidencia de compilación y pruebas esperadas');
+ verifyConfig(s);if(now()>=s.expiresAt)fail('Tiempo límite alcanzado antes de validar evidencia');
+ const finalHead=await api('branches/'+encodeURIComponent(s.branch));if(!current(s))return;if(finalHead.commit?.sha!==head)fail('La rama cambió antes de completar');
+ finish(observed,'COMPLETED',{conclusion:'success',message:'Contratos comprobados y CI exitoso. Primera actividad completada; siguiente actividad aún no habilitada.'});
+ }catch(e){if(current(s))finish(read(id),'BLOCKED',{message:e.code?'Consulta GitHub fallida. Revisa gh auth status y la rama.':String(e.message).slice(0,200)})}
+ }
+ function schedule(id){cancelTimer(id);if(closed||!live.has(id))return;const t=setTimeout(()=>{timers.delete(id);void tick(id)},interval);t.unref?.();timers.set(id,t)}
+ async function start(project,config){
+ const id=project.id;if(closed||locks.has(id)||read(id))fail('Ya existe una ejecución o registro piloto. No se repite una publicación ambigua.');
+ locks.add(id);
+ try{
+ const plan=planner.get(id),a=selectActivity(project,config,plan),branch='experiment/taskflow-'+id;
+ const main=await api('branches/main');if(main.commit?.sha!==PILOT_SHA)fail('main cambió desde la planificación');
+ const workflow=await api('actions/workflows/'+config.github.workflow.id);if(workflow.path!=='.github/workflows/ci.yml'||workflow.state!=='active')fail('Workflow no disponible');
+ if(closed)fail('Runner detenido');
+ let s=save(id,{projectId:id,executionId:randomUUID(),activityId:a.id,wbs:a.wbs,title:a.title,proposalHash:plan.plan.proposalHash,repository:repo,branch,base:PILOT_SHA,workflowId:config.github.workflow.id,expiresAt:now()+ttl,phase:'PREPARING',audit:[{phase:'PREPARING',at:new Date(now()).toISOString()}]});
+ live.set(id,s.executionId);
+ try{
+ const ref=await gh(['api','repos/'+repo+'/git/refs','--method','POST','-f','ref=refs/heads/'+branch,'-f','sha='+PILOT_SHA]);
+ if(!current(s))fail('Operación detenida; comprueba si se creó la rama');
+ if(ref.ref!=='refs/heads/'+branch||ref.object?.sha!==PILOT_SHA)fail('Rama no confirmada');
+ const context={projectId:id,edtSha:PILOT_EDT,repository:repo,branch,base:PILOT_SHA,wbs:a.wbs,path:file,expiresAt:s.expiresAt,activity:a,methodology:plan.context.methodology,restrictions:['Un único commit directo sobre base exacta; solo packages/contracts/src/index.ts.','Exportar interfaces Task {id:string;title:string;completed:boolean}, CreateTaskDto {title:string} y preservar HealthResponse. Documentar trim y límite 120; validación runtime queda para API.','No alterar tests, CI, main ni desplegar. No iniciar otra actividad. Respetar confirmaciones GitHub.']};
+ const {ticket}=await bridge({action:'start',context});
+ if(!current(s)){await revoke(id);fail('Solicitud cancelada')}
+ if(typeof ticket!=='string'||!/^[a-f0-9]{64}$/.test(ticket))fail('MCP no confirmó la solicitud');
+ s=move(s,'WAITING_COMMIT');schedule(id);return {runner:s,ticket};
+ }catch(e){if(current(s))finish(s,'BLOCKED',{message:'Inicio no confirmado; inspecciona rama y servicios. No se repetirá automáticamente.'});throw e}
+ }finally{locks.delete(id)}
+ }
+ function close(){closed=true;for(const id of live.keys())stop(id)}
+ return {get,start,stop,close};
+}

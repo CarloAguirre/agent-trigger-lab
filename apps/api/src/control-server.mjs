@@ -12,6 +12,7 @@ import {publicState as publicV61} from '../../../src/repair-v61.mjs';
 import {createProjects,summarize} from './project-workspace.mjs';
 import {createPlanner} from './planner.mjs';
 import {createPlanningChannel} from './planning-channel.mjs';
+import {createRunner} from './runner-v68.mjs';
 import {createIntegrations} from './integrations.mjs';
 const exec=promisify(execFile);
 const root=fileURLToPath(new URL('../../../',import.meta.url));
@@ -24,7 +25,7 @@ export function createControl({token=randomBytes(32).toString('hex'),port=8790,w
  if(!hash(token)||!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid control configuration');
  if(webOrigin!==null&&webOrigin!==WEB_ORIGIN)throw Error('Invalid web origin');
  const origin='http://127.0.0.1:'+port,host='127.0.0.1:'+port,busy=new Set();const allowed=new Set([origin,...(webOrigin?[webOrigin]:[])]);
- const projects=createProjects(stateRoot), integrations=createIntegrations(stateRoot,integrationOptions);const planner=createPlanner(stateRoot,integrationOptions);const channel=createPlanningChannel(planner);let importing=false;const planning=new Set();
+ const projects=createProjects(stateRoot), integrations=createIntegrations(stateRoot,integrationOptions);const planner=createPlanner(stateRoot,integrationOptions);const channel=createPlanningChannel(planner);const execution=createRunner(stateRoot,{planner,projects,integrations,...integrationOptions});let importing=false;const planning=new Set();
  const load=id=>{if(!taskId(id))throw Error('Invalid task ID');const s=readState(join(stateRoot,'v62',id+'.json'));if(s.task?.id!==id)throw Error('State ID mismatch');return s};
  const detail=id=>{const s=load(id);return {...publicState(s),objective:s.task.objective,criteria:s.task.cases,sources:s.sources??{},proposal:s.proposal??null}};
  function list(){
@@ -52,6 +53,13 @@ export function createControl({token=randomBytes(32).toString('hex'),port=8790,w
  if(!same(req.headers.authorization,'Bearer '+token))return send(res,401,{error:'Local session required'});
  if(req.method==='POST'&&!allowed.has(req.headers.origin))return send(res,403,{error:'Same-origin action required'});
  try{
+ const executionMatch=req.url.match(/^\/api\/projects\/([a-f0-9-]{36})\/runner(?:\/(start|stop))?$/);
+ if(executionMatch){
+ const [,id,action]=executionMatch;const project=projects.get(id);
+ if(req.method==='GET'&&!action)return send(res,200,{runner:execution.get(id)});
+ if(req.method!=='POST'||!action)return send(res,405,{error:'Operación no admitida'});
+ try{const d=await body(req);if(!exact(d,[]))throw Error('Solicitud inválida');return send(res,200,action==='start'?await execution.start(project,integrations.get(id)):{runner:execution.stop(id)})}catch(e){return send(res,400,{error:e.code?'No se pudo iniciar GitHub CLI. Comprueba la rama antes de repetir.':String(e.message).slice(0,250)})}
+ }
  const channelMatch=req.url.match(/^\/api\/projects\/([a-f0-9-]{36})\/planning-channel\/(dispatch|sync|cancel)$/);
  if(channelMatch){
  const [,id,action]=channelMatch;
@@ -125,6 +133,7 @@ export function createControl({token=randomBytes(32).toString('hex'),port=8790,w
  finally{busy.delete(id);if(temp)rmSync(temp,{recursive:true,force:true})}
  }catch(e){return send(res,400,{error:'Invalid request or local state unavailable'})}
  });
+ server.on('close',()=>execution.close());
  server.requestTimeout=150000;
  return {server,token,origin};
 }

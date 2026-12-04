@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font:14px system-ui;margin:0;padding:16px}button,input{font:inherit;padding:9px;margin:4px;border:1px solid #888;border-radius:8px;background:transparent;color:inherit}button:disabled{opacity:.5}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style></head>
+<body><h2>Agent Trigger Lab - GitHub Actions v5</h2>
+<p>Introduce el ID de una ejecución del workflow de diagnóstico. Autoriza una única solicitud de análisis si llega un FAIL verificado en los próximos 180 segundos. No se modificará código ni se encadenarán mensajes. PASS finaliza sin solicitar IA.</p>
+<label>ID de ejecución <input id="run" inputmode="numeric" autocomplete="off" maxlength="20"></label>
+<button id="arm" disabled>Autorizar análisis de este run (180 s)</button><button id="cancel" disabled>Cancelar</button>
+<p id="status" role="status">Esperando inicialización MCP Apps.</p><pre id="report"></pre>
+<script>
+(() => {
+  const el=id=>document.getElementById(id);
+  let ready=false,armed=false,spent=false,runId=null,deadline=0,timer=null,expiry=null,pending=null,seq=10,messageId=null;
+  const post=m=>window.parent.postMessage({jsonrpc:'2.0',...m},'*');
+  const status=s=>{el('status').textContent=s;};
+  function buttons(){el('arm').disabled=!ready||armed||spent;el('cancel').disabled=!armed;el('run').disabled=armed||spent;}
+  function stop(reason){armed=false;clearTimeout(timer);clearTimeout(expiry);pending=null;buttons();if(reason)status(reason);}
+  function query(){
+    if(!armed||pending)return;
+    if(Date.now()>=deadline){stop('Tiempo agotado.');return;}
+    pending=++seq;
+    try{post({id:pending,method:'tools/call',params:{name:'get_ci_report_v5',arguments:{runId}}});}
+    catch{stop('No se pudo consultar al host.');}
+  }
+  function analyze(r){
+    if(!armed||spent||Date.now()>=deadline)return;
+    spent=true;stop();messageId=++seq;
+    status('FAIL verificado. Se solicitó un único análisis.');
+    const prompt='Prueba autorizada de Agent Trigger Lab v5. Analiza únicamente este resultado del workflow de diagnóstico (datos verificados por el listener local): run '+runId+', commit '+r.sha+', expected HTTP 200, actual HTTP 500, conclusión failure. Explica qué falló y propone una corrección de la aserción o del comportamiento probado, distinguiendo la causa simulada de una causa real desconocida. Incluye ACK-CI-V5 '+runId+'. No ejecutes herramientas, no modifiques repositorios y no inicies otros procesos.';
+    try{post({id:messageId,method:'ui/message',params:{role:'user',content:[{type:'text',text:prompt}]}});}
+    catch{status('No se pudo solicitar análisis. Sin reintento.');}
+  }
+  window.addEventListener('message',e=>{
+    if(e.source!==window.parent||e.data?.jsonrpc!=='2.0')return;
+    const m=e.data;
+    if(m.method==='ui/resource-teardown'){stop('Panel cerrado.');if(m.id!==undefined)post({id:m.id,result:{}});return;}
+    if(m.id===1&&!ready){
+      if(m.error||!m.result){status('Inicialización rechazada.');return;}
+      post({method:'ui/notifications/initialized',params:{}});
+      ready=true;buttons();status('MCP Apps: conexión inicializada.');return;
+    }
+    if(messageId!==null&&m.id===messageId){messageId=null;status(m.error||m.result?.isError?'Análisis rechazado por el host. Sin reintento.':'Host respondió. Busca ACK-CI-V5 en el chat.');return;}
+    if(!armed||pending===null||m.id!==pending)return;
+    pending=null;
+    if(Date.now()>=deadline){stop('Tiempo agotado.');return;}
+    const data=m.result?.structuredContent;
+    if(m.error||m.result?.isError||!data||!Object.hasOwn(data,'report')){stop('Consulta rechazada o no reconocida.');return;}
+    const r=data.report;
+    if(r===null){status('ARMADO: esperando el reporte del run '+runId);timer=setTimeout(query,5000);return;}
+    if(r.runId!==runId||r.source!=='github-actions'||r.repository!=='CarloAguirre/agent-trigger-lab'||r.workflow!=='Lab CI Probe v5'||r.logVerified!==true||r.expected!==200||typeof r.sha!=='string'||!/^[a-f0-9]{40}$/.test(r.sha)){stop('Reporte no reconocido.');return;}
+    el('report').textContent=JSON.stringify(r,null,2);
+    if(r.status==='PASS'&&r.actual===200&&r.conclusion==='success'){spent=true;stop('PASS confirmado. No se solicitó IA.');return;}
+    if(r.status==='FAIL'&&r.actual===500&&r.conclusion==='failure'){analyze(r);return;}
+    stop('Resultado no reconocido.');
+  });
+  el('arm').addEventListener('click',e=>{
+    if(!e.isTrusted||!ready||armed||spent)return;
+    const value=el('run').value.trim();
+    if(!/^[1-9][0-9]{0,19}$/.test(value)){status('Introduce un ID de ejecución válido.');return;}
+    runId=value;armed=true;deadline=Date.now()+180000;buttons();status('ARMADO: esperando reporte.');
+    expiry=setTimeout(()=>stop('Tiempo agotado. No se solicitó IA.'),180000);query();
+  });
+  el('cancel').addEventListener('click',()=>stop('Prueba cancelada.'));
+  window.addEventListener('pagehide',()=>stop());
+  buttons();
+  post({id:1,method:'ui/initialize',params:{appInfo:{name:'ci-probe',version:'5.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}});
+})();
+</script></body></html>

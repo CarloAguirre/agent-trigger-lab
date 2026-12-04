@@ -10,7 +10,15 @@ test('MCP lifecycle, synthetic event and isolation', async t => {
   async function rpc(method,params={}){const r=await fetch(base+'/mcp',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})}); assert.equal(r.status,200);return r.json();}
   const read=async()=> (await rpc('tools/call',{name:'get_latest_report'})).result.structuredContent.report;
   assert.equal((await rpc('initialize',{protocolVersion:'2025-11-25'})).result.protocolVersion,'2025-11-25');
-  assert.equal((await rpc('tools/list')).result.tools.length,2);
+  const listed=(await rpc('tools/list')).result.tools;
+  assert.equal(listed.length,3);
+  assert.equal(listed.find(t=>t.name==='render_probe')._meta.ui.resourceUri,'ui://widget/render-probe-v1.html');
+  const probe=(await rpc('resources/read',{uri:'ui://widget/render-probe-v1.html'})).result.contents[0];
+  assert.equal(probe.mimeType,'text/html;profile=mcp-app');
+  assert.match(probe.text,/ui\/initialize/);
+  assert.match(probe.text,/ui\/notifications\/initialized/);
+  assert.doesNotMatch(probe.text,/sendFollowUpMessage|setTimeout|setInterval/);
+  assert.equal((await rpc('tools/call',{name:'render_probe'})).result.structuredContent.probe,'render-v1');
   const widget=(await rpc('resources/read',{uri:'ui://widget/trigger-lab.html'})).result.contents[0];
   assert.match(widget.text,/sendFollowUpMessage/);assert.equal(widget.mimeType,'text/html;profile=mcp-app');
   assert.equal(await read(),null);

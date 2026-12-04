@@ -11,7 +11,7 @@ import {publicState as publicV61} from './repair-v61.mjs';
 import {createProjects,summarize} from './project-workspace.mjs';
 const exec=promisify(execFile);
 const root=fileURLToPath(new URL('../',import.meta.url));
-const assets=new Map([['/',['index.html','text/html; charset=utf-8']],['/app.js',['app.js','text/javascript; charset=utf-8']],['/style.css',['style.css','text/css; charset=utf-8']]]);
+const assets=new Map([['/',['index.html','text/html; charset=utf-8']],['/app.js',['app.js','text/javascript; charset=utf-8']],['/style.css',['style.css','text/css; charset=utf-8']],['/projects.js',['projects.js','text/javascript; charset=utf-8']]]);
 const same=(a,b)=>typeof a==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));

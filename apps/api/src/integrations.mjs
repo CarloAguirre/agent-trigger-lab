@@ -44,7 +44,7 @@ export function createIntegrations(root,{gh=ghDefault,fetchLocal=fetch}={}){
  const user=await identity();
  return put(id,'github',{repository:o.repository,branch:b.name,baseSha:b.sha,branchProtected:b.protected,workflow:w,permissions:o.permissions,login:user.login,checkedAt:new Date().toISOString()});
  }
- function configureChat(id,data){if(!isChatConfigRequest(data))fail('Configuración inválida');return put(id,'chat',{url:chatUrl(data.url),configuredAt:new Date().toISOString()})}
+ function configureChat(id,data){if(!isChatConfigRequest(data))fail('Configuración inválida');return put(id,'chat',{url:data.url.trim()===''?'':chatUrl(data.url),configuredAt:new Date().toISOString()})}
  function configurePstack(id,data){if(!isPstackConfigRequest(data)||!repoOk(data.repository)||!branchOk(data.ref))fail('Referencia Pstack inválida');return put(id,'pstack',{repository:data.repository,ref:data.ref,configuredAt:new Date().toISOString()})}
  async function health(){
  let mcp=false,tunnel=null;

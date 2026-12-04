@@ -25,7 +25,7 @@ export const methodology=Object.freeze({
 });
 export async function buildContext(project,config,{gh=ghRead,generic=false}={}){
  const g=config.github,p=config.pstack;
- if(!g||!config.chat||!p)fail('Configura GitHub, ChatGPT Web y Pstack primero');
+ if(!g||!p||(!generic&&!config.chat?.url))fail(generic?'Configura GitHub y Pstack primero':'Configura GitHub, ChatGPT Web y Pstack primero');
  if(!repo(g.repository)||!sha(g.baseSha)||!str(g.branch,250)||!Number.isSafeInteger(g.workflow?.id))fail('Configuración GitHub inválida');
  if(p.repository!==methodology.repository||!str(p.ref,250))fail('Usa el fork Pstack auditado');
  if(generic&&!projectEligible(project,g))fail('Proyecto, referencia o workflow inválido');
@@ -66,8 +66,8 @@ export function createPlanner(root,options={}){
  const path=id=>{if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))fail('ID inválido');return join(dir,id+'.json')};
  function get(id){try{return JSON.parse(readFileSync(path(id),'utf8'))}catch(e){if(e.code==='ENOENT')return null;throw e}}
  function save(id,value){mkdirSync(dir,{recursive:true,mode:0o700});const dest=path(id),tmp=dest+'.'+randomUUID()+'.tmp';writeFileSync(tmp,JSON.stringify(value,null,2),{mode:0o600,flag:'wx'});renameSync(tmp,dest);return value}
- function ensureCurrent(s,project,config){if(!s||s.context.edtSha!==project.source.sha256||s.context.repository.name!==config.github?.repository||s.context.repository.sha!==config.github?.baseSha||s.context.repository.branch!==config.github?.branch||s.context.repository.workflow.id!==config.github?.workflow?.id||config.pstack?.repository!==methodology.repository||s.pstackRef!==config.pstack?.ref||s.chatUrl!==config.chat?.url)fail('Contexto obsoleto; genera otro')}
- async function prepare(project,config){const context=await buildContext(project,config,options);return save(project.id,{phase:'CONTEXT_READY',context,pstackRef:config.pstack.ref,chatUrl:config.chat.url,createdAt:new Date().toISOString()})}
+ function ensureCurrent(s,project,config){if(!s||s.context.edtSha!==project.source.sha256||s.context.repository.name!==config.github?.repository||s.context.repository.sha!==config.github?.baseSha||s.context.repository.branch!==config.github?.branch||s.context.repository.workflow.id!==config.github?.workflow?.id||config.pstack?.repository!==methodology.repository||s.pstackRef!==config.pstack?.ref||(s.context.schema!==2&&(!config.chat?.url||s.chatUrl!==config.chat.url)))fail('Contexto obsoleto; genera otro')}
+ async function prepare(project,config){const context=await buildContext(project,config,options);return save(project.id,{phase:'CONTEXT_READY',context,pstackRef:config.pstack.ref,...(context.schema===2?{}:{chatUrl:config.chat.url}),createdAt:new Date().toISOString()})}
  function propose(project,config,proposal){const s=get(project.id);ensureCurrent(s,project,config);if(!['CONTEXT_READY','AWAITING_REVIEW'].includes(s.phase))fail('Genera un contexto nuevo');return save(project.id,{...s,phase:'AWAITING_REVIEW',plan:validatePlan(s.context,proposal)})}
  function approve(project,config,data){const s=get(project.id);ensureCurrent(s,project,config);if(s.phase!=='AWAITING_REVIEW'||!exact(data,['proposalHash'])||data.proposalHash!==s.plan.proposalHash)fail('Propuesta no revisada o digest distinto');return save(project.id,{...s,phase:'PLAN_REVIEWED',reviewedAt:new Date().toISOString()})}
  return {get,prepare,propose,approve};

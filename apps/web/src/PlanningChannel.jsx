@@ -16,7 +16,7 @@ export function usePlanningChannel(project,planner){
  }
  useEffect(()=>{if(planner.ready&&eligible)call('sync')},[planner.ready,eligible,base]);
  useEffect(()=>{if(!active(job?.phase)||error)return;const id=setTimeout(()=>call('sync'),2000);return()=>clearTimeout(id)},[job,error]);
- return {eligible,job,ticket,error,busy,launching,active:active(job?.phase),call,canStart:eligible&&planner.ready&&!!planner.config.chat&&!!planner.config.pstack&&!planner.state?.plan&&!planner.busy&&!busy&&!active(job?.phase)};
+ return {eligible,job,ticket,error,busy,launching,active:active(job?.phase),call,canStart:eligible&&planner.ready&&!!planner.config.pstack&&!planner.state?.plan&&!planner.busy&&!busy&&!active(job?.phase)};
 }
 export function PlanningNotice({channel:c,chatUrl}){
  if(!c.job&&!c.error)return null;
@@ -24,6 +24,6 @@ export function PlanningNotice({channel:c,chatUrl}){
  return <div className="callout" role="status"><strong>{labels[c.job?.phase]||'Canal de planificación'}</strong>{c.error&&<p role="alert" className="inline-error">{c.error} <button className="secondary" disabled={c.busy} onClick={()=>c.call('sync')}>Consultar estado</button></p>}
  {c.job?.phase==='WAITING_CHAT'&&<p>Esperando que ChatGPT reciba la solicitud de planificación. Sigue las instrucciones del diálogo.</p>}
  {c.job?.phase==='CLAIMED'&&<p>Esperando la propuesta estructurada. No se ha iniciado desarrollo.</p>}
- {c.job?.phase==='REGISTERED'&&<p>El plan se ha guardado en el roadmap. Revisa y aprueba el plan. Play prepara el código de sesión; si el Runner ya está visible, úsalo directamente. Si no apareció, solicita open_project_runner_v7.</p>}
+ {c.job?.phase==='REGISTERED'&&<p>El plan se ha guardado en el roadmap. Revisa y aprueba el plan. Play prepara el código de sesión; introdúcelo en el Conversation Panel o Runner de tu chat de trabajo. No necesitas asociar una URL.</p>}
  </div>
 }

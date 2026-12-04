@@ -12,3 +12,13 @@ test('v6.6.1 detects locally stale project integration snapshot and keeps prompt
  for(const changed of [{...config,github:{...config.github,baseSha:'new'}},{...config,pstack:{...config.pstack,ref:'new'}},{...config,chat:{url:'other'}},{}])assert.equal(isCurrentPlan(state,project,changed),false);
  assert.match(buildPrompt(state.context),/no ejecutes herramientas ni modifiques repositorios/);assert.ok(buildPrompt(state.context).includes(JSON.stringify(state.context,null,2)));
 });
+
+test('generic plan remains current without a chat URL or after changing the optional shortcut',()=>{
+ const generic={...state,context:{...state.context,schema:2}};
+ const {chat,...noChat}=config;
+ assert.equal(isCurrentPlan(generic,project,noChat),true);
+ assert.equal(isCurrentPlan(generic,project,{...noChat,chat:{url:''}}),true);
+ assert.equal(isCurrentPlan(generic,project,{...noChat,chat:{url:'other'}}),true);
+ assert.equal(isCurrentPlan(state,project,noChat),false);
+ assert.equal(isCurrentPlan(generic,project,{...noChat,github:{...noChat.github,baseSha:'changed'}}),false);
+});

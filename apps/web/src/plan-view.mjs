@@ -2,7 +2,7 @@ export const phaseLabel={CONTEXT_READY:'Contexto preparado',AWAITING_REVIEW:'Pen
 export const modeLabel={AGENT:'Agente',MIXED:'Mixta',HUMAN:'Humana',EXTERNAL:'Otro equipo'};
 export function isCurrentPlan(state,project,config){
  const c=state?.context,g=config?.github,p=config?.pstack;
- return !!(c&&g&&p&&config?.chat&&c.projectId===project.id&&c.edtSha===project.source.sha256&&c.repository.name===g.repository&&c.repository.sha===g.baseSha&&c.repository.branch===g.branch&&c.repository.workflow.id===g.workflow?.id&&p.repository===c.methodology.repository&&p.ref===state.pstackRef&&config.chat.url===state.chatUrl);
+ return !!(c&&g&&p&&c.projectId===project.id&&c.edtSha===project.source.sha256&&c.repository.name===g.repository&&c.repository.sha===g.baseSha&&c.repository.branch===g.branch&&c.repository.workflow.id===g.workflow?.id&&p.repository===c.methodology.repository&&p.ref===state.pstackRef&&(c.schema===2||!!config.chat?.url&&config.chat.url===state.chatUrl));
 }
 export function planRows(state){
  const source=new Map((state?.context?.activities||[]).map(a=>[a.id,a]));

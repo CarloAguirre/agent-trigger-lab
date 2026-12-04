@@ -25,7 +25,7 @@ test('v7 arbitrary repo/branch/WBS, exact scopes and generic planning exchange',
  const context=await buildContext(project,config,{generic:true,gh:async a=>a[1].includes('/git/trees/')?{tree:[{type:'blob',path:'src/a.ts'},{type:'blob',path:'.env'}]}:{sha:a[1].includes('pstack')?methodology.commit:base,commit:{tree:{sha:base}}}});
  assert.equal(context.schema,2);assert.deepEqual(context.repository.paths,['src/a.ts']);
 });
-function harness(t){
+function harness(t,settings=config){
  const root=mkdtempSync(join(tmpdir(),'general-v7-')),b=createActivityBridge(),calls=[];let remote=base,second='c'.repeat(40),failed=false,invalid=false;const repairHead='f'.repeat(40);
  const gh=async a=>{calls.push(a);const p=a[1];assert.ok(p.startsWith('repos/'+repo+'/'));
  if(p.endsWith('/branches/'+baseBranch))return {commit:{sha:base}};
@@ -39,7 +39,7 @@ function harness(t){
  if(p.includes('/runs?'))return {workflow_runs:[{id:remote===head?100:remote===repairHead?102:101,head_sha:remote,head_branch:branch,workflow_id:53,event:'push',run_attempt:1,status:'completed',conclusion:failed&&remote===head?'failure':'success'}]};
  if(p.includes('/jobs?'))return {total_count:1,jobs:[{name:'custom-check',head_sha:remote,conclusion:'success'}]};
  throw Error('Unexpected '+p)};
- const r=createProjectRunner(root,{planner:{get:()=>state},projects:{get:()=>project},integrations:{get:()=>config},gh,bridge:async d=>b.admin(d),interval:5});
+ const r=createProjectRunner(root,{planner:{get:()=>state},projects:{get:()=>project},integrations:{get:()=>settings},gh,bridge:async d=>b.admin(d),interval:5});
  t.after(()=>{r.close();rmSync(root,{recursive:true,force:true})});
  async function until(fn){for(let i=0;i<200;i++){const x=r.get(id);if(fn(x))return x;if(x?.phase==='BLOCKED')throw Error(x.message);await new Promise(r=>setTimeout(r,5))}throw Error('Timeout')}
  function activate(ticket){assert.throws(()=>b.sessionCall({action:'arm',code:ticket}));const {token}=b.sessionCall({action:'arm',code:ticket},2);const v=b.sessionCall({action:'poll',code:token},2);assert.equal(v.phase,'READY');assert.equal(b.claim(v.ticket,2).repository,repo);return token}
@@ -103,4 +103,15 @@ test('generic activation acknowledgement is scoped to project and never reveals 
  assert.equal(JSON.stringify(status()).includes(token),false);assert.equal(JSON.stringify(status()).includes(start.ticket),false);
  await h.r.stopConfirmed(id);
  assert.equal(status().phase,'STOPPED');assert.equal(status().authorizationPending,false);
+});
+
+test('v7 schema 2 planning and execution require no conversation URL; optional links do not invalidate scope',async t=>{
+ const {chat,...noChat}=config;
+ const context=await buildContext(project,noChat,{generic:true,gh:async a=>a[1].includes('/git/trees/')?{tree:[{type:'blob',path:'src/alpha.ts'}]}:{sha:a[1].includes('pstack')?methodology.commit:base,commit:{tree:{sha:base}}}});
+ assert.equal(context.schema,2);assert.equal(Object.hasOwn(context,'chatUrl'),false);
+ const h=harness(t,noChat),start=await h.r.start(project,noChat);
+ assert.equal(start.runner.phase,'WAITING_COMMIT');const token=h.activate(start.ticket);h.setHead(h.head);
+ const next=await h.until(x=>x?.phase==='WAITING_COMMIT'&&x.activityId==='beta');assert.equal(next.history[0].commit,head);
+ assert.equal(h.b.sessionCall({action:'poll',code:token},2).activityId,'beta');
+ await h.r.stopConfirmed(id);
 });

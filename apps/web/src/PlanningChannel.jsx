@@ -23,6 +23,6 @@ export function PlanningNotice({channel:c,chatUrl}){
  return <div className="callout" role="status"><strong>{labels[c.job?.phase]||'Canal de planificación'}</strong>{c.error&&<p role="alert" className="inline-error">{c.error} <button className="secondary" disabled={c.busy} onClick={()=>c.call('sync')}>Consultar estado</button></p>}
  {c.job?.phase==='WAITING_CHAT'&&<><p>Abre el chat asociado e inicia una única solicitud piloto. No es necesario copiar el EDT ni pegar la respuesta.</p>{request&&<div className="actions"><button className="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(request)}catch{window.prompt('Copia la solicitud temporal',request)}}}>Copiar solicitud de inicio</button><a className="secondary" href={chatUrl} target="_blank" rel="noreferrer">Abrir ChatGPT</a></div>}{!request&&<p>El código no se conserva al recargar. Cancela esta solicitud si aún no la enviaste.</p>}</>}
  {c.job?.phase==='CLAIMED'&&<p>Esperando la propuesta estructurada. No se ha iniciado desarrollo.</p>}
- {c.job?.phase==='REGISTERED'&&<p>El plan se ha guardado en el roadmap. La ejecución de código no está habilitada.</p>}
+ {c.job?.phase==='REGISTERED'&&<p>El plan se ha guardado en el roadmap. Play permite iniciar la primera actividad del piloto.</p>}
  </div>
 }

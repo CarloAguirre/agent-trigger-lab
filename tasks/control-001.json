@@ -1,0 +1,44 @@
+{
+  "id": "control-001",
+  "repository": "CarloAguirre/agent-trigger-lab",
+  "branch": "experiment/v62-control-fixture",
+  "base": "7ae95f49c766b24ec2da4233578987f8d67fc172",
+  "objective": "Corregir envío: 499 centavos para subtotal menor a 5000, gratis desde 5000 inclusive. Impuesto: 19% del subtotal, redondeado al centavo más cercano. Mantener pruebas y CI intactos.",
+  "paths": [
+    "lab/v62/src/shipping.mjs",
+    "lab/v62/src/tax.mjs"
+  ],
+  "cases": [
+    {
+      "name": "shipping-below",
+      "input": 4999,
+      "expected": 499
+    },
+    {
+      "name": "shipping-threshold",
+      "input": 5000,
+      "expected": 0
+    },
+    {
+      "name": "shipping-above",
+      "input": 9000,
+      "expected": 0
+    },
+    {
+      "name": "tax-standard",
+      "input": 10000,
+      "expected": 1900
+    },
+    {
+      "name": "tax-rounding",
+      "input": 199,
+      "expected": 38
+    },
+    {
+      "name": "tax-zero",
+      "input": 0,
+      "expected": 0
+    }
+  ],
+  "totalTests": 18
+}

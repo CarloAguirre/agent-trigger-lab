@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createLab } from '../src/server.mjs';
+
+test('MCP lifecycle, synthetic event and isolation', async t => {
+  const {mcp,admin}=createLab();
+  await Promise.all([mcp,admin].map(s=>new Promise(resolve=>s.listen(0,'127.0.0.1',resolve))));
+  t.after(async()=>{await Promise.all([mcp,admin].map(s=>new Promise(resolve=>s.close(resolve))));});
+  const base=`http://127.0.0.1:${mcp.address().port}`, local=`http://127.0.0.1:${admin.address().port}`;
+  async function rpc(method,params={}){const r=await fetch(base+'/mcp',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})}); assert.equal(r.status,200);return r.json();}
+  const read=async()=> (await rpc('tools/call',{name:'get_latest_report'})).result.structuredContent.report;
+  assert.equal((await rpc('initialize',{protocolVersion:'2025-11-25'})).result.protocolVersion,'2025-11-25');
+  assert.equal((await rpc('tools/list')).result.tools.length,2);
+  const widget=(await rpc('resources/read',{uri:'ui://widget/trigger-lab.html'})).result.contents[0];
+  assert.match(widget.text,/sendFollowUpMessage/);assert.equal(widget.mimeType,'text/html;profile=mcp-app');
+  assert.equal(await read(),null);
+  assert.equal((await fetch(base+'/emit',{method:'POST'})).status,404);
+  async function emit(status, extra={}){return fetch(local+'/emit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({status,...extra})});}
+  assert.equal((await emit('invalid')).status,400);
+  assert.equal((await emit('FAIL',{error:'untrusted arbitrary text'})).status,201);
+  const first=await read();assert.equal(first.status,'FAIL');assert.equal(first.source,'synthetic');assert.match(first.error,/synthetic/);
+  assert.equal((await emit('PASS')).status,201);const second=await read();assert.equal(second.status,'PASS');assert.notEqual(first.id,second.id);
+  assert.equal((await rpc('tools/call',{name:'get_latest_report',arguments:{unexpected:1}})).error.code,-32602);
+  assert.equal((await rpc('unknown')).error.code,-32601);
+});

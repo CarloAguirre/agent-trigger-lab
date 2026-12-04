@@ -1,0 +1,39 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
+body{font:14px system-ui;margin:0;padding:16px;color:inherit}h2{font-size:17px;margin:0 0 8px}p{line-height:1.5}button{font:inherit;padding:9px 12px;border:1px solid #888;border-radius:8px;background:transparent;color:inherit;cursor:pointer;margin:4px 4px 4px 0}button:disabled{opacity:.5;cursor:default}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:rgba(128,128,128,.1);padding:12px;border-radius:8px}#status{font-weight:600}</style>
+<h2>Agent Trigger Lab · v0.1</h2><p>Solo datos ficticios. La prueba automática espera un evento nuevo durante 60 segundos y solicita como máximo un mensaje, previa autorización expresa. No reintenta ni elude rechazos del host.</p>
+<button id="refresh">Consultar evento</button><button id="manual">Enviar mensaje de prueba</button><button id="arm">Autorizar una prueba de evento (60 s)</button><button id="stop" disabled>Cancelar espera</button><p id="status" role="status">Iniciando…</p><pre id="report">Sin reporte</pre>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let timer = null, generation = 0, attempted = false, armed = false, latest = null;
+  const host = () => window.openai;
+  const status = message => { $('status').textContent = message; };
+  function buttons(){ $('arm').disabled = armed || attempted; $('stop').disabled = !armed; $('manual').disabled = armed || attempted; $('refresh').disabled = armed; }
+  function show(report){ latest = report || null; $('report').textContent = latest ? JSON.stringify(latest,null,2) : 'Sin reporte'; }
+  async function read(){ const h=host(); if(typeof h?.callTool !== 'function') throw Error('Host sin callTool'); const response=await h.callTool('get_latest_report',{}); if(response?.isError) throw Error('Tool rechazado'); const value=response?.structuredContent ?? response?.result?.structuredContent; if(!value || !Object.hasOwn(value,'report')) throw Error('Respuesta del host no reconocida'); show(value.report); return latest; }
+  function stop(){ generation++; clearTimeout(timer); timer=null; armed=false; buttons(); }
+  async function send(id){ if(attempted) return; const h=host(); if(typeof h?.sendFollowUpMessage !== 'function') throw Error('Host sin sendFollowUpMessage'); attempted=true; stop(); status('Solicitud enviada al host; comprueba si aparece un mensaje y una respuesta.'); try { await h.sendFollowUpMessage({prompt:'Prueba LAB-001. Responde únicamente con ACK '+id+'. No ejecutes herramientas ni modifiques repositorios.'}); } catch(e){status('Host rechazó la solicitud: '+String(e.message||e));} }
+  $('refresh').onclick=async()=>{try{await read();status('Evento consultado.');}catch(e){status(String(e.message||e));}};
+  $('manual').onclick=async()=>{try{await send('MANUAL');}catch(e){status(String(e.message||e));}};
+  $('stop').onclick=()=>{stop();status('Espera cancelada.');};
+  $('arm').onclick=async()=>{
+    if(armed||attempted) return; armed=true; buttons(); const run=++generation; const deadline=Date.now()+60000;
+    status('Consultando evento inicial…');
+    try {
+      if(typeof host()?.sendFollowUpMessage!=='function') throw Error('Host sin sendFollowUpMessage');
+      const baseline=(await read())?.id; if(run!==generation) return;
+      status('ARMADO: emite un evento nuevo desde la consola local.');
+      const poll=async()=>{
+        if(run!==generation) return;
+        if(Date.now()>=deadline){stop();status('Tiempo agotado; no se envió ningún mensaje.');return;}
+        try {const next=await read();if(run!==generation)return;if(Date.now()>=deadline){stop();status('Tiempo agotado.');return;}
+          if(next?.id && next.id!==baseline && next.source==='synthetic' && /^[0-9a-f-]{36}$/.test(next.id)){await send(next.id);return;}
+          timer=setTimeout(poll,5000);
+        } catch(e){stop();status('Prueba detenida: '+String(e.message||e));}
+      }; timer=setTimeout(poll,5000);
+    }catch(e){stop();status('Prueba detenida: '+String(e.message||e));}
+  };
+  window.addEventListener('pagehide',stop);
+  show(host()?.toolOutput?.report); status(typeof host()?.sendFollowUpMessage==='function'?'Bridge de mensajes disponible; ejecución aún no validada.':'Bridge de mensajes no detectado.'); buttons();
+})();
+</script></html>

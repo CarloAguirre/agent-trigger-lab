@@ -3,6 +3,8 @@ import http from 'node:http';
 import {createControl} from '../src/control-server.mjs';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
+import {readEDTSheets} from '../src/edt-ooxml.mjs';
 import {execFileSync} from 'node:child_process';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -61,4 +63,36 @@ test('v6.4 authenticated local HTTP upload works without exposing project API to
  assert.equal((await req('/api/projects')).data.projects.length,1);
  assert.equal((await req('/api/projects/'+id,{authorized:false})).status,401);
  assert.equal((await req('/mcp')).status,404);
+});
+
+test('v6.4 regression: Kora-style prefixed XML, sparse sheet IDs, absolute targets and orphan worksheets',async()=>{
+ const zip=new JSZip();
+ const m='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships',pkg='http://schemas.openxmlformats.org/package/2006/relationships';
+ const enc=x=>String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+ const declared=[['Resumen',13],['Supuestos',1],['EDT_Detalle',3],['Tramos',5],['Roadmap_Semanal',8]];
+ zip.file('xl/workbook.xml','<x:workbook xmlns:x="'+m+'"><x:sheets>'+declared.map(([name,i])=>'<x:sheet xmlns:r="'+rel+'" name="'+name+'" sheetId="'+i+'" r:id="R'+i+'"/>').join('')+'</x:sheets></x:workbook>');
+ zip.file('xl/_rels/workbook.xml.rels','<Relationships xmlns="'+pkg+'">'+declared.map(([name,i])=>'<Relationship Type="'+rel+'/worksheet" Target="'+(i===3?'worksheets/sheet':'/xl/worksheets/sheet')+i+'.xml" Id="R'+i+'"/>').join('')+'<Relationship Type="'+rel+'/sharedStrings" Target="/xl/sharedStrings.xml" Id="RS"/></Relationships>');
+ zip.file('xl/sharedStrings.xml','<x:sst xmlns:x="'+m+'"><x:si><x:r><x:t>Objetivo </x:t></x:r><x:r><x:t>técnico</x:t></x:r><x:rPh sb="0" eb="1"><x:t>ignorar</x:t></x:rPh></x:si></x:sst>');
+ for(const [name,i] of declared){
+ const rows=sheets[name]||[];
+ const body=rows.map((row,j)=>row.length?'<x:row r="'+(j+1)+'">'+row.map((v,k)=>{
+ if(v===null||v===undefined||v==='')return '';
+ const ref=String.fromCharCode(65+k)+(j+1);
+ if(name==='EDT_Detalle'&&j===4&&k===13)return '<x:c r="'+ref+'" t="s"><x:v>0</x:v></x:c>';
+ if(typeof v==='number')return '<x:c r="'+ref+'">'+(name==='EDT_Detalle'&&j===4&&k===12?'<x:f>5</x:f>':'')+'<x:v>'+v+'</x:v></x:c>';
+ return '<x:c r="'+ref+'" t="inlineStr"><x:is><x:t>'+enc(v)+'</x:t></x:is></x:c>';
+ }).join('')+'</x:row>':'').join('');
+ zip.file('xl/worksheets/sheet'+i+'.xml','<x:worksheet xmlns:x="'+m+'"><x:sheetData>'+body+'</x:sheetData></x:worksheet>');
+ }
+ // This entry is not declared and must never be parsed, even when invalid.
+ zip.file('xl/worksheets/sheet2.xml','not XML');
+ zip.file('xl/worksheets/sheet4.xml','not XML');
+ const input=await zip.generateAsync({type:'nodebuffer'});
+ const parsed=parseEDT(await readEDTSheets(input),sha256(input));
+ assert.equal(parsed.activities.length,3);assert.equal(parsed.activities[0].row,5);
+ assert.equal(parsed.activities[0].description,'Objetivo técnico');assert.equal(parsed.activities[0].hours,5);
+ assert.equal(parsed.stages[0].end,3);assert.equal(parsed.assumptions[0].condition,'No producción');
+ assert.equal(parsed.weekly[0].development,5);assert.equal(summarize(parsed).metrics.developmentHours,17.5);
+ zip.file('xl/worksheets/sheet3.xml','<!DOCTYPE x [<!ENTITY injected "bad">]><x:worksheet xmlns:x="'+m+'"><x:sheetData/></x:worksheet>');
+ await assert.rejects(()=>zip.generateAsync({type:'nodebuffer'}).then(readEDTSheets),/DTD/);
 });

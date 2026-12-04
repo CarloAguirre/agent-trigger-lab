@@ -12,6 +12,8 @@ jobs:
           node-version: '22'
       - name: Install importer dependency
         run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Build React UI
+        run: npm run build:ui
       - name: Test
         id: tests
         run: npm test

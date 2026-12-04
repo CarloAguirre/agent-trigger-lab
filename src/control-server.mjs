@@ -9,6 +9,7 @@ import {promisify} from 'node:util';
 import {taskId,runId,task,publicState} from './repair-v62.mjs';
 import {publicState as publicV61} from './repair-v61.mjs';
 import {createProjects,summarize} from './project-workspace.mjs';
+import {createIntegrations} from './integrations.mjs';
 const exec=promisify(execFile);
 const root=fileURLToPath(new URL('../',import.meta.url));
 const assets=new Map([['/',['index.html','text/html; charset=utf-8']],['/app.js',['app.js','text/javascript; charset=utf-8']],['/style.css',['style.css','text/css; charset=utf-8']],['/projects.js',['projects.js','text/javascript; charset=utf-8']]]);
@@ -16,10 +17,10 @@ const same=(a,b)=>typeof a==='string'&&Buffer.byteLength(a)===Buffer.byteLength(
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
 function readState(path){const b=readFileSync(path);if(b.length>1048576)throw Error('State too large');return JSON.parse(b.toString('utf8'));}
-export function createControl({token=randomBytes(32).toString('hex'),port=8790,stateRoot=join(homedir(),'.agent-trigger-lab'),runner=async(args)=>exec(process.execPath,[join(root,'scripts/repair-v62.mjs'),...args],{cwd:root,timeout:150000,maxBuffer:1024*1024,windowsHide:true,env:{...process.env,GH_PROMPT_DISABLED:'1'}})}={}){
+export function createControl({token=randomBytes(32).toString('hex'),port=8790,stateRoot=join(homedir(),'.agent-trigger-lab'),integrationOptions={},runner=async(args)=>exec(process.execPath,[join(root,'scripts/repair-v62.mjs'),...args],{cwd:root,timeout:150000,maxBuffer:1024*1024,windowsHide:true,env:{...process.env,GH_PROMPT_DISABLED:'1'}})}={}){
  if(!hash(token)||!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid control configuration');
  const origin='http://127.0.0.1:'+port,host='127.0.0.1:'+port,busy=new Set();
- const projects=createProjects(stateRoot);let importing=false;
+ const projects=createProjects(stateRoot), integrations=createIntegrations(stateRoot,integrationOptions);let importing=false;
  const load=id=>{if(!taskId(id))throw Error('Invalid task ID');const s=readState(join(stateRoot,'v62',id+'.json'));if(s.task?.id!==id)throw Error('State ID mismatch');return s};
  const detail=id=>{const s=load(id);return {...publicState(s),objective:s.task.objective,criteria:s.task.cases,sources:s.sources??{},proposal:s.proposal??null}};
  function list(){
@@ -35,6 +36,11 @@ export function createControl({token=randomBytes(32).toString('hex'),port=8790,s
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');
  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
  if(req.headers.host!==host||(req.headers.origin&&req.headers.origin!==origin))return send(res,403,{error:'Local origin required'});
+ if(req.method==='GET'&&['/','/react/app.js','/react/style.css'].includes(req.url)){
+ const entry={'/':['index.html','text/html; charset=utf-8'],'/react/app.js':['dist/app.js','text/javascript; charset=utf-8'],'/react/style.css':['style.css','text/css; charset=utf-8']}[req.url];
+ try{const bytes=readFileSync(join(root,'control-react',entry[0]));res.writeHead(200,{'Content-Type':entry[1]});return res.end(bytes)}catch{return send(res,503,{error:'React UI no compilada. Ejecuta npm run build:ui'})}
+ }
+ if(req.method==='GET'&&req.url==='/legacy'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(readFileSync(join(root,'control','index.html')))}
  if(req.method==='GET'&&assets.has(req.url)){
  const [name,type]=assets.get(req.url);res.writeHead(200,{'Content-Type':type});return res.end(readFileSync(join(root,'control',name)));
  }
@@ -42,6 +48,18 @@ export function createControl({token=randomBytes(32).toString('hex'),port=8790,s
  if(!same(req.headers.authorization,'Bearer '+token))return send(res,401,{error:'Local session required'});
  if(req.method==='POST'&&req.headers.origin!==origin)return send(res,403,{error:'Same-origin action required'});
  try{
+ const integrationMatch=req.url.match(/^\/api\/projects\/([a-f0-9-]{36})\/integrations(?:\/(github|chat|pstack|health|repositories|options))?$/);
+ if(integrationMatch){
+ const [,projectId,kind]=integrationMatch;projects.get(projectId);
+ try{
+ if(req.method==='GET'&&!kind)return send(res,200,integrations.get(projectId));
+ if(req.method==='GET'&&kind==='repositories')return send(res,200,await integrations.repositories());
+ if(req.method==='GET'&&kind==='health')return send(res,200,await integrations.health());
+ if(req.method==='POST'&&kind==='options'){const d=await body(req);if(!exact(d,['repository']))return send(res,400,{error:'Selección inválida'});return send(res,200,await integrations.options(d.repository))}
+ if(req.method==='POST'&&['github','chat','pstack'].includes(kind)){const d=await body(req);const result=kind==='github'?await integrations.configureGithub(projectId,d):kind==='chat'?integrations.configureChat(projectId,d):integrations.configurePstack(projectId,d);return send(res,200,result)}
+ return send(res,405,{error:'Operación de integración no admitida'});
+ }catch(e){return send(res,400,{error:e.code?'No se pudo consultar GitHub CLI o guardar configuración local. Comprueba gh auth status.':String(e.message).slice(0,200)})}
+ }
  if(req.method==='GET'&&req.url==='/api/projects')return send(res,200,{projects:projects.list()});
  const projectMatch=req.url.match(/^\/api\/projects\/([a-f0-9-]{36})$/);
  if(req.method==='GET'&&projectMatch)return send(res,200,projects.get(projectMatch[1]));

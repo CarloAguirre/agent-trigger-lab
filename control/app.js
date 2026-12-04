@@ -6,7 +6,7 @@ const esc=x=>String(x??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>'
 const fmt=x=>x?new Date(x).toLocaleString('es-CL'):'—';
 const short=x=>x?x.slice(0,7):'—';
 const state={tasks:[],busy:[],view:'overview',selected:null,detail:null,tab:'summary',filter:'',pending:false};
-const names={overview:'Resumen',tasks:'Tareas',approvals:'Aprobaciones',runs:'Ejecuciones QA',audit:'Auditoría'};
+const names={projects:'Proyectos',overview:'Resumen',tasks:'Tareas',approvals:'Aprobaciones',runs:'Ejecuciones QA',audit:'Auditoría'};
 const phases={WAITING_CI:'Esperando CI',FAILURE_DETECTED:'Fallo detectado',ANALYSIS_REQUESTED:'Análisis solicitado',AWAITING_APPROVAL:'Por aprobar',APPLYING:'Aplicando',PATCH_APPLIED:'Parche publicado',VERIFYING:'Verificando',COMPLETED:'Completada',STOPPED:'Detenida'};
 const tone=p=>p==='COMPLETED'?'good':p==='STOPPED'||p==='FAILURE_DETECTED'?'bad':p==='AWAITING_APPROVAL'?'warn':['APPLYING','VERIFYING','ANALYSIS_REQUESTED','PATCH_APPLIED'].includes(p)?'info':'';
 const badge=p=>'<span class="badge '+tone(p)+'" title="'+esc(p)+'">'+esc(phases[p]||p)+'</span>';
@@ -73,6 +73,8 @@ function render(){
  const completed=state.tasks.filter(t=>t.phase==='COMPLETED');
  $('breadcrumb').textContent=state.selected||names[state.view];
  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===state.view&&!state.selected));
+ $('new-task').textContent=state.view==='projects'?'+ Nuevo proyecto':'+ Nueva tarea';
+ if(state.view==='projects'&&!state.selected){if(typeof renderProjects==='function')renderProjects();return;}
  if(state.selected&&state.detail){$('content').innerHTML=detail(state.detail);return;}
  const q=state.filter.toLowerCase(),filtered=state.tasks.filter(t=>(t.task.id+' '+t.objective+' '+t.task.branch+' '+t.phase).toLowerCase().includes(q));
  if(state.view==='overview')$('content').innerHTML=head('Resumen del workspace','Controla el estado de tus tareas de reparación, evidencias y autorizaciones desde un entorno local.')+'<div class="metrics">'+metric('Tareas activas',active.length,'En curso')+metric('Por aprobar',waiting.length,'Revisión humana',waiting.length?'warn':'')+metric('Completadas',completed.length,'Histórico local','good')+metric('Detenidas',state.tasks.filter(t=>t.phase==='STOPPED').length,'Requieren revisión')+'</div>'+panel('Tareas recientes',taskTable([...state.tasks].sort((a,b)=>(last(b)||'').localeCompare(last(a)||'')).slice(0,10)),button('Ver todas','all-tasks'))+panel('Modelo de operación',wrap('<p>Orquestador determinista · razonamiento revisado · autorización explícita · GitHub Actions.</p><p class="muted">La interfaz no inicia turnos de ChatGPT ni publica cambios sin aprobación local.</p>'));
@@ -113,7 +115,7 @@ async function handle(a){
 $('nav').addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(!b)return;state.view=b.dataset.view;state.selected=null;state.detail=null;state.filter='';render()});
 $('content').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.task)openTask(b.dataset.task);if(b.dataset.tab){state.tab=b.dataset.tab;render()}if(b.dataset.action)handle(b.dataset.action)});
 $('content').addEventListener('input',e=>{if(e.target.id==='search'){state.filter=e.target.value;const pos=e.target.selectionStart;render();$('search')?.focus();$('search')?.setSelectionRange(pos,pos)}});
-$('refresh').onclick=refresh;$('new-task').onclick=newTask;$('close-modal').onclick=()=>$('modal').close();
+$('refresh').onclick=()=>{if(state.view==='projects')loadProjects();else refresh()};$('new-task').onclick=()=>{if(state.view==='projects')openProjectImport();else newTask()};$('close-modal').onclick=()=>$('modal').close();
 $('theme').onclick=()=>{document.documentElement.classList.toggle('light');localStorage.setItem('agent-control-theme',document.documentElement.classList.contains('light')?'light':'dark')};
 if(localStorage.getItem('agent-control-theme')==='light')document.documentElement.classList.add('light');
 refresh();

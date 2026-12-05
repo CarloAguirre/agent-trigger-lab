@@ -36,7 +36,7 @@
     "db:down": "docker compose stop postgres",
     "db:migrate": "node --env-file-if-exists=.env apps/api/dist/nest/database/migrate.js",
     "predb:migrate": "npm run build:contracts && npm run build:api",
-    "db:test": "node --env-file-if-exists=.env --test test/database.test.mjs",
+    "db:test": "node --env-file-if-exists=.env --test test/database.test.mjs test/database-planning.test.mjs",
     "predb:test": "npm run build:contracts && npm run build:api"
   },
   "dependencies": {

@@ -5,7 +5,13 @@ import {EdtStageEntity} from '../modules/projects/entities/edt-stage.entity.js';
 import {EdtActivityEntity} from '../modules/projects/entities/edt-activity.entity.js';
 import {CreateProjectEdt1796428800000} from './migrations/1796428800000-create-project-edt.js';
 
-export const databaseEntities=[ProjectEntity,EdtImportEntity,EdtStageEntity,EdtActivityEntity];
+import {ProjectIntegrationEntity} from '../modules/integrations/entities/project-integration.entity.js';
+import {PlanRevisionEntity} from '../modules/planning/entities/plan-revision.entity.js';
+import {PlannedActivityEntity} from '../modules/planning/entities/planned-activity.entity.js';
+import {ActivityDependencyEntity} from '../modules/planning/entities/activity-dependency.entity.js';
+import {CreateIntegrationsPlanning1796428800001} from './migrations/1796428800001-create-integrations-planning.js';
+
+export const databaseEntities=[ProjectEntity,EdtImportEntity,EdtStageEntity,EdtActivityEntity,ProjectIntegrationEntity,PlanRevisionEntity,PlannedActivityEntity,ActivityDependencyEntity];
 export function databaseOptions(url:string|undefined,schema='public'):Extract<DataSourceOptions,{type:'postgres'}>{
  if(!url)throw Error('ACC_DATABASE_URL is required');
  let parsed:URL;
@@ -14,7 +20,7 @@ export function databaseOptions(url:string|undefined,schema='public'):Extract<Da
  if(!/^[a-z][a-z0-9_]{0,62}$/.test(schema))throw Error('Invalid database schema');
  return {
   type:'postgres',url,schema,entities:databaseEntities,
-  migrations:[CreateProjectEdt1796428800000],migrationsTableName:'acc_migrations',
+  migrations:[CreateProjectEdt1796428800000,CreateIntegrationsPlanning1796428800001],migrationsTableName:'acc_migrations',
   synchronize:false,dropSchema:false,migrationsRun:false,logging:false,
   migrationsTransactionMode:'all',
   extra:{connectionTimeoutMillis:5000},

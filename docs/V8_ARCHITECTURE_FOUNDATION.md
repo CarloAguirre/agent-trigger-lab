@@ -63,6 +63,14 @@ Use .env.example as a guide; do not overwrite an existing .env. Set ACC_POSTGRES
 
 The project and activity IDs are preserved rather than regenerated. This increment is a persistence foundation, not historical-data migration. The one-import-per-project model reflects v7; hierarchical EDT and revision history remain planned.
 
+## Increment 8: integration and planning snapshots
+
+- A second additive migration registers project integration snapshots, plan revisions, planned activities and activity dependencies. Composite foreign keys scope each planned activity to the imported project and each dependency to the same plan revision. The initial migration remains unchanged.
+- Integration snapshots are validated against the existing configuration shape; nested extra fields (including tokens) are rejected. No live authorization, ticket or credential storage. This is an insert-only migration repository; live integration updates are still handled by the JSON adapter.
+- Each stored planner state receives a separate SHA-256 snapshot identifier. The original context/proposal hashes, phase and reviewedAt are preserved. The original JSON property order is kept in a text column and the normalized activity/dependency projection is checked on read. A reviewed snapshot is historical evidence, not permission to start a session. Since v7 stores topologically sorted activities, the original proposal hash cannot generally be recomputed from those rows.
+- Actual PostgreSQL regression uses real legacy planner and integration adapters with fake GitHub reads. It verifies separate revisions, repeated imports, hash stability, cross-project scope, foreign keys, DAG checks and rollback of only the new migration.
+- No current revision pointer, historical revision reconstruction, execution tables or live cutover in this increment. Only explicitly supplied snapshots are recorded; existing JSON stays authoritative.
+
 ## Next increments (not implemented)
 
 1. TypeScript internal adapters, response mappers and folder consolidation; add Swagger without exposing privileged routes. Retire historical compatibility only after parity.

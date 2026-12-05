@@ -62,7 +62,7 @@ function launch(name,command,args,cwd){
  if(name==='WEB'&&/VITE .*ready in/i.test(line))state.WEB=true;
  if(name==='MCP'&&line==='MCP http://127.0.0.1:8787/mcp')state.MCP=true;
  if(name==='MCP'&&line==='Local emitter http://127.0.0.1:8788')state.EMITTER=true;
- if(!stopping&&!apiStarted&&state.MCP&&state.EMITTER){apiStarted=true;launch('API',process.execPath,[join(root,'apps/api/src/main.mjs')],root);}
+ if(!stopping&&!apiStarted&&state.MCP&&state.EMITTER){apiStarted=true;launch('API',process.execPath,[join(root,'apps/api/dist/main.js')],root);}
  log(name,(isError?'stderr: ':'')+line);
  maybeReady();
  });

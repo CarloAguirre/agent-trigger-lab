@@ -182,3 +182,35 @@ test('MCP and API share a Node-only planning policy without importing backend im
  assert.doesNotMatch(mcp.scripts.predev,/build:api/);
  assert.doesNotMatch(mcp.scripts.prestart,/build:api/);
 });
+
+test('Nest CLI builds the native entrypoint and the development supervisor launches it directly',()=>{
+ const config=JSON.parse(readFileSync(new URL('nest-cli.json',api),'utf8'));
+ const build=JSON.parse(readFileSync(new URL('tsconfig.build.json',api),'utf8'));
+ const ts=JSON.parse(readFileSync(new URL('tsconfig.json',api),'utf8'));
+ const pkg=JSON.parse(readFileSync(new URL('package.json',api),'utf8'));
+ assert.equal(config.sourceRoot,'src');assert.equal(config.entryFile,'main');
+ assert.equal(config.compilerOptions.tsConfigPath,'tsconfig.build.json');
+ assert.equal(config.compilerOptions.deleteOutDir,true);assert.equal(config.compilerOptions.webpack,false);
+ assert.equal(build.extends,'./tsconfig.json');assert.equal(ts.compilerOptions.strict,true);
+ assert.equal(ts.compilerOptions.module,'NodeNext');assert.equal(pkg.scripts.build,'nest build');
+ assert.equal(pkg.scripts.start,'node dist/main.js');assert.equal(pkg.scripts.dev,'nest start --watch');
+ const supervisor=readFileSync(new URL('../../scripts/dev.mjs',api),'utf8');
+ assert.match(supervisor,/apps\/api\/dist\/main\.js/);assert.doesNotMatch(supervisor,/apps\/api\/src\/main\.mjs/);
+ assert.ok(exists('dist/main.js'));
+});
+test('Native compiled API startup refuses an unactivated state root without leaking configuration',async()=>{
+ const {spawnSync}=await import('node:child_process');
+ const {mkdtempSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const {fileURLToPath}=await import('node:url');
+ const stateRoot=mkdtempSync(join(tmpdir(),'acc-native-start-'));
+ try{
+  const fixture='postgresql://acc:fixture_secret_not_for_output@127.0.0.1:5456/acc';
+  const result=spawnSync(process.execPath,[fileURLToPath(new URL('dist/main.js',api))],{env:{...process.env,ACC_STATE_ROOT:stateRoot,ACC_DATABASE_URL:fixture},encoding:'utf8',timeout:15000,windowsHide:true});
+  assert.ifError(result.error);assert.equal(result.status,1);
+  assert.match(result.stderr,/ACC API startup refused/);
+  assert.doesNotMatch(result.stdout+result.stderr,/fixture_secret_not_for_output|Código de sesión local/);
+  assert.equal(existsSync(join(stateRoot,'postgres-activation.json')),false);
+ }finally{rmSync(stateRoot,{recursive:true,force:true});}
+});

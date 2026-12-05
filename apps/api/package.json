@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --watch src/main.mjs",
-    "start": "node src/main.mjs",
-    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json",
+    "dev": "nest start --watch",
+    "start": "node dist/main.js",
+    "build": "nest build",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
@@ -26,6 +26,7 @@
     "pg": "^8.13.1"
   },
   "devDependencies": {
-    "@types/node": "^22.7.0"
+    "@types/node": "^22.7.0",
+    "@nestjs/cli": "^11.0.0"
   }
 }

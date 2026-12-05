@@ -15,3 +15,7 @@ export enum PlanningPhase {
   AWAITING_REVIEW = 'AWAITING_REVIEW',
   PLAN_REVIEWED = 'PLAN_REVIEWED',
 }
+
+export enum EdtImportStatus {
+ IMPORTED='IMPORTED',
+}

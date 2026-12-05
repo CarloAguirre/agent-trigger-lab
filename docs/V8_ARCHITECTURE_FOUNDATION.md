@@ -42,10 +42,31 @@ Base: v7.4, stabilized before refactoring. Work only on the isolated architectur
 - One instance per runner, planner and integration store; shutdown closes both engines. No new ports or authorization permissions. Existing raw parsers and JSON adapters remain pending consolidation.
 - Regression tests verify Nest owns the listener, middleware/guard and legacy security, exact paths and methods, headers, error sanitization, and confirmed historical task delegation using a fake runner.
 
+## Increment 7: PostgreSQL/TypeORM foundation
+
+- Local PostgreSQL 16 through Docker Compose, loopback port 5456 by default, dedicated volume, explicit connection URL and password. No database connection is required by the normal app yet. The existing JSON stores remain authoritative.
+- Nest DatabaseModule and standalone TypeORM DataSource share explicit entity and migration configuration. Synchronization, dropSchema and automatic migration at startup are disabled. The first versioned migration creates project, immutable EDT import, stage and activity entities, foreign keys, indices and checks.
+- ProjectSnapshotRepository stores and reconstructs a validated project snapshot in one transaction, preserves source identifiers, WBS repetitions, row and display order, hours, warnings, and date. The same snapshot is idempotent; a conflicting snapshot is rejected; partial writes roll back. JSONB is reserved for auxiliary EDT arrays (assumptions, weekly roadmap, warnings). No live tickets, tokens or credentials are stored.
+- CI starts a disposable PostgreSQL service and runs the actual migration/repository integration test in a random schema. Tests require the configured database in CI; local npm test without ACC_TEST_DATABASE_URL skips only that integration test. No existing test or CI check is removed.
+- The new repository is not connected to the normal HTTP app yet: internal legacy consumers are synchronous. An explicit importer, backup, reconciliation and coordinated asynchronous store migration are required before database cutover.
+
+### Local database setup
+
+Use .env.example as a guide; do not overwrite an existing .env. Set ACC_POSTGRES_PASSWORD to a unique local password and ACC_DATABASE_URL to the matching URL. Use URL encoding for special characters in the connection URL.
+
+- `npm install`
+- `npm run db:up` (Docker required)
+- `docker compose ps`
+- `npm run db:migrate` (explicit migration against ACC_DATABASE_URL)
+- Set ACC_TEST_DATABASE_URL in .env to a disposable local test database, then `npm run db:test`. This creates and drops only a random test schema. Never use a production database for these tests.
+- `npm run db:down` stops the service without removing the volume.
+
+The project and activity IDs are preserved rather than regenerated. This increment is a persistence foundation, not historical-data migration. The one-import-per-project model reflects v7; hierarchical EDT and revision history remain planned.
+
 ## Next increments (not implemented)
 
 1. TypeScript internal adapters, response mappers and folder consolidation; add Swagger without exposing privileged routes. Retire historical compatibility only after parity.
-2. TypeORM/PostgreSQL via Docker Compose; versioned migrations, synchronize false, persistence interfaces and a tested idempotent JSON importer with backup/reconciliation. Preserve existing plan hashes and execution history. Do not persist live tickets/credentials as plaintext.
+2. Expand entities for integrations, plans, executions and evidence. Convert synchronous store consumers to async persistence ports; implement the JSON importer with backup/reconciliation and an explicit cutover. Preserve plan hashes and execution history. Do not persist live tickets/credentials as plaintext.
 3. Incremental React TSX migration with full strict typecheck and shared Desktop bundle; preserve legacy fallback and verify the actual host separately.
 4. Remaining MCP/contract TypeScript migration and architecture boundary checks, then resume handoff roadmap (hierarchical planning, secure Workspace approval/Play, handoff, multi-agent).
 

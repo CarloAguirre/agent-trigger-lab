@@ -31,7 +31,13 @@
     "predev:api": "npm run build:contracts && npm run build:api",
     "predev:web": "npm run build:contracts",
     "predev:mcp": "npm run build:contracts",
-    "build:api": "npm run build -w @agent/api"
+    "build:api": "npm run build -w @agent/api",
+    "db:up": "docker compose up -d postgres",
+    "db:down": "docker compose stop postgres",
+    "db:migrate": "node --env-file-if-exists=.env apps/api/dist/nest/database/migrate.js",
+    "predb:migrate": "npm run build:contracts && npm run build:api",
+    "db:test": "node --env-file-if-exists=.env --test test/database.test.mjs",
+    "predb:test": "npm run build:contracts && npm run build:api"
   },
   "dependencies": {
     "exceljs": "4.4.0",

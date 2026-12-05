@@ -1,0 +1,13 @@
+import {Module,type DynamicModule} from '@nestjs/common';
+import {TypeOrmModule} from '@nestjs/typeorm';
+import {databaseOptions,databaseEntities} from './database.options.js';
+import {ProjectSnapshotRepository} from '../modules/projects/repositories/project-snapshot.repository.js';
+
+@Module({})
+export class DatabaseModule {
+ static register(url:string|undefined,schema='public'):DynamicModule{
+  return {module:DatabaseModule,
+   imports:[TypeOrmModule.forRoot({...databaseOptions(url,schema),retryAttempts:1}),TypeOrmModule.forFeature(databaseEntities)],
+   providers:[ProjectSnapshotRepository],exports:[ProjectSnapshotRepository,TypeOrmModule]};
+ }
+}

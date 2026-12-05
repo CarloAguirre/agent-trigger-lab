@@ -12,7 +12,7 @@ import {createIntegrations} from './modules/integrations/repositories/file-integ
 import {createPlanner} from './modules/planning/repositories/file-planner.store.js';
 import {createPlanningChannel} from './modules/planning/services/planning-channel.js';
 import {createRunner} from '../src/runner-v68.mjs';
-import {createProjectRunner} from '../src/project-runner.mjs';
+import {createProjectRunner} from './modules/orchestration/services/general-runner.js';
 import {readActivation} from './database/storage-activation.js';
 import {createPostgresRuntime} from './database/postgres-runtime.js';
 import {sendLocalJson} from './security/local-http.filter.js';

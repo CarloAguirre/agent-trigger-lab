@@ -118,3 +118,12 @@ test('Runner concurrency serializes writes per project, rejects stale operations
   assert.equal(c.allowed(id),true);closed=true;assert.equal(c.allowed(id),false);
  });
 });
+
+test('General engine uses the compiled TypeScript implementation and rejects a cross-engine durable record',async()=>{
+ const {createProjectRunner}=await import('../apps/api/dist/modules/orchestration/services/general-runner.js');
+ const compat=await import('../apps/api/src/project-runner.mjs');
+ assert.equal(createProjectRunner,compat.createProjectRunner);
+ const runner=createProjectRunner('',{storage:{read:async()=>({projectId:'fixture',phase:'STOPPED'}),write:async()=>assert.fail('must not write cross-engine state')},planner:{get:async()=>null},projects:{get:async()=>assert.fail('must not load project')},integrations:{get:async()=>assert.fail('must not load integrations')},bridge:async()=>assert.fail('must not call MCP')});
+ await assert.rejects(()=>runner.get('fixture'),/Estado de ejecución general inválido/);
+ await runner.close();
+});

@@ -11,7 +11,7 @@ import {PostgresIntegrationStore} from '../modules/integrations/repositories/pos
 import {PostgresPlannerStore} from '../modules/planning/repositories/postgres-planner.store.js';
 import {PostgresRunnerStore,PostgresPilotRunnerStore} from '../modules/orchestration/repositories/postgres-runner.store.js';
 import {createRunner} from '../../src/runner-v68.mjs';
-import {createProjectRunner} from '../../src/project-runner.mjs';
+import {createProjectRunner} from '../modules/orchestration/services/general-runner.js';
 import {createPlanningChannel,callBridge} from '../modules/planning/services/planning-channel.js';
 import type {ControlOptions} from '../../src/control-server.mjs';
 

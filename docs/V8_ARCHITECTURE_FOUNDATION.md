@@ -118,6 +118,13 @@ The project and activity IDs are preserved rather than regenerated. This increme
 - Explicit action reservation, generation invalidation on Stop, serialized persistence and in-memory tickets prevent pending writes from issuing a subsequent request after cancellation. Read-only dependency candidates are projected from the plan and are never stored as permissions. Existing schema-1 review semantics are retained, not extended to general projects.
 - Real PostgreSQL regression exercises the actual pilot engine with simulated external calls, stop, restart, rearm on unchanged branch and CI evidence. No changes to historical files or external repositories. Normal startup still uses JSON; runtime ownership and coordinated cutover remain pending.
 
+## Increment 16: coordinated PostgreSQL runtime assembly
+
+- Internal Nest bootstrap database option assembles every operational adapter from a single PostgreSQL context, with no project file stores in the compatibility-only handler. Normal launcher is unchanged; operator cutover and durable activation are separate steps.
+- A dedicated PostgreSQL session owns an advisory lock scoped to the schema. Historical importer and migration CLI take the corresponding offline lock. Startup validates migrations and current states, revokes project activity/planning sessions, and marks active execution records interrupted before serving HTTP. No automatic turn or branch creation.
+- Both runners track outstanding action/tick promises and drain them on shutdown; cancellation precedes draining and final revocation follows it. Nest closes its listener before disposing persistence. Lease loss rejects subsequent HTTP requests. This is cooperative ownership, not distributed fencing; hard process termination, lease-loss policy and persistent no-fallback cutover must be addressed before enabling the normal launcher.
+- PostgreSQL HTTP integration test covers contention, recovery, database-backed project detail and integration write, immutable original JSON and lease release. External calls simulated.
+
 ## Next increments (not implemented)
 
 1. TypeScript internal adapters, response mappers and folder consolidation; add Swagger without exposing privileged routes. Retire historical compatibility only after parity.

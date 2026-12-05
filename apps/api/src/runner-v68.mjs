@@ -1,6 +1,7 @@
 import {execFile} from 'node:child_process';
 import {promisify,isDeepStrictEqual} from 'node:util';
 import {AsyncLocalStorage} from 'node:async_hooks';
+import {createDrain} from './runner-drain.mjs';
 import {createFileRunnerStore} from './project-runner.mjs';
 import {randomUUID} from 'node:crypto';
 import ts from 'typescript';
@@ -39,7 +40,7 @@ export function selectActivity(project,config,state){
 }
 export function createRunner(root,{planner,projects,integrations,storage=createFileRunnerStore(root,1),loadContext,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000,sequence=false}){
  const timers=new Map(),locks=new Set(),live=new Map(),tickets=new Map(),ticks=new Set(),stopping=new Set(),generations=new Map(),queues=new Map();
- const operation=new AsyncLocalStorage();let closed=false;
+ const operation=new AsyncLocalStorage(),drain=createDrain();let closed=false,closing;
  const generation=id=>generations.get(id)||0;
  const allowed=id=>{const op=operation.getStore();return !closed&&op?.id===id&&op.generation===generation(id)};
  const requireAllowed=id=>{if(!allowed(id))fail('Operación detenida')};
@@ -57,7 +58,7 @@ export function createRunner(root,{planner,projects,integrations,storage=createF
  async function runAction(id,fn){
   if(closed||busy(id))fail('Operación en curso');
   locks.add(id);
-  try{return await operation.run({id,generation:generation(id)},async()=>{requireAllowed(id);return fn()})}finally{locks.delete(id)}
+  try{return await drain.track(operation.run({id,generation:generation(id)},async()=>{requireAllowed(id);return fn()}))}finally{locks.delete(id)}
  }
  async function context(id,expected){
   const c=loadContext?await loadContext(id):{project:await projects.get(id),config:await integrations.get(id),plan:await planner.get(id)};
@@ -170,7 +171,7 @@ export function createRunner(root,{planner,projects,integrations,storage=createF
  const c=await verifyConfig(next);await continueTask(c.project,c.config,next);
  }catch(e){await cleanup(id,e)}
  }
- function schedule(id){cancelTimer(id);if(closed||!live.has(id))return;const op=operation.getStore();const t=setTimeout(()=>{timers.delete(id);ticks.add(id);void operation.run(op,async()=>{try{await tick(id)}catch{detach(id);await endSession(id);await revoke(id)}finally{ticks.delete(id)}})},interval);t.unref?.();timers.set(id,t)}
+ function schedule(id){cancelTimer(id);if(closed||!live.has(id))return;const op=operation.getStore();const t=setTimeout(()=>{timers.delete(id);ticks.add(id);void drain.track(operation.run(op,async()=>{try{await tick(id)}catch{detach(id);await endSession(id);await revoke(id)}finally{ticks.delete(id)}}))},interval);t.unref?.();timers.set(id,t)}
  async function continueTask(project,config,previous){
  const id=project.id,c=await verifyConfig(previous,config);const repo=previous.repository,base=previous.base;
  const plan=c.plan,n=nextTask(project,plan.plan,history(previous),dependencyReview(previous));
@@ -269,7 +270,8 @@ export function createRunner(root,{planner,projects,integrations,storage=createF
  return await continueTask(project,config,previous);
  });
  }
- async function stopConfirmed(id){
+ function stopConfirmed(id){return drain.track(stopInternal(id))}
+ async function stopInternal(id){
   generations.set(id,generation(id)+1);stopping.add(id);detach(id);
   const revoked=(async()=>{const a=await endSession(id),b=await revoke(id);return a&&b})();
   try{
@@ -281,7 +283,19 @@ export function createRunner(root,{planner,projects,integrations,storage=createF
    return result;
   }finally{stopping.delete(id)}
  }
- async function close(){closed=true;await Promise.all([...new Set([...live.keys(),...locks,...ticks,...queues.keys()])].map(id=>stopConfirmed(id)));tickets.clear()}
+ function close(){
+  if(closing)return closing;
+  closed=true;
+  const ids=[...new Set([...live.keys(),...locks,...ticks,...queues.keys(),...stopping])];
+  closing=(async()=>{
+   const results=await Promise.allSettled(ids.map(id=>stopInternal(id)));
+   await drain.wait();
+   // A late bridge response may arrive after the first cancellation.
+   const final=await Promise.all(ids.map(async id=>{const a=await endSession(id),b=await revoke(id);return a&&b}));
+   tickets.clear();
+   if(results.some(r=>r.status==='rejected')||final.some(x=>!x))fail('Cierre del piloto no confirmado');
+  })();return closing;
+ }
  async function getTicket(id){const s=await read(id);return !closed&&!stopping.has(id)&&live.get(id)===s?.executionId&&s?.phase==='WAITING_COMMIT'&&now()<s.expiresAt?tickets.get(id):undefined}
  async function getSession(id){if(!active.has((await read(id))?.phase))return 'NONE';try{return (await bridge({action:'session-status',projectId:id})).phase}catch{return 'UNAVAILABLE'}}
  return {get,start,stop:stopConfirmed,stopConfirmed,resume,reviewDependencies,close,getTicket,getSession};

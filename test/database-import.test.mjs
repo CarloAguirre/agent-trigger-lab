@@ -6,6 +6,9 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,existsSync} from
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DataSource} from 'typeorm';
+import http from 'node:http';
+import {createNestControl} from '../apps/api/dist/nest/bootstrap.js';
+import {RuntimeLease} from '../apps/api/dist/nest/database/runtime-lease.js';
 import {NestFactory} from '@nestjs/core';
 import {DatabaseModule} from '../apps/api/dist/nest/database/database.module.js';
 import {HistoricalImportService} from '../apps/api/dist/nest/database/historical-import.service.js';
@@ -228,5 +231,42 @@ test('historical import diagnostic rolls back, explicit digest backs up and comm
   assert.equal(results.filter(r=>r.status==='rejected').length,1);
   assert.equal((await current.get(id)).version,before.version+1);
   assert.equal(inspectHistoricalSource(root).digest,conflicting.digest);
+ });
+ await t.test('Nest PostgreSQL runtime holds exclusive ownership, recovers durable states and serves the same database',async()=>{
+  const separate=mkdtempSync(join(tmpdir(),'acc-runtime-'));let runtime;
+  try{
+   const fresh=fixture(separate),inventory=inspectHistoricalSource(separate);
+   await service.run(separate,inventory.digest);
+   const runs=app.get(CurrentExecutionStateRepository),current=app.get(CurrentProjectStateRepository);
+   const initial=await runs.get(fresh.project.id,2),projectState=await current.get(fresh.project.id);
+   const at=new Date().toISOString();
+   await runs.append(initial.revisionHash,{...initial.state,phase:'PREPARING',audit:[...initial.state.audit,{phase:'PREPARING',at}]},initial.version,projectState.version);
+   const calls=[],token='a'.repeat(64);
+   const options={stateRoot:separate,token,database:{url,schema},runnerOptions:{bridge:async d=>{calls.push(d);return {phase:'NONE',cancelled:true};}},planningBridge:async d=>{calls.push(d);return null;}};
+   runtime=await createNestControl(options);
+   assert.equal((await runs.get(fresh.project.id,2)).state.phase,'INTERRUPTED');
+   assert.ok(calls.some(d=>d.action==='session-stop'&&d.projectId===fresh.project.id));
+   assert.equal(calls.some(d=>d.action==='start'),false);
+   await assert.rejects(()=>createNestControl(options),/owns PostgreSQL/);
+   await assert.rejects(()=>service.run(separate),/Import rolled back at database preflight/);
+   await new Promise(r=>runtime.server.listen(0,'127.0.0.1',r));
+   function request(path,method='GET',data){
+    return new Promise((resolve,reject)=>{
+     const body=data===undefined?undefined:JSON.stringify(data);
+     const req=http.request({hostname:'127.0.0.1',port:runtime.server.address().port,path,method,headers:{Host:'127.0.0.1:3000',Authorization:'Bearer '+token,...(body?{Origin:'http://127.0.0.1:3000','Content-Type':'application/json','Content-Length':Buffer.byteLength(body)}:{})}},res=>{
+      let raw='';res.on('data',c=>raw+=c);res.on('end',()=>resolve({status:res.statusCode,data:JSON.parse(raw)}));
+     });req.on('error',reject);req.end(body);
+    });
+   }
+   const path='/api/projects/'+fresh.project.id;
+   assert.equal((await request('/api/projects')).status,200);
+   const detail=await request(path);assert.equal(detail.status,200);assert.deepEqual(detail.data,fresh.project);
+   const change=await request(path+'/integrations/chat','POST',{url:'https://chatgpt.com/c/12345678-abcd'});assert.equal(change.status,200,JSON.stringify(change.data));
+   assert.equal((await current.get(fresh.project.id)).integrations.chat.url,'https://chatgpt.com/c/12345678-abcd');
+   assert.equal((await request(path+'/runner')).data.runner.phase,'INTERRUPTED');
+   assert.equal(inspectHistoricalSource(separate).digest,inventory.digest);
+   await runtime.app.close();runtime=undefined;
+   const lease=await RuntimeLease.acquire(db,()=>{});await lease.release();
+  }finally{if(runtime)await runtime.app.close();rmSync(separate,{recursive:true,force:true});}
  });
 });

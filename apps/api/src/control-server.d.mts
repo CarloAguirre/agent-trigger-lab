@@ -24,4 +24,4 @@ export interface ControlOptions {
 }
 export function createControl(options?:ControlOptions):{server:Server;token:string;origin:string};
 
-export function createControlHandler(options?:ControlOptions):{handle:(req:IncomingMessage,res:ServerResponse)=>Promise<unknown>;close:()=>void;token:string;origin:string};
+export function createControlHandler(options?:ControlOptions):{handle:(req:IncomingMessage,res:ServerResponse)=>Promise<unknown>;close:()=>Promise<void>;token:string;origin:string};

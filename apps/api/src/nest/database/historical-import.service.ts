@@ -6,6 +6,7 @@ import {IntegrationSnapshotRepository} from '../modules/integrations/repositorie
 import {PlanSnapshotRepository} from '../modules/planning/repositories/plan-snapshot.repository.js';
 import {CurrentExecutionStateRepository} from '../modules/orchestration/repositories/current-execution-state.repository.js';
 import {CurrentProjectStateRepository} from '../modules/projects/repositories/current-project-state.repository.js';
+import {assertOfflineOwnership} from './runtime-lease.js';
 import {inspectHistoricalSource,assertUnchanged,backupHistoricalSource,HistoricalImportError} from './historical-source.js';
 
 type Counter={inserted:number;unchanged:number};
@@ -26,6 +27,7 @@ export class HistoricalImportService{
   let stage='database preflight',id='';
   try{
    await this.db.transaction(async manager=>{
+    await assertOfflineOwnership(manager);
     await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['acc-historical-import']);
     const opts=this.db.options;
     if(opts.type!=='postgres')throw Error('PostgreSQL required');

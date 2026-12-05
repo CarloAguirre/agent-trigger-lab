@@ -27,7 +27,7 @@ export function createControlHandler({token=randomBytes(32).toString('hex'),port
  if(!hash(token)||!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid control configuration');
  if(webOrigin!==null&&webOrigin!==WEB_ORIGIN)throw Error('Invalid web origin');
  const origin='http://127.0.0.1:'+port,host='127.0.0.1:'+port,busy=new Set();const allowed=new Set([origin,...(webOrigin?[webOrigin]:[])]);
- const projects=projectStore??createProjects(stateRoot), integrations=integrationStore??createIntegrations(stateRoot,integrationOptions);const planner=plannerStore??createPlanner(stateRoot,{...integrationOptions,generic:true});const channel=planningChannel??createPlanningChannel(planner,undefined,{generic:true});const execution=legacyRunner??createRunner(stateRoot,{planner,projects,integrations,...integrationOptions,sequence:true});const general=generalRunner??createProjectRunner(stateRoot,{planner,projects,integrations,...integrationOptions});let importing=false;const planning=new Set();
+ const projects=compatibilityOnly?null:projectStore??createProjects(stateRoot), integrations=compatibilityOnly?null:integrationStore??createIntegrations(stateRoot,integrationOptions);const planner=compatibilityOnly?null:plannerStore??createPlanner(stateRoot,{...integrationOptions,generic:true});const channel=compatibilityOnly?null:planningChannel??createPlanningChannel(planner,undefined,{generic:true});const execution=compatibilityOnly?null:legacyRunner??createRunner(stateRoot,{planner,projects,integrations,...integrationOptions,sequence:true});const general=compatibilityOnly?null:generalRunner??createProjectRunner(stateRoot,{planner,projects,integrations,...integrationOptions});let importing=false;const planning=new Set();
  const load=id=>{if(!taskId(id))throw Error('Invalid task ID');const s=readState(join(stateRoot,'v62',id+'.json'));if(s.task?.id!==id)throw Error('State ID mismatch');return s};
  const detail=id=>{const s=load(id);return {...publicState(s),objective:s.task.objective,criteria:s.task.cases,sources:s.sources??{},proposal:s.proposal??null}};
  function list(){
@@ -137,14 +137,14 @@ export function createControlHandler({token=randomBytes(32).toString('hex'),port
  finally{busy.delete(id);if(temp)rmSync(temp,{recursive:true,force:true})}
  }catch(e){return send(res,400,{error:'Invalid request or local state unavailable'})}
  };
- let closed=false;
- function close(){if(closed)return;closed=true;void execution.close().catch(()=>{});void general.close().catch(()=>{})}
+ let closing;
+ function close(){return closing??=Promise.all([execution?.close(),general?.close()]).then(()=>{})}
  return {handle,close,token,origin};
 }
 export function createControl(options={}){
  const control=createControlHandler(options);
  const server=http.createServer(control.handle);
- server.once('close',control.close);
+ server.once('close',()=>{void control.close().catch(()=>{})});
  server.requestTimeout=150000;
  return {server,token:control.token,origin:control.origin};
 }

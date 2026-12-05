@@ -1,6 +1,7 @@
 import {execFile} from 'node:child_process';
 import {promisify,isDeepStrictEqual} from 'node:util';
 import {AsyncLocalStorage} from 'node:async_hooks';
+import {createDrain} from './runner-drain.mjs';
 import {mkdirSync,readFileSync,writeFileSync,renameSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -27,7 +28,7 @@ export function createFileRunnerStore(root,engine=2){
 }
 export function createProjectRunner(root,{planner,projects,integrations,storage=createFileRunnerStore(root),loadContext,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000}){
  const live=new Map(),timers=new Map(),tickets=new Map(),locks=new Set(),ticks=new Set(),generations=new Map(),queues=new Map(),stopping=new Set();
- const operation=new AsyncLocalStorage();let closed=false;
+ const operation=new AsyncLocalStorage(),drain=createDrain();let closed=false,closing;
  const generation=id=>generations.get(id)||0;
  const allowed=id=>{const op=operation.getStore();return !closed&&op?.id===id&&op.generation===generation(id)};
  const requireAllowed=id=>{if(!allowed(id))fail('Operación detenida')};
@@ -65,7 +66,7 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
   // reservation. A concurrent Stop invalidates this generation.
   locks.add(id);
   const op={id,generation:generation(id)};
-  try{return await operation.run(op,async()=>{requireAllowed(id);return fn()})}finally{locks.delete(id)}
+  try{return await drain.track(operation.run(op,async()=>{requireAllowed(id);return fn()}))}finally{locks.delete(id)}
  }
  async function actionState(id){
   let s=await read(id);
@@ -96,7 +97,7 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
  async function revoke(id,session=true){let ok=true;if(session)try{await bridge({action:'session-stop',projectId:id})}catch{ok=false}try{await bridge({action:'cancel',projectId:id})}catch{ok=false}return ok}
  async function publishView(s,p){try{const plan=p?.plan||(await planner.get(s.projectId))?.plan;if(plan&&plan.proposalHash===s.proposalHash)await bridge({action:'workspace-view',view:workspaceView(await projects.get(s.projectId),plan,s,now())})}catch{/* optional UI projection never grants permissions or blocks CI */}}
  async function finish(s,phase,patch={}){if(!await current(s))return read(s.projectId);try{const done=await move(s,phase,patch,{unguarded:true});detach(s.projectId);await publishView(done);return done}finally{detach(s.projectId);await revoke(s.projectId)}}
- function schedule(id){cancelTimer(id);if(!closed&&live.has(id)){const op=operation.getStore();const t=setTimeout(()=>{timers.delete(id);ticks.add(id);void operation.run(op,async()=>{try{await tick(id)}catch{detach(id);await revoke(id)}finally{ticks.delete(id)}})},interval);t.unref?.();timers.set(id,t)}}
+ function schedule(id){cancelTimer(id);if(!closed&&live.has(id)){const op=operation.getStore();const t=setTimeout(()=>{timers.delete(id);ticks.add(id);void drain.track(operation.run(op,async()=>{try{await tick(id)}catch{detach(id);await revoke(id)}finally{ticks.delete(id)}}))},interval);t.unref?.();timers.set(id,t)}}
  function remainingPlan(s,p){return {...p.plan,activities:p.plan.activities.map(a=>({...a,blockers:a.blockers.filter((_,i)=>!s.resolutions?.some(r=>r.activityId===a.id&&r.index===i&&r.text===a.blockers[i]))}))}}
  async function choose(s,p){return selectGeneral(await projects.get(s.projectId),remainingPlan(s,p),s.history)}
  async function checkRefs(s,expected){const [base,work,w]=await Promise.all([ref(s,s.baseBranch),ref(s,s.branch),api(s.repository,'actions/workflows/'+s.workflowId)]);if(base.commit?.sha!==s.base||!isSha(work.commit?.sha)||w.path!==s.workflowPath||w.state!=='active'||expected&&work.commit.sha!==expected)fail('Rama base, rama de trabajo o workflow cambió');return work.commit.sha}
@@ -205,7 +206,8 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
    return await prepare(next,n);
   });
  }
- async function stopConfirmed(id){
+ function stopConfirmed(id){return drain.track(stopInternal(id))}
+ async function stopInternal(id){
   generations.set(id,generation(id)+1);stopping.add(id);detach(id);
   try{
    // Revoke immediately, even if a DB write or external call is still in flight.
@@ -233,15 +235,22 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
  }
  async function getTicket(id){const s=await read(id);return !closed&&!stopping.has(id)&&live.get(id)===s?.executionId&&s?.phase==='WAITING_COMMIT'&&now()<s.expiresAt?tickets.get(id):undefined}
  async function getSession(id){try{return await bridge({action:'session-status',projectId:id})}catch{return {phase:'UNAVAILABLE'}}}
- async function close(){
+ function close(){
+  if(closing)return closing;
   closed=true;
-  const ids=new Set([...live.keys(),...locks,...ticks,...queues.keys()]);
-  await Promise.all([...ids].map(async id=>{
+  const ids=new Set([...live.keys(),...locks,...ticks,...queues.keys(),...stopping]);
+  const initial=[...ids].map(async id=>{
    generations.set(id,generation(id)+1);detach(id);
    try{await serialize(id,async()=>{
     const s=await read(id);if(s&&active.has(s.phase))await storage.write(s,{...s,phase:'INTERRUPTED',message:'Backend detenido. Reanuda para reconciliar.',audit:[...s.audit,{phase:'INTERRUPTED',at:new Date(now()).toISOString()}]});
    })}finally{await revoke(id)}
-  }));
+  });
+  closing=(async()=>{
+   const results=await Promise.allSettled(initial);
+   await drain.wait();
+   const final=await Promise.all([...ids].map(id=>revoke(id)));
+   if(results.some(r=>r.status==='rejected')||final.some(x=>!x))fail('Cierre de ejecución no confirmado');
+  })();return closing;
  }
  return {get,start,resume,repair,stopConfirmed,resolveHuman,getTicket,getSession,close};
 }

@@ -11,3 +11,5 @@ export interface PlanningChannel {
  cancel(project:ProjectDetail):Promise<PlanningChannelResponse>;
 }
 export function createPlanningChannel(planner:PlannerStore|AsyncPlannerStore,bridge?:PlanningBridge,options?:{generic?:boolean}):PlanningChannel;
+
+export const callBridge:PlanningBridge;

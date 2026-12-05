@@ -59,11 +59,14 @@ export class PlanSnapshotRepository {
   return state;
  }
  get(projectId:string,revisionHash:string){return this.db.transaction('REPEATABLE READ',manager=>this.read(manager,projectId,revisionHash));}
- async saveSnapshot(projectId:string,state:PlannerState):Promise<{revisionHash:string;outcome:'inserted'|'unchanged'}>{
+ saveSnapshot(projectId:string,state:PlannerState):Promise<{revisionHash:string;outcome:'inserted'|'unchanged'}>{
+  return this.db.transaction(manager=>this.saveSnapshotInTransaction(manager,projectId,state));
+ }
+ async saveSnapshotInTransaction(manager:EntityManager,projectId:string,state:PlannerState):Promise<{revisionHash:string;outcome:'inserted'|'unchanged'}>{
+  if(manager.connection!==this.db||!manager.queryRunner?.isTransactionActive)throw Error('Active repository transaction required');
   validate(projectId,state);
   const stateJson=JSON.stringify(state),revisionHash=digest(stateJson);
   if(Buffer.byteLength(stateJson)>524288)throw Error('Plan snapshot too large');
-  return this.db.transaction(async manager=>{
    await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['acc-plan:'+projectId]);
    const source=await manager.findOneByOrFail(EdtImportEntity,{projectId});
    if(source.sha256!==state.context.edtSha)throw Error('EDT digest mismatch');
@@ -83,6 +86,5 @@ export class PlanSnapshotRepository {
    const saved=await this.read(manager,projectId,revisionHash);
    if(JSON.stringify(saved)!==stateJson)throw Error('Planner round-trip mismatch');
    return {revisionHash,outcome:'inserted'};
-  });
  }
 }

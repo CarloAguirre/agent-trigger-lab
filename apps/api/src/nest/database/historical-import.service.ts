@@ -1,0 +1,73 @@
+import {Injectable} from '@nestjs/common';
+import {InjectDataSource} from '@nestjs/typeorm';
+import {DataSource} from 'typeorm';
+import {ProjectSnapshotRepository} from '../modules/projects/repositories/project-snapshot.repository.js';
+import {IntegrationSnapshotRepository} from '../modules/integrations/repositories/integration-snapshot.repository.js';
+import {PlanSnapshotRepository} from '../modules/planning/repositories/plan-snapshot.repository.js';
+import {ExecutionSnapshotRepository} from '../modules/orchestration/repositories/execution-snapshot.repository.js';
+import {inspectHistoricalSource,assertUnchanged,backupHistoricalSource,HistoricalImportError} from './historical-source.js';
+
+type Counter={inserted:number;unchanged:number};
+type Report={mode:'diagnostic'|'apply';digest:string;projects:number;files:number;backup?:string;records:Record<'project'|'integration'|'plan'|'execution',Counter>};
+const counter=():Counter=>({inserted:0,unchanged:0});
+const migrationNames=['CreateProjectEdt1796428800000','CreateIntegrationsPlanning1796428800001','CreateExecutionEvidence1796428800002'];
+
+@Injectable()
+export class HistoricalImportService{
+ constructor(@InjectDataSource() private readonly db:DataSource,
+  private readonly projects:ProjectSnapshotRepository,private readonly integrations:IntegrationSnapshotRepository,
+  private readonly plans:PlanSnapshotRepository,private readonly executions:ExecutionSnapshotRepository){}
+ async run(root:string,expectedDigest?:string):Promise<Report>{
+  const inventory=inspectHistoricalSource(root),mode=expectedDigest===undefined?'diagnostic':'apply';
+  if(mode==='apply'&&expectedDigest!==inventory.digest)throw new HistoricalImportError('Source digest differs; repeat diagnostic');
+  const report:Report={mode,digest:inventory.digest,projects:inventory.projects.length,files:inventory.files.length,records:{project:counter(),integration:counter(),plan:counter(),execution:counter()}};
+  const rollback=new Error('Diagnostic rollback');
+  let stage='database preflight',id='';
+  try{
+   await this.db.transaction(async manager=>{
+    await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['acc-historical-import']);
+    const opts=this.db.options;
+    if(opts.type!=='postgres')throw Error('PostgreSQL required');
+    const schema=opts.schema??'public';
+    if(!/^[a-z][a-z0-9_]{0,62}$/.test(schema))throw Error('Invalid schema');
+    const applied=await manager.query('SELECT name FROM "'+schema+'".acc_migrations') as {name:string}[];
+    if(migrationNames.some(name=>!applied.some(m=>m.name===name)))throw Error('Required migrations missing');
+    if(mode==='apply'){
+     stage='backup';
+     assertUnchanged(inventory);
+     report.backup=backupHistoricalSource(inventory);
+    }
+    for(const group of inventory.projects){
+     id=group.project.id;
+     stage='project';
+     report.records.project[await this.projects.saveSnapshotInTransaction(manager,group.project)]++;
+     if(group.integrations!==undefined){
+      stage='integration';
+      report.records.integration[await this.integrations.saveSnapshotInTransaction(manager,id,group.integrations)]++;
+     }
+     let revisionHash:string|undefined;
+     if(group.planner!==undefined){
+      stage='plan';
+      const p=await this.plans.saveSnapshotInTransaction(manager,id,group.planner);
+      revisionHash=p.revisionHash;report.records.plan[p.outcome]++;
+     }
+     for(const runner of group.runners){
+      stage='execution';
+      if(!revisionHash)throw new HistoricalImportError('Missing historical plan: '+id);
+      const e=await this.executions.saveSnapshotInTransaction(manager,revisionHash,runner);
+      report.records.execution[e.outcome]++;
+     }
+    }
+    id='';stage='source recheck';assertUnchanged(inventory);
+    if(mode==='diagnostic')throw rollback;
+   });
+  }catch(error:unknown){
+   if(error===rollback)return report;
+   if(error instanceof HistoricalImportError)throw error;
+   // Do not print SQL parameters, private record content, database URLs or stack traces.
+   const reason=error instanceof Error&&/^(Existing .* snapshot differs; no overwrite|Execution does not match historical plan|Invalid context hash|EDT digest mismatch|Plan source activities mismatch|Unknown execution activity|Live authorization fields are not persisted|Unknown execution snapshot fields|Invalid runner snapshot)$/.test(error.message)?': '+error.message:'';
+   throw new HistoricalImportError('Import rolled back at '+stage+(id?' for '+id:'')+reason+(report.backup?'; backup retained at '+report.backup:''));
+  }
+  return report;
+ }
+}

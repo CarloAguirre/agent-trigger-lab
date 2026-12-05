@@ -36,9 +36,12 @@ export class IntegrationSnapshotRepository {
   return row?{...(row.github?{github:row.github}:{}),...(row.chat?{chat:row.chat}:{}),...(row.pstack?{pstack:row.pstack}:{})}:null;
  }
  get(projectId:string){return this.read(this.db.manager,projectId);}
- async saveSnapshot(projectId:string,value:Integrations):Promise<'inserted'|'unchanged'>{
+ saveSnapshot(projectId:string,value:Integrations):Promise<'inserted'|'unchanged'>{
+  return this.db.transaction(manager=>this.saveSnapshotInTransaction(manager,projectId,value));
+ }
+ async saveSnapshotInTransaction(manager:EntityManager,projectId:string,value:Integrations):Promise<'inserted'|'unchanged'>{
+  if(manager.connection!==this.db||!manager.queryRunner?.isTransactionActive)throw Error('Active repository transaction required');
   validate(value);
-  return this.db.transaction(async manager=>{
    await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['acc-integration:'+projectId]);
    const existing=await this.read(manager,projectId);
    if(existing!==null){
@@ -48,6 +51,5 @@ export class IntegrationSnapshotRepository {
    await manager.insert(ProjectIntegrationEntity,{projectId,github:value.github??null,chat:value.chat??null,pstack:value.pstack??null});
    if(!isDeepStrictEqual(await this.read(manager,projectId),value))throw Error('Integration snapshot mismatch');
    return 'inserted';
-  });
  }
 }

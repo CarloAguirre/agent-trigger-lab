@@ -34,9 +34,12 @@ export class ProjectSnapshotRepository {
 
  // Only snapshots from the existing validated importer belong here. The HTTP
  // request never supplies its own project ID or source digest.
- async saveSnapshot(snapshot:ProjectDetail):Promise<'inserted'|'unchanged'>{
+ saveSnapshot(snapshot:ProjectDetail):Promise<'inserted'|'unchanged'>{
+  return this.database.transaction(manager=>this.saveSnapshotInTransaction(manager,snapshot));
+ }
+ async saveSnapshotInTransaction(manager:EntityManager,snapshot:ProjectDetail):Promise<'inserted'|'unchanged'>{
+  if(manager.connection!==this.database||!manager.queryRunner?.isTransactionActive)throw Error('Active repository transaction required');
   if(snapshot.headerRow!==snapshot.source.headerRow||snapshot.status!==EdtImportStatus.IMPORTED)throw Error('Invalid EDT snapshot');
-  return this.database.transaction(async manager=>{
    // Serialize same-ID imports even across processes. No update/upsert of
    // historical source IDs, plan associations or previously imported values.
    await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['acc-project:'+snapshot.id]);
@@ -60,6 +63,5 @@ export class ProjectSnapshotRepository {
    // roll back the entire import rather than accept lossy data.
    if(!isDeepStrictEqual(await this.read(manager,snapshot.id),snapshot))throw Error('EDT round-trip mismatch; import rolled back');
    return 'inserted';
-  });
  }
 }

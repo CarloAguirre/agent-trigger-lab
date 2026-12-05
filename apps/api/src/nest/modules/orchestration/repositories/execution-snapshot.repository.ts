@@ -106,11 +106,14 @@ export class ExecutionSnapshotRepository{
   return {revisionHash:row.revisionHash,state};
  }
  get(projectId:string,snapshotHash:string){return this.db.transaction('REPEATABLE READ',m=>this.read(m,projectId,snapshotHash));}
- async saveSnapshot(revisionHash:string,state:RunnerState):Promise<{snapshotHash:string;outcome:'inserted'|'unchanged'}>{
+ saveSnapshot(revisionHash:string,state:RunnerState):Promise<{snapshotHash:string;outcome:'inserted'|'unchanged'}>{
+  return this.db.transaction(m=>this.saveSnapshotInTransaction(m,revisionHash,state));
+ }
+ async saveSnapshotInTransaction(m:EntityManager,revisionHash:string,state:RunnerState):Promise<{snapshotHash:string;outcome:'inserted'|'unchanged'}>{
+  if(m.connection!==this.db||!m.queryRunner?.isTransactionActive)throw Error('Active repository transaction required');
   if(!hash(revisionHash)||!uuid(state.projectId))throw Error('Invalid snapshot identity');
   const stateJson=JSON.stringify(state),snapshotHash=digest(stateJson),projectId=state.projectId;
   if(Buffer.byteLength(stateJson)>8388608)throw Error('Execution snapshot too large');
-  return this.db.transaction(async m=>{
    await m.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['acc-execution:'+projectId]);
    const p=projectState(state,await this.plan(m,projectId,revisionHash));
    const previous=await this.read(m,projectId,snapshotHash);
@@ -123,6 +126,5 @@ export class ExecutionSnapshotRepository{
    const restored=await this.read(m,projectId,snapshotHash);
    if(JSON.stringify(restored?.state)!==stateJson)throw Error('Execution round-trip mismatch');
    return {snapshotHash,outcome:'inserted'};
-  });
  }
 }

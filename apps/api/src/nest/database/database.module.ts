@@ -8,11 +8,13 @@ import {PlanSnapshotRepository} from '../modules/planning/repositories/plan-snap
 
 import {ExecutionSnapshotRepository} from '../modules/orchestration/repositories/execution-snapshot.repository.js';
 
+import {HistoricalImportService} from './historical-import.service.js';
+
 @Module({})
 export class DatabaseModule {
  static register(url:string|undefined,schema='public'):DynamicModule{
   return {module:DatabaseModule,
    imports:[TypeOrmModule.forRoot({...databaseOptions(url,schema),retryAttempts:1}),TypeOrmModule.forFeature(databaseEntities)],
-   providers:[ProjectSnapshotRepository,IntegrationSnapshotRepository,PlanSnapshotRepository,ExecutionSnapshotRepository],exports:[ProjectSnapshotRepository,IntegrationSnapshotRepository,PlanSnapshotRepository,ExecutionSnapshotRepository,TypeOrmModule]};
+   providers:[ProjectSnapshotRepository,IntegrationSnapshotRepository,PlanSnapshotRepository,ExecutionSnapshotRepository,HistoricalImportService],exports:[ProjectSnapshotRepository,IntegrationSnapshotRepository,PlanSnapshotRepository,ExecutionSnapshotRepository,HistoricalImportService,TypeOrmModule]};
  }
 }

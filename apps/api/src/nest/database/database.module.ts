@@ -18,7 +18,10 @@ import {PostgresPlannerStore} from '../modules/planning/repositories/postgres-pl
 
 import {CurrentExecutionStateRepository} from '../modules/orchestration/repositories/current-execution-state.repository.js';
 
+import {PostgresRunnerStore} from '../modules/orchestration/repositories/postgres-runner.store.js';
+
 const operationalProviders=[
+ PostgresRunnerStore,
  CurrentExecutionStateRepository,
  CurrentProjectStateRepository,
  {provide:PostgresIntegrationStore,inject:[CurrentProjectStateRepository],useFactory:(current:CurrentProjectStateRepository)=>new PostgresIntegrationStore(current)},
@@ -29,6 +32,6 @@ export class DatabaseModule {
  static register(url:string|undefined,schema='public'):DynamicModule{
   return {module:DatabaseModule,
    imports:[TypeOrmModule.forRoot({...databaseOptions(url,schema),retryAttempts:1}),TypeOrmModule.forFeature(databaseEntities)],
-   providers:[...operationalProviders,ProjectSnapshotRepository,PostgresProjectStore,IntegrationSnapshotRepository,PlanSnapshotRepository,ExecutionSnapshotRepository,HistoricalImportService],exports:[CurrentExecutionStateRepository,CurrentProjectStateRepository,PostgresIntegrationStore,PostgresPlannerStore,ProjectSnapshotRepository,PostgresProjectStore,IntegrationSnapshotRepository,PlanSnapshotRepository,ExecutionSnapshotRepository,HistoricalImportService,TypeOrmModule]};
+   providers:[...operationalProviders,ProjectSnapshotRepository,PostgresProjectStore,IntegrationSnapshotRepository,PlanSnapshotRepository,ExecutionSnapshotRepository,HistoricalImportService],exports:[PostgresRunnerStore,CurrentExecutionStateRepository,CurrentProjectStateRepository,PostgresIntegrationStore,PostgresPlannerStore,ProjectSnapshotRepository,PostgresProjectStore,IntegrationSnapshotRepository,PlanSnapshotRepository,ExecutionSnapshotRepository,HistoricalImportService,TypeOrmModule]};
  }
 }

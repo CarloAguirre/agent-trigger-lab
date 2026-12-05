@@ -23,10 +23,27 @@ export interface RunnerEngine {
  getSession(id:string):Promise<`${RunnerSessionPhase}`|RunnerSessionInfo>;
  close():void;
 }
-export interface GeneralRunnerEngine extends RunnerEngine {
+export interface GeneralRunnerEngine extends Omit<RunnerEngine,'get'|'getTicket'|'close'> {
+ get(id:string):Promise<RunnerState|null>;
+ getTicket(id:string):Promise<string|undefined>;
+ close():Promise<void>;
  repair(project:ProjectDetail,config:Integrations):Promise<RunnerActionResponse>;
  resolveHuman(project:ProjectDetail,config:Integrations,data:ResolveHumanRequest):Promise<RunnerState>;
 }
 export interface LegacyRunnerEngine extends RunnerEngine {
  reviewDependencies(project:ProjectDetail,config:Integrations,data:ReviewDependenciesRequest):RunnerState;
 }
+
+export interface RunnerFence {version:number;revisionHash:string}
+export interface AsyncRunnerStore {
+ read(id:string):Promise<RunnerState|null>;
+ write(previous:RunnerState|null,next:RunnerState,fence?:RunnerFence):Promise<RunnerState>;
+}
+export interface GeneralRunnerOptions extends Omit<RunnerOptions,'planner'|'projects'|'integrations'> {
+ planner:{get(id:string):PlannerStateOrPromise};
+ projects:{get(id:string):ProjectDetail|Promise<ProjectDetail>};
+ integrations:{get(id:string):Integrations|Promise<Integrations>};
+ storage?:AsyncRunnerStore;
+ loadContext?:(id:string)=>Promise<{project:ProjectDetail;config:Integrations;plan:import('@agent/contracts').PlannerState|null;fence?:RunnerFence}>;
+}
+type PlannerStateOrPromise=import('@agent/contracts').PlannerState|null|Promise<import('@agent/contracts').PlannerState|null>;

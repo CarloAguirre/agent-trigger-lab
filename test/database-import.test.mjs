@@ -11,6 +11,9 @@ import {DatabaseModule} from '../apps/api/dist/nest/database/database.module.js'
 import {HistoricalImportService} from '../apps/api/dist/nest/database/historical-import.service.js';
 import {inspectHistoricalSource} from '../apps/api/dist/nest/database/historical-source.js';
 import {ProjectSnapshotRepository} from '../apps/api/dist/nest/modules/projects/repositories/project-snapshot.repository.js';
+import {createProjectRunner} from '../apps/api/src/project-runner.mjs';
+import {createActivityBridge} from '../apps/mcp/src/activity-bridge.mjs';
+import {PostgresRunnerStore} from '../apps/api/dist/nest/modules/orchestration/repositories/postgres-runner.store.js';
 import {CurrentExecutionStateRepository} from '../apps/api/dist/nest/modules/orchestration/repositories/current-execution-state.repository.js';
 import {CurrentProjectStateRepository} from '../apps/api/dist/nest/modules/projects/repositories/current-project-state.repository.js';
 import {PostgresIntegrationStore} from '../apps/api/dist/nest/modules/integrations/repositories/postgres-integration.store.js';
@@ -73,6 +76,47 @@ test('historical import diagnostic rolls back, explicit digest backs up and comm
  assert.equal(await projects.get(second.project.id),null);
  assert.deepEqual(await projects.get(id),f.project);
  assert.equal(inspectHistoricalSource(root).digest,conflicting.digest);
+ await t.test('general runner consumes asynchronous PostgreSQL state without restoring sessions or writing JSON',async()=>{
+  // Use a separate imported fixture, so the existing pointer regression keeps
+  // its original version-zero assumptions.
+  const separate=mkdtempSync(join(tmpdir(),'acc-pg-runner-'));
+  let runner;
+  try{
+   const x=fixture(separate),inventory=inspectHistoricalSource(separate);
+   await service.run(separate,inventory.digest);
+   const adapter=app.get(PostgresRunnerStore),current=app.get(CurrentProjectStateRepository),runs=app.get(CurrentExecutionStateRepository);
+   const b=createActivityBridge(),calls=[],commit='e'.repeat(40);let remote=x.runner.base;
+   const gh=async args=>{
+    calls.push(args);const path=args[1];
+    if(path.endsWith('/branches/'+x.runner.baseBranch))return {commit:{sha:x.runner.base}};
+    if(path.includes('/branches/'))return {commit:{sha:remote}};
+    if(path.endsWith('/actions/workflows/123'))return {path:x.runner.workflowPath,state:'active'};
+    if(path.endsWith('/commits/'+commit))return {sha:commit,parents:[{sha:x.runner.base}],files:[{filename:'src/app.ts',status:'modified'}]};
+    if(path.includes('/runs?'))return {workflow_runs:[{id:900,head_sha:commit,head_branch:x.runner.branch,workflow_id:123,event:'push',run_attempt:1,status:'completed',conclusion:'success'}]};
+    if(path.includes('/jobs?'))return {total_count:1,jobs:[{head_sha:commit,conclusion:'success'}]};
+    throw Error('Unexpected simulated GitHub call');
+   };
+   const options={storage:adapter,loadContext:id=>adapter.loadContext(id),projects:{get:async()=>x.project},integrations:{get:async id=>(await current.get(id)).integrations},planner:{get:async id=>(await current.get(id)).planner},gh,bridge:async d=>b.admin(d),interval:15};
+   runner=createProjectRunner(separate,options);
+   assert.equal((await runner.get(x.project.id)).phase,'STOPPED');
+   assert.equal(await runner.getTicket(x.project.id),undefined);
+   const resumed=await runner.resume(x.project,x.config);
+   assert.equal(resumed.runner.phase,'WAITING_COMMIT');assert.ok(resumed.ticket);
+   assert.equal((await runs.get(x.project.id,2)).state.phase,'WAITING_COMMIT');
+   const {token}=b.sessionCall({action:'arm',code:resumed.ticket},2);
+   const ready=b.sessionCall({action:'poll',code:token},2);b.claim(ready.ticket,2);
+   remote=commit;
+   let final;
+   for(let i=0;i<200;i++){final=await runner.get(x.project.id);if(final.phase==='PROJECT_COMPLETED')break;if(final.phase==='BLOCKED')throw Error(final.message);await new Promise(r=>setTimeout(r,15));}
+   assert.equal(final.phase,'PROJECT_COMPLETED');assert.equal(final.history[0].commit,commit);assert.equal(final.history[0].runId,'900');
+   assert.equal(calls.filter(a=>a.includes('POST')).length,0);
+   assert.equal(inspectHistoricalSource(separate).digest,inventory.digest);
+   assert.equal(await runner.getTicket(x.project.id),undefined);
+   await runner.close();runner=createProjectRunner(separate,options);
+   assert.deepEqual(await runner.get(x.project.id),final);
+   assert.equal(await runner.getTicket(x.project.id),undefined);
+  }finally{if(runner)await runner.close();rmSync(separate,{recursive:true,force:true});}
+ });
  await t.test('execution pointer preserves historical plan and rejects stale writes; recovery never restores a session',async()=>{
   const runs=app.get(CurrentExecutionStateRepository),current=app.get(CurrentProjectStateRepository);
   const projectState=await current.get(id),initial=await runs.get(id,2);

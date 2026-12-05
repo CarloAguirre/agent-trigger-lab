@@ -64,8 +64,8 @@ export function createControlHandler({token=randomBytes(32).toString('hex'),port
  }
  const executionMatch=req.url.match(/^\/api\/projects\/([a-f0-9-]{36})\/runner(?:\/(start|stop|resume|review-dependencies|resolve-human|repair))?$/);
  if(executionMatch){
- const [,id,action]=executionMatch;const project=projects.get(id);const engine=general.get(id)||(!execution.get(id)&&planner.get(id)?.context?.schema===2)?general:execution;
- if(req.method==='GET'&&!action){const session=await engine.getSession(id);const phase=typeof session==='string'?session:session.phase;const ticket=engine===general?(phase==='NONE'&&session.authorizationPending===true?engine.getTicket(id):undefined):(phase==='NONE'?engine.getTicket(id):undefined);return send(res,200,{runner:engine.get(id),ticket,session:phase,sessionInfo:typeof session==='object'?session:undefined})}
+ const [,id,action]=executionMatch;const project=projects.get(id);const engine=(await general.get(id))||(!execution.get(id)&&planner.get(id)?.context?.schema===2)?general:execution;
+ if(req.method==='GET'&&!action){const session=await engine.getSession(id);const phase=typeof session==='string'?session:session.phase;const ticket=engine===general?(phase==='NONE'&&session.authorizationPending===true?await engine.getTicket(id):undefined):(phase==='NONE'?await engine.getTicket(id):undefined);return send(res,200,{runner:await engine.get(id),ticket,session:phase,sessionInfo:typeof session==='object'?session:undefined})}
  if(req.method!=='POST'||!action)return send(res,405,{error:'Operación no admitida'});
  try{const d=await body(req);if(action==='resolve-human'&&engine===general)return send(res,200,{runner:await general.resolveHuman(project,integrations.get(id),d)});if(action==='review-dependencies'&&engine===execution)return send(res,200,{runner:execution.reviewDependencies(project,integrations.get(id),d)});if(!exact(d,[]))throw Error('Solicitud inválida');return send(res,200,action==='start'?await engine.start(project,integrations.get(id)):action==='resume'?await engine.resume(project,integrations.get(id)):action==='repair'&&engine===general?await general.repair(project,integrations.get(id)):action==='stop'?{runner:await engine.stopConfirmed(id)}:(()=>{throw Error('Operación inválida')})())}catch(e){return send(res,400,{error:e.code?'No se pudo iniciar GitHub CLI. Comprueba la rama antes de repetir.':String(e.message).slice(0,250)})}
  }
@@ -138,7 +138,7 @@ export function createControlHandler({token=randomBytes(32).toString('hex'),port
  }catch(e){return send(res,400,{error:'Invalid request or local state unavailable'})}
  };
  let closed=false;
- function close(){if(closed)return;closed=true;execution.close();general.close()}
+ function close(){if(closed)return;closed=true;execution.close();void general.close().catch(()=>{})}
  return {handle,close,token,origin};
 }
 export function createControl(options={}){

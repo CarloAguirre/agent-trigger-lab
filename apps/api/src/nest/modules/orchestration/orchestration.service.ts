@@ -11,7 +11,7 @@ export class OrchestrationService {
    const project=await this.port.project(id);
    const {general,legacy}=this.port;
    // Preserve the existing engine selection and historical records.
-   const engine=general.get(id)||(!legacy.get(id)&&(await this.port.plan(id))?.context?.schema===2)?general:legacy;
+   const engine=(await general.get(id))||(!legacy.get(id)&&(await this.port.plan(id))?.context?.schema===2)?general:legacy;
    return {project,engine};
   }catch{throw new BadRequestException({error:'Invalid request or local state unavailable'});}
  }
@@ -22,9 +22,9 @@ export class OrchestrationService {
    const session=await engine.getSession(id);
    const phase=typeof session==='string'?session:session.phase;
    const ticket=engine===this.port.general
-    ? (phase==='NONE'&&typeof session==='object'&&session.authorizationPending===true?engine.getTicket(id):undefined)
-    : (phase==='NONE'?engine.getTicket(id):undefined);
-   return {runner:engine.get(id),ticket,session:phase,sessionInfo:typeof session==='object'?session:undefined};
+    ? (phase==='NONE'&&typeof session==='object'&&session.authorizationPending===true?await engine.getTicket(id):undefined)
+    : (phase==='NONE'?await engine.getTicket(id):undefined);
+   return {runner:await engine.get(id),ticket,session:phase,sessionInfo:typeof session==='object'?session:undefined};
   }catch{throw new BadRequestException({error:'Invalid request or local state unavailable'});}
  }
 

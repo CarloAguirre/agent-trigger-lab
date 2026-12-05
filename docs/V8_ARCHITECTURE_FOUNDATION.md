@@ -106,6 +106,12 @@ The project and activity IDs are preserved rather than regenerated. This increme
 - This is the runner storage boundary, not a replacement for the engine's authorization/state machine. Normal startup still uses JSON. The recovery helper must only be used by a future exclusive runtime owner; actual MCP revocation/reconciliation and async engine conversion are still required before cutover.
 - PostgreSQL regression exercises historical pointer initialization, competing updates, stale version rejection, immutable history, recovery and engine-specific foreign keys. No external GitHub/MCP operations are performed by the repository.
 
+## Increment 14: asynchronous general runner
+
+- The existing general engine now awaits a compare-and-swap persistence port; the file adapter retains compatibility, while PostgresRunnerStore uses the exact current execution and reviewed project version. No parallel engine implementation. Projects, integration config and planner can be read asynchronously; durable writes precede external branch creation or ticket exposure.
+- Local persistence writes are serialized without holding a lock over remote requests. Operation generations invalidate late responses on Stop; tickets remain in memory. Shutdown marks durable active records interrupted, without restoring permissions. The PostgreSQL adapter is exercised through the real engine and simulated GitHub/MCP.
+- Normal app still selects the file adapter. The legacy pilot engine, exclusive runtime ownership and coordinated PostgreSQL cutover remain pending. No live GitHub writes or real MCP sessions are initiated by the new test.
+
 ## Next increments (not implemented)
 
 1. TypeScript internal adapters, response mappers and folder consolidation; add Swagger without exposing privileged routes. Retire historical compatibility only after parity.

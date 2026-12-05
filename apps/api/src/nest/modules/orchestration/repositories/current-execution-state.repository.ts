@@ -65,7 +65,7 @@ export class CurrentExecutionStateRepository{
    }else if(state.phase!==RunnerPhase.PREPARING)throw Error('New execution must begin in PREPARING');
    // Active writes are tied to the exact reviewed project state. Terminal
    // writes (including Stop and recovery) remain possible after config changes.
-   if(active.has(state.phase)||!previous){
+   if(active.has(state.phase)||!previous||expectedProjectVersion!==undefined){
     const current=await m.findOneByOrFail(ProjectCurrentStateEntity,{projectId:id});
     if(expectedProjectVersion===undefined||current.version!==expectedProjectVersion||current.planRevisionHash!==revisionHash)throw Error('Project state changed; reload before retrying');
    }

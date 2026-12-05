@@ -40,8 +40,8 @@ function harness(t,settings=config){
  if(p.includes('/jobs?'))return {total_count:1,jobs:[{name:'custom-check',head_sha:remote,conclusion:'success'}]};
  throw Error('Unexpected '+p)};
  const r=createProjectRunner(root,{planner:{get:()=>state},projects:{get:()=>project},integrations:{get:()=>settings},gh,bridge:async d=>b.admin(d),interval:5});
- t.after(()=>{r.close();rmSync(root,{recursive:true,force:true})});
- async function until(fn){for(let i=0;i<200;i++){const x=r.get(id);if(fn(x))return x;if(x?.phase==='BLOCKED')throw Error(x.message);await new Promise(r=>setTimeout(r,5))}throw Error('Timeout')}
+ t.after(async()=>{await r.close();rmSync(root,{recursive:true,force:true})});
+ async function until(fn){for(let i=0;i<200;i++){const x=await r.get(id);if(fn(x))return x;if(x?.phase==='BLOCKED')throw Error(x.message);await new Promise(r=>setTimeout(r,5))}throw Error('Timeout')}
  function activate(ticket){assert.throws(()=>b.sessionCall({action:'arm',code:ticket}));const {token}=b.sessionCall({action:'arm',code:ticket},2);const v=b.sessionCall({action:'poll',code:token},2);assert.equal(v.phase,'READY');assert.equal(b.claim(v.ticket,2).repository,repo);return token}
  return {r,b,calls,until,activate,setHead:v=>remote=v,head,second,repairHead,fail:()=>failed=true,invalid:()=>invalid=true};
 }
@@ -61,7 +61,7 @@ test('v7 lost component reconciles existing commit, does not emit a duplicate, r
 });
 test('v7 CI failure and scope violations stop without advancing',async t=>{
  const h=harness(t),start=await h.r.start(project,config);h.activate(start.ticket);h.fail();h.setHead(head);
- const failed=await h.until(s=>s?.phase==='CI_FAILED');assert.equal(failed.history.length,0);assert.equal(h.r.getTicket(id),undefined);
+ const failed=await h.until(s=>s?.phase==='CI_FAILED');assert.equal(failed.history.length,0);assert.equal(await h.r.getTicket(id),undefined);
  await assert.rejects(()=>h.r.resume(project,config));
 });
 
@@ -74,7 +74,7 @@ test('v7 explicit CI repair uses the failed commit as parent and preserves origi
 test('v7 rejects a commit outside the approved file list even if CI would pass',async t=>{
  const h=harness(t),start=await h.r.start(project,config);h.activate(start.ticket);h.invalid();h.setHead(head);
  await assert.rejects(()=>h.until(s=>s?.phase==='CI_FAILED'),/fuera del alcance/);
- assert.equal(h.r.get(id).phase,'BLOCKED');assert.equal(h.r.get(id).history.length,0);
+ assert.equal((await h.r.get(id)).phase,'BLOCKED');assert.equal((await h.r.get(id)).history.length,0);
 });
 
 test('context observation counts only claimed payloads; no duplicate charge and no secrets in status',async t=>{
@@ -87,7 +87,7 @@ test('context observation counts only claimed payloads; no duplicate charge and 
  assert.equal(status().estimatedTokens,Math.ceil(status().bytes/4));assert.equal(JSON.stringify(status()).includes(token),false);
  assert.equal(contextWarningThreshold('bad'),12000);assert.equal(contextWarningThreshold('1000'),1000);
  await h.r.stopConfirmed(id);
- const stopped=h.r.get(id),handoff=buildHandoff({...stopped,ticket:start.ticket,token});
+ const stopped=await h.r.get(id),handoff=buildHandoff({...stopped,ticket:start.ticket,token});
  assert.equal(handoff.branch,branch);assert.equal(handoff.lastVerifiedSha,base);assert.ok(!JSON.stringify(handoff).includes(start.ticket));assert.ok(!JSON.stringify(handoff).includes(token));assert.equal(buildHandoff({...stopped,phase:'WAITING_COMMIT'}),null);
 });
 

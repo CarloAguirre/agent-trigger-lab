@@ -37,7 +37,21 @@ export async function createNestControl(options:Options={}){
  const legacy=pg?.legacy??createRunner(stateRoot,{...runnerOptions,sequence:true});
  const general=pg?.general??createProjectRunner(stateRoot,runnerOptions);
  const compatibility=createControlHandler({...options,token:security.token,port,webOrigin,stateRoot,compatibilityOnly:true});
- const closeRuntime=async()=>{if(pg)await pg.close();else await Promise.all([legacy.close(),general.close()]);};
+ let stopping=false,closing:Promise<void>|undefined;
+ const closeRuntime=()=>closing??=(async()=>{
+  stopping=true;
+  try{await compatibility.close();}
+  finally{
+   if(pg)await pg.close();
+   else {
+    const outcomes=await Promise.allSettled([legacy.close(),general.close()]);
+    if(outcomes.some(x=>x.status==='rejected'))throw Error('Runner shutdown not confirmed');
+   }
+  }
+ })();
+ // NestFactory returns a proxy. Assigning app.close is not a reliable way
+ // to override the application lifecycle. Register actual Nest shutdown hooks.
+ const lifecycle={beforeApplicationShutdown(){stopping=true;},onApplicationShutdown:closeRuntime};
  const app=await NestFactory.create(AppModule.register({
   list:async()=>store.list(),get:async id=>store.get(id),importWorkbook:data=>pg?pg.projects.importWorkbook(data):importProjectWorkbook(store as ReturnType<typeof createProjects>,data)
  },{
@@ -46,7 +60,7 @@ export async function createNestControl(options:Options={}){
   configurePstack:async(id,data)=>integrations.configurePstack(id,data),
  },{assertExists:async id=>{await store.get(id);}},{project:async id=>store.get(id),config:async id=>integrations.get(id),prepare:(p,c)=>planner.prepare(p,c),...channel,
   get:async id=>planner.get(id),propose:async(p,c,data)=>planner.propose(p,c,data),approve:async(p,c,data)=>planner.approve(p,c,data)
- },{project:async id=>store.get(id),config:async id=>integrations.get(id),plan:async id=>planner.get(id),legacy,general},security),{bodyParser:false,logger:false,abortOnError:false}).catch(async error=>{await closeRuntime();throw error;});
+ },{project:async id=>store.get(id),config:async id=>integrations.get(id),plan:async id=>planner.get(id),legacy,general},security,lifecycle),{bodyParser:false,logger:false,abortOnError:false}).catch(async error=>{await closeRuntime();throw error;});
  try{
   app.useGlobalPipes(new ValidationPipe({
    whitelist:true,forbidNonWhitelisted:true,transform:true,
@@ -56,7 +70,6 @@ export async function createNestControl(options:Options={}){
   express.disable('x-powered-by');
   express.disable('etag');
   express.set('trust proxy',false);
-  let stopping=false;
   app.use((req:import('node:http').IncomingMessage,res:import('node:http').ServerResponse,next:()=>void)=>{
    if(ownershipLost||stopping){security.headers(res);sendLocalJson(res,503,'ACC runtime unavailable');return;}
    next();
@@ -65,11 +78,11 @@ export async function createNestControl(options:Options={}){
   await app.init();
   const server=app.getHttpServer() as Server;
   server.requestTimeout=150000;
-  const originalClose=app.close.bind(app);let closing:Promise<void>|undefined;
-  app.close=()=>closing??=(async()=>{stopping=true;try{await originalClose();}finally{try{await compatibility.close();}finally{await closeRuntime();}}})();
-  server.once('close',()=>{void app.close().catch(()=>{process.exitCode=1;});});
+  // Support callers that close the raw HTTP server as well as app.close().
+  // Both paths share the same promise; Nest awaits it in onApplicationShutdown.
+  server.once('close',()=>{void closeRuntime().catch(()=>{process.exitCode=1;});});
   return {server,token:security.token,origin:security.origin,app};
- }catch(error){try{await compatibility.close();await app.close();}finally{await closeRuntime();}throw error;}
+ }catch(error){try{await app.close();}finally{await closeRuntime();}throw error;}
 }
 
 export async function startNestControl(){

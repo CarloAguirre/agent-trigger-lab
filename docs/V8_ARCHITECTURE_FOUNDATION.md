@@ -125,6 +125,10 @@ The project and activity IDs are preserved rather than regenerated. This increme
 - Both runners track outstanding action/tick promises and drain them on shutdown; cancellation precedes draining and final revocation follows it. Nest closes its listener before disposing persistence. Lease loss rejects subsequent HTTP requests. This is cooperative ownership, not distributed fencing; hard process termination, lease-loss policy and persistent no-fallback cutover must be addressed before enabling the normal launcher.
 - PostgreSQL HTTP integration test covers contention, recovery, database-backed project detail and integration write, immutable original JSON and lease release. External calls simulated.
 
+### Increment 16 shutdown regression correction
+
+- Native Nest lifecycle provider (beforeApplicationShutdown/onApplicationShutdown) now owns coordinated cleanup; do not monkey-patch the NestFactory application proxy. Both raw listener close and Nest close share an idempotent cleanup promise, and Nest awaits runtime revocation, advisory unlock and context disposal. Regression retains the real lock reacquisition assertion and verifies revocation and a second complete runtime lifecycle. No forced exit in the normal test command.
+
 ## Next increments (not implemented)
 
 1. TypeScript internal adapters, response mappers and folder consolidation; add Swagger without exposing privileged routes. Retire historical compatibility only after parity.

@@ -265,8 +265,19 @@ test('historical import diagnostic rolls back, explicit digest backs up and comm
    assert.equal((await current.get(fresh.project.id)).integrations.chat.url,'https://chatgpt.com/c/12345678-abcd');
    assert.equal((await request(path+'/runner')).data.runner.phase,'INTERRUPTED');
    assert.equal(inspectHistoricalSource(separate).digest,inventory.digest);
-   await runtime.app.close();runtime=undefined;
+   const beforeClose=calls.length;
+   await runtime.app.close();
+   assert.equal(runtime.server.listening,false);
+   assert.ok(calls.slice(beforeClose).some(d=>d.action==='cancel'&&d.projectId===fresh.project.id),'Nest shutdown must await runtime revocation');
    const lease=await RuntimeLease.acquire(db,()=>{});await lease.release();
+   runtime=undefined;
+   // The raw server close path must also release ownership, and a new Nest
+   // instance must be able to reacquire it without restoring an authorization.
+   runtime=await createNestControl(options);
+   await new Promise(r=>runtime.server.listen(0,'127.0.0.1',r));
+   await runtime.app.close();runtime=undefined;
+   const again=await RuntimeLease.acquire(db,()=>{});await again.release();
+   assert.equal(calls.some(d=>d.action==='start'),false);
   }finally{if(runtime)await runtime.app.close();rmSync(separate,{recursive:true,force:true});}
  });
 });

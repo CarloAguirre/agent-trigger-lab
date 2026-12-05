@@ -25,7 +25,7 @@ export function createFileRunnerStore(root){
  }};
 }
 export function createProjectRunner(root,{planner,projects,integrations,storage=createFileRunnerStore(root),loadContext,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000}){
- const live=new Map(),timers=new Map(),tickets=new Map(),locks=new Set(),generations=new Map(),queues=new Map(),stopping=new Set();
+ const live=new Map(),timers=new Map(),tickets=new Map(),locks=new Set(),ticks=new Set(),generations=new Map(),queues=new Map(),stopping=new Set();
  const operation=new AsyncLocalStorage();let closed=false;
  const generation=id=>generations.get(id)||0;
  const allowed=id=>{const op=operation.getStore();return !closed&&op?.id===id&&op.generation===generation(id)};
@@ -43,7 +43,7 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
  async function save(previous,next,{unguarded=false}={}){
   const id=next.projectId,op=operation.getStore();
   return serialize(id,async()=>{
-   if(!unguarded)requireAllowed(id);
+   requireAllowed(id);
    const result=await storage.write(previous,next,unguarded?undefined:op?.fence);
    return result;
   });
@@ -59,12 +59,12 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
   });
  }
  async function runAction(id,fn){
-  if(closed||locks.size||live.size||stopping.size)fail('Hay otra operación de ejecución activa');
+  if(closed||locks.size||ticks.size||live.size||stopping.size)fail('Hay otra operación de ejecución activa');
   // Recover before acquiring the action lock, inside the same operation
   // reservation. A concurrent Stop invalidates this generation.
   locks.add(id);
   const op={id,generation:generation(id)};
-  try{return await operation.run(op,async()=>{requireAllowed(id);return fn()})});
+  try{return await operation.run(op,async()=>{requireAllowed(id);return fn()})}finally{locks.delete(id)}
  }
  async function actionState(id){
   let s=await read(id);
@@ -95,7 +95,7 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
  async function revoke(id,session=true){let ok=true;if(session)try{await bridge({action:'session-stop',projectId:id})}catch{ok=false}try{await bridge({action:'cancel',projectId:id})}catch{ok=false}return ok}
  async function publishView(s,p){try{const plan=p?.plan||(await planner.get(s.projectId))?.plan;if(plan&&plan.proposalHash===s.proposalHash)await bridge({action:'workspace-view',view:workspaceView(await projects.get(s.projectId),plan,s,now())})}catch{/* optional UI projection never grants permissions or blocks CI */}}
  async function finish(s,phase,patch={}){if(!await current(s))return read(s.projectId);try{const done=await move(s,phase,patch,{unguarded:true});detach(s.projectId);await publishView(done);return done}finally{detach(s.projectId);await revoke(s.projectId)}}
- function schedule(id){cancelTimer(id);if(!closed&&live.has(id)){const op=operation.getStore();const t=setTimeout(()=>{timers.delete(id);void operation.run(op,async()=>{try{await tick(id)}catch{detach(id);await revoke(id)}})},interval);t.unref?.();timers.set(id,t)}}
+ function schedule(id){cancelTimer(id);if(!closed&&live.has(id)){const op=operation.getStore();const t=setTimeout(()=>{timers.delete(id);ticks.add(id);void operation.run(op,async()=>{try{await tick(id)}catch{detach(id);await revoke(id)}finally{ticks.delete(id)}})},interval);t.unref?.();timers.set(id,t)}}
  function remainingPlan(s,p){return {...p.plan,activities:p.plan.activities.map(a=>({...a,blockers:a.blockers.filter((_,i)=>!s.resolutions?.some(r=>r.activityId===a.id&&r.index===i&&r.text===a.blockers[i]))}))}}
  async function choose(s,p){return selectGeneral(await projects.get(s.projectId),remainingPlan(s,p),s.history)}
  async function checkRefs(s,expected){const [base,work,w]=await Promise.all([ref(s,s.baseBranch),ref(s,s.branch),api(s.repository,'actions/workflows/'+s.workflowId)]);if(base.commit?.sha!==s.base||!isSha(work.commit?.sha)||w.path!==s.workflowPath||w.state!=='active'||expected&&work.commit.sha!==expected)fail('Rama base, rama de trabajo o workflow cambió');return work.commit.sha}
@@ -162,7 +162,7 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
   const id=project.id;return runAction(id,async()=>{
    const old=await actionState(id);if(old&&old.phase!=='NEXT_READY'&&old.phase!=='COMPLETED')fail('Usa reanudación o resolución del estado actual');
    const p=await check(project,config,old),g=config.github;
-   if(old){const session=await bridge({action:'session-status',projectId:id});if(session.busy)fail('Existe otra sesión MCP activa');if(!await revoke(id))fail('No se confirmó revocación MCP');await bridge({action:'session-reset',projectId:id});const n=await choose(old,p);if(n.phase!=='NEXT_READY')return {runner:await move(old,n.phase,{next:nextInfo(n),message:n.message})};return await prepare(old,n)}
+   if(old){const session=await bridge({action:'session-status',projectId:id});if(session.busy)fail('Existe otra sesión MCP activa');if(!await revoke(id))fail('No se confirmó revocación MCP');requireAllowed(id);await bridge({action:'session-reset',projectId:id});const n=await choose(old,p);if(n.phase!=='NEXT_READY')return {runner:await move(old,n.phase,{next:nextInfo(n),message:n.message})};return await prepare(old,n)}
    const status=await bridge({action:'session-status',projectId:id});if(status.busy||status.phase==='ACTIVE')fail('Existe otra sesión MCP activa');
    const branch='experiment/project-'+id;
    if(g.branch===branch)fail('La rama de trabajo coincide con la base');
@@ -183,7 +183,7 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
   const id=project.id;return runAction(id,async()=>{
    const s=await actionState(id);if(!s||!['STOPPED','EXPIRED','INTERRUPTED'].includes(s.phase))fail('Estado no reanudable sin revisión');
    const p=await check(project,config,s),n=await choose(s,p);if(n.phase!=='NEXT_READY'||s.activityId&&!s.history.some(x=>x.activityId===s.activityId)&&s.activityId!==n.task.id)fail('Actividad ya no coincide con el plan');
-   const session=await bridge({action:'session-status',projectId:id});if(session.busy)fail('Existe otra sesión MCP activa');if(!await revoke(id))fail('No se confirmó revocación MCP');await bridge({action:'session-reset',projectId:id});
+   const session=await bridge({action:'session-status',projectId:id});if(session.busy)fail('Existe otra sesión MCP activa');if(!await revoke(id))fail('No se confirmó revocación MCP');requireAllowed(id);await bridge({action:'session-reset',projectId:id});
    const head=await checkRefs(s),expected=s.repairBase||s.lastCommit||s.base;
    if((await read(id))?.phase!==s.phase||closed)fail('Estado cambió');
    return await prepare(s,n,{reconcile:head!==expected});
@@ -197,7 +197,7 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
    const [head,run]=await Promise.all([checkRefs(s,s.commit),api(s.repository,'actions/runs/'+s.runId)]);
    if(head!==s.commit||run.head_sha!==head||run.head_branch!==s.branch||run.workflow_id!==s.workflowId||run.event!=='push'||run.run_attempt!==1||run.status!=='completed'||run.conclusion!=='failure')fail('CI no corresponde a un fallo confirmado y reparable');
    if((await read(id))?.phase!=='CI_FAILED'||closed)fail('Estado cambió');
-   if(!await revoke(id))fail('No se confirmó revocación MCP');await bridge({action:'session-reset',projectId:id});
+   if(!await revoke(id))fail('No se confirmó revocación MCP');requireAllowed(id);await bridge({action:'session-reset',projectId:id});
    if((await read(id))?.phase!=='CI_FAILED'||closed)fail('Estado cambió');
    const evidence={activityId:s.activityId,commit:head,runId:s.runId,conclusion:run.conclusion,at:new Date(now()).toISOString()};
    const next=await move(s,'NEXT_READY',{repairBase:head,repairEvidence:evidence,repairAttempts:[...(s.repairAttempts||[]),evidence],message:'Reparación explícita de CI; mismo alcance autorizado.'});
@@ -226,7 +226,7 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
    await checkRefs(s,s.lastCommit||s.base);if((await read(id))?.phase!=='HUMAN_REQUIRED')fail('Estado cambió');
    const source=p.plan.activities.find(x=>x.id===a.id);
    const patch=a.mode==='AGENT'?{resolutions:[...s.resolutions,...source.blockers.map((text,index)=>({activityId:a.id,index,text,evidence:d.evidence,at:new Date(now()).toISOString()}))]}:{history:[...s.history,{activityId:a.id,wbs:a.wbs,title:a.title,conclusion:'human_accepted',evidence:d.evidence,at:new Date(now()).toISOString()}]};
-   const resolved=move(s,'COMPLETED',patch),next=choose(resolved,p);
+   const resolved=await move(s,'COMPLETED',patch),next=await choose(resolved,p);
    return move(resolved,next.phase,{next:nextInfo(next),message:next.message||'Intervención registrada. Presiona Play para continuar.'});
   });
  }
@@ -234,7 +234,7 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
  async function getSession(id){try{return await bridge({action:'session-status',projectId:id})}catch{return {phase:'UNAVAILABLE'}}}
  async function close(){
   closed=true;
-  const ids=new Set([...live.keys(),...locks,...queues.keys()]);
+  const ids=new Set([...live.keys(),...locks,...ticks,...queues.keys()]);
   await Promise.all([...ids].map(async id=>{
    generations.set(id,generation(id)+1);detach(id);
    try{await serialize(id,async()=>{

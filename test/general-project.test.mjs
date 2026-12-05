@@ -137,3 +137,24 @@ test('workspace view stays scoped to authorized session and shows verified progr
  assert.deepEqual(h.b.sessionCall({action:'poll',code:token},2),{phase:'STOPPED'});
  assert.ok(!JSON.stringify(final.workspace).includes(token));
 });
+
+test('async general runner Stop invalidates a pending durable PREPARING write before branch creation',async t=>{
+ const root=mkdtempSync(join(tmpdir(),'acc-stop-pending-'));let stored=null,release,entered;
+ const gate=new Promise(r=>release=r),seen=new Promise(r=>entered=r);const calls=[];
+ const storage={read:async()=>stored?structuredClone(stored):null,write:async(previous,next)=>{
+  assert.deepEqual(stored,previous);
+  if(next.phase==='PREPARING'){entered();await gate;}
+  stored=structuredClone(next);return structuredClone(stored);
+ }};
+ const runner=createProjectRunner(root,{storage,planner:{get:async()=>state},projects:{get:async()=>project},integrations:{get:async()=>config},
+  gh:async args=>{calls.push(args);return args[1].includes('/branches/')?{commit:{sha:base}}:{...workflow,state:'active'};},
+  bridge:async d=>{calls.push(d);return {phase:'NONE'};}});
+ t.after(async()=>{release();await runner.close();rmSync(root,{recursive:true,force:true});});
+ const pending=runner.start(project,config);const rejected=assert.rejects(pending,/detenida/);
+ await seen;
+ const stop=runner.stopConfirmed(id);release();
+ await rejected;assert.equal((await stop).phase,'STOPPED');
+ assert.equal((await runner.get(id)).phase,'STOPPED');assert.equal(await runner.getTicket(id),undefined);
+ assert.equal(calls.some(a=>Array.isArray(a)&&a.includes('POST')),false);
+ assert.equal(calls.some(a=>a.action==='start'),false);
+});

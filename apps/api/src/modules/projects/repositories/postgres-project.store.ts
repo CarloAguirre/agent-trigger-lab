@@ -3,8 +3,8 @@ import {InjectDataSource} from '@nestjs/typeorm';
 import {CurrentProjectStateRepository} from './current-project-state.repository.js';
 import {Injectable} from '@nestjs/common';
 import type {ProjectDetail,ProjectSummary,ProjectImportRequest} from '@agent/contracts';
-import {buildProjectSnapshot,summarize} from '../../../../../src/project-workspace.mjs';
-import {readProjectWorkbook} from '../../../../../src/project-import.mjs';
+import {buildProjectSnapshot,summarize} from '../../../../src/project-workspace.mjs';
+import {readProjectWorkbook} from '../../../../src/project-import.mjs';
 import type {ProjectStorePort} from '../project-store.port.js';
 import {ProjectSnapshotRepository} from './project-snapshot.repository.js';
 

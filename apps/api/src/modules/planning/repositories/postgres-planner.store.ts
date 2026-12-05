@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from 'node:util';
 import type {ProjectDetail,Integrations,PlannerState,PlanProposal,ScopedPlanProposal,PlanReview} from '@agent/contracts';
-import {preparePlannerState,proposePlannerState,approvePlannerState,type AsyncPlannerStore,type PlannerOptions} from '../../../../../src/planner.mjs';
+import {preparePlannerState,proposePlannerState,approvePlannerState,type AsyncPlannerStore,type PlannerOptions} from '../../../../src/planner.mjs';
 import {CurrentProjectStateRepository} from '../../projects/repositories/current-project-state.repository.js';
 
 export class PostgresPlannerStore implements AsyncPlannerStore{

@@ -4,7 +4,7 @@ import {mkdtempSync,rmSync,mkdirSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import http from 'node:http';
-import {createNestControl} from '../apps/api/dist/nest/bootstrap.js';
+import {createNestControl} from '../apps/api/dist/bootstrap.js';
 import {createProjects} from '../apps/api/src/project-workspace.mjs';
 import {createIntegrations} from '../apps/api/src/integrations.mjs';
 import {methodology,validatePlan} from '../apps/api/src/planner.mjs';
@@ -124,7 +124,7 @@ test('Nest runner retains legacy record selection without general authorization 
 });
 
 test('async orchestration port does not require a planner lookup to stop a recorded execution',async()=>{
- const {OrchestrationService}=await import('../apps/api/dist/nest/modules/orchestration/orchestration.service.js');
+ const {OrchestrationService}=await import('../apps/api/dist/modules/orchestration/orchestration.service.js');
  for(const generalRecord of [true,false]){
   const id='fixture',record={projectId:id,phase:'WAITING_COMMIT'},stopped={...record,phase:'STOPPED'};
   let stopCalls=0;

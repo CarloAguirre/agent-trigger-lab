@@ -136,6 +136,12 @@ The project and activity IDs are preserved rather than regenerated. This increme
 - Developer launcher waits for MCP and emitter readiness before API startup and requests orderly API shutdown via IPC before stopping other children. Hard termination still requires startup revocation/reconciliation. Lease loss rejects new HTTP operations and initiates shutdown; outgoing activity/plan authorization checks ownership. This remains local cooperative ownership, not a distributed fencing guarantee.
 - New integration regression verifies missing import, diagnostic, exact digest, marker mismatch, import refusal, no JSON fallback, successful activated runtime and rollback protection.
 
+## Increment 18: conventional Nest source layout
+
+- Native TypeScript application files now live directly under `apps/api/src/`: `main.ts`, `app.module.ts`, `bootstrap.ts`, `modules/`, `database/`, `security/` and `common/http/`. Project import DTO lives in its owning module. The temporary `src/nest/` directory is removed.
+- Build output is `apps/api/dist/main.js`, with matching module and database paths. Build clears the old generated dist directory before compilation so stale entrypoints cannot hide incorrect imports. Migration and activation scripts, launcher and integration tests use the new output paths.
+- This increment is a structural move only: all six migration names and SQL definitions, storage activation, authorization and runner logic remain unchanged. Legacy JavaScript modules and declaration bridges remain until their separate TypeScript conversion; Nest CLI and per-app environment configuration are still pending.
+
 ## Next increments (not implemented)
 
 1. TypeScript internal adapters, response mappers and folder consolidation; add Swagger without exposing privileged routes. Retire historical compatibility only after parity.

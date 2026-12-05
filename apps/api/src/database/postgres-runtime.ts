@@ -9,10 +9,10 @@ import {CurrentExecutionStateRepository} from '../modules/orchestration/reposito
 import {PostgresIntegrationStore} from '../modules/integrations/repositories/postgres-integration.store.js';
 import {PostgresPlannerStore} from '../modules/planning/repositories/postgres-planner.store.js';
 import {PostgresRunnerStore,PostgresPilotRunnerStore} from '../modules/orchestration/repositories/postgres-runner.store.js';
-import {createRunner} from '../../../src/runner-v68.mjs';
-import {createProjectRunner} from '../../../src/project-runner.mjs';
-import {createPlanningChannel,callBridge} from '../../../src/planning-channel.mjs';
-import type {ControlOptions} from '../../../src/control-server.mjs';
+import {createRunner} from '../../src/runner-v68.mjs';
+import {createProjectRunner} from '../../src/project-runner.mjs';
+import {createPlanningChannel,callBridge} from '../../src/planning-channel.mjs';
+import type {ControlOptions} from '../../src/control-server.mjs';
 
 type Options=Pick<ControlOptions,'integrationOptions'|'runnerOptions'|'planningBridge'>&{url:string;schema?:string;requireActivation?:boolean;stateRoot:string;onOwnershipLost:()=>void};
 async function defaultActivityBridge(data:Record<string,unknown>){

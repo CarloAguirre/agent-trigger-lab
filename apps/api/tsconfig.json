@@ -13,6 +13,6 @@
     "skipLibCheck": true
   },
   "include": [
-    "src/nest/**/*.ts"
+    "src/**/*.ts"
   ]
 }

@@ -1,7 +1,7 @@
 import {Injectable} from '@nestjs/common';
 import {isDeepStrictEqual} from 'node:util';
 import type {RunnerState} from '@agent/contracts';
-import type {AsyncRunnerStore,RunnerFence} from '../../../../runner-ports.mjs';
+import type {AsyncRunnerStore,RunnerFence} from '../../../runner-ports.mjs';
 import {CurrentExecutionStateRepository} from './current-execution-state.repository.js';
 import {CurrentProjectStateRepository} from '../../projects/repositories/current-project-state.repository.js';
 import {PostgresProjectStore} from '../../projects/repositories/postgres-project.store.js';

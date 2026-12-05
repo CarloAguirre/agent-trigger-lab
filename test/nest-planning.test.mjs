@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import http from 'node:http';
-import {createNestControl} from '../apps/api/dist/nest/bootstrap.js';
+import {createNestControl} from '../apps/api/dist/bootstrap.js';
 import {createProjects} from '../apps/api/src/project-workspace.mjs';
 import {createIntegrations} from '../apps/api/src/integrations.mjs';
 import {createPlanner,methodology} from '../apps/api/src/planner.mjs';

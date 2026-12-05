@@ -1,5 +1,5 @@
 import type {Integrations,GithubConfigRequest,ChatConfigRequest,PstackConfigRequest} from '@agent/contracts';
-import {createIntegrationOperations,type IntegrationOptions} from '../../../../../src/integrations.mjs';
+import {createIntegrationOperations,type IntegrationOptions} from '../../../../src/integrations.mjs';
 import type {IntegrationStorePort} from '../integration-store.port.js';
 import {CurrentProjectStateRepository} from '../../projects/repositories/current-project-state.repository.js';
 

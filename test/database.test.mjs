@@ -8,11 +8,11 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DataSource} from 'typeorm';
 import {NestFactory} from '@nestjs/core';
-import {databaseOptions} from '../apps/api/dist/nest/database/database.options.js';
-import {DatabaseModule} from '../apps/api/dist/nest/database/database.module.js';
-import {ProjectSnapshotRepository} from '../apps/api/dist/nest/modules/projects/repositories/project-snapshot.repository.js';
-import {PostgresProjectStore} from '../apps/api/dist/nest/modules/projects/repositories/postgres-project.store.js';
-import {ProjectsService} from '../apps/api/dist/nest/modules/projects/projects.service.js';
+import {databaseOptions} from '../apps/api/dist/database/database.options.js';
+import {DatabaseModule} from '../apps/api/dist/database/database.module.js';
+import {ProjectSnapshotRepository} from '../apps/api/dist/modules/projects/repositories/project-snapshot.repository.js';
+import {PostgresProjectStore} from '../apps/api/dist/modules/projects/repositories/postgres-project.store.js';
+import {ProjectsService} from '../apps/api/dist/modules/projects/projects.service.js';
 import {createProjects,parseEDT,summarize} from '../apps/api/src/project-workspace.mjs';
 
 test('TypeORM options disable schema synchronization and destructive startup',()=>{

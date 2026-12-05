@@ -1,5 +1,5 @@
 import {Body,Controller,Get,Param,Post} from '@nestjs/common';
-import {ProjectImportDto} from '../../dto/project-import.dto.js';
+import {ProjectImportDto} from './dto/project-import.dto.js';
 import {ProjectsService} from './projects.service.js';
 
 @Controller('api/projects')

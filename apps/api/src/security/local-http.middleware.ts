@@ -1,10 +1,10 @@
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {LocalSecurityPolicy} from './local-security.policy.js';
 import {sendLocalJson} from './local-http.filter.js';
-import {createProjectRoutes} from '../project-http.js';
-import {createIntegrationRoutes} from '../integration-http.js';
-import {createPlanningRoutes} from '../planning-http.js';
-import {createOrchestrationRoutes} from '../orchestration-http.js';
+import {createProjectRoutes} from '../common/http/project-http.js';
+import {createIntegrationRoutes} from '../common/http/integration-http.js';
+import {createPlanningRoutes} from '../common/http/planning-http.js';
+import {createOrchestrationRoutes} from '../common/http/orchestration-http.js';
 
 type LegacyHandler=(req:IncomingMessage,res:ServerResponse)=>Promise<unknown>;
 type Route=(req:IncomingMessage,res:ServerResponse)=>boolean;

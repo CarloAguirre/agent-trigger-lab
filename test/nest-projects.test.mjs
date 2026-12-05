@@ -7,9 +7,9 @@ import http from 'node:http';
 import ExcelJS from 'exceljs';
 import {validate} from 'class-validator';
 import {plainToInstance} from 'class-transformer';
-import {createNestControl} from '../apps/api/dist/nest/bootstrap.js';
-import {ProjectImportDto} from '../apps/api/dist/nest/dto/project-import.dto.js';
-import {ProjectsService} from '../apps/api/dist/nest/modules/projects/projects.service.js';
+import {createNestControl} from '../apps/api/dist/bootstrap.js';
+import {ProjectImportDto} from '../apps/api/dist/modules/projects/dto/project-import.dto.js';
+import {ProjectsService} from '../apps/api/dist/modules/projects/projects.service.js';
 import {WEB_ORIGIN} from '@agent/contracts';
 
 test('Nest project DTO validates shared constraints without coercion',async()=>{

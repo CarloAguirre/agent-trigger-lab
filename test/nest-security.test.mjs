@@ -4,9 +4,9 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import http from 'node:http';
-import {createNestControl} from '../apps/api/dist/nest/bootstrap.js';
-import {LocalSessionGuard} from '../apps/api/dist/nest/security/local-session.guard.js';
-import {ProjectsService} from '../apps/api/dist/nest/modules/projects/projects.service.js';
+import {createNestControl} from '../apps/api/dist/bootstrap.js';
+import {LocalSessionGuard} from '../apps/api/dist/security/local-session.guard.js';
+import {ProjectsService} from '../apps/api/dist/modules/projects/projects.service.js';
 import {WEB_ORIGIN} from '@agent/contracts';
 
 test('native Nest listener protects controllers and legacy surface with local security policy',async t=>{

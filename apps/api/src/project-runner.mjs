@@ -6,13 +6,12 @@ import {createFileRunnerStore} from '../dist/modules/orchestration/repositories/
 export {createFileRunnerStore};
 import {randomUUID} from 'node:crypto';
 import {verifyRefs,verifyInitialRefs,verifyScopedCommit,selectCiRun,verifyCiJobs,verifyRepairRun} from '../dist/modules/orchestration/domain/general-verification.js';
-import {projectEligible,isRepository,isProjectId,isSha,validPaths,selectGeneral} from '../../../packages/contracts/src/project-policy.mjs';
-import {validatePlan} from './planner.mjs';
+import {isRepository,isProjectId,isSha,validPaths} from '../../../packages/contracts/src/project-policy.mjs';
+import {verifyReviewedPlan,initialGeneralState,transitionGeneral,chooseGeneralActivity,nextGeneralInfo as nextInfo,humanResolutionPatch} from '../dist/modules/orchestration/domain/general-state.js';
 import {workspaceView} from '../../../packages/contracts/src/workspace-view.mjs';
 import {workspaceDetails,validWorkspaceDetails} from '../../../packages/contracts/src/workspace-details.mjs';
 const fail=m=>{throw Error(m)},active=new Set(['PREPARING','WAITING_COMMIT','WAITING_CI']);
 const bridgeDefault=createActivityBridge(fetch,'Canal MCP no disponible');
-const nextInfo=n=>n.task?{id:n.task.id,wbs:n.task.wbs,title:n.task.title,mode:n.task.mode,blockers:n.task.blockers}:null;
 export function createProjectRunner(root,{planner,projects,integrations,storage=createFileRunnerStore(root),loadContext,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000}){
  const live=new Map(),timers=new Map(),tickets=new Map(),locks=new Set(),ticks=new Set(),stopping=new Set();
  const drain=createDrain();let closed=false,closing;
@@ -26,7 +25,7 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
    return result;
   });
  }
- function move(s,phase,patch={},options){return save(s,{...s,...patch,phase,audit:[...s.audit,{phase,at:new Date(now()).toISOString()}]},options)}
+ function move(s,phase,patch={},options){return save(s,transitionGeneral(s,phase,patch,now),options)}
  async function get(id){
   return serialize(id,async()=>{
    const s=await read(id);
@@ -54,10 +53,7 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
   const loaded=loadContext?await loadContext(project.id):{project:await projects.get(project.id),config:await integrations.get(project.id),plan:await planner.get(project.id)};
   requireAllowed(project.id);
   if(!isDeepStrictEqual(loaded.config,config)||loaded.project.id!==project.id||loaded.project.source.sha256!==project.source.sha256)fail('Configuración o proyecto cambió');
-  const p=loaded.plan,g=config.github,c=p?.context;
-  if(!projectEligible(project,g)||!g.permissions?.push||c?.schema!==2||p.phase!=='PLAN_REVIEWED'||!p.plan||c.projectId!==project.id||c.edtSha!==project.source.sha256||c.repository.name!==g.repository||c.repository.branch!==g.branch||c.repository.sha!==g.baseSha||c.repository.workflow.id!==g.workflow.id||c.repository.workflow.path!==g.workflow.path||p.pstackRef!==config.pstack?.ref||c.methodology.repository!==config.pstack?.repository)fail('Plan no revisado, permisos insuficientes o configuración modificada');
-  validatePlan(c,{contextHash:c.contextHash,activities:p.plan.activities});
-  if(s&&(s.repository!==g.repository||s.baseBranch!==g.branch||s.base!==g.baseSha||s.workflowId!==g.workflow.id||s.workflowPath!==g.workflow.path||s.branch!=='experiment/project-'+project.id||s.proposalHash!==p.plan.proposalHash))fail('Configuración o plan cambió; no se reanudará');
+  const p=verifyReviewedPlan(project,config,loaded.plan,s);
   operation.getStore().fence=loaded.fence;
   return p;
  }
@@ -74,8 +70,7 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
  async function publishView(s,p){try{const plan=p?.plan||(await planner.get(s.projectId))?.plan;if(plan&&plan.proposalHash===s.proposalHash)await bridge({action:'workspace-view',view:workspaceView(await projects.get(s.projectId),plan,s,now())})}catch{/* optional UI projection never grants permissions or blocks CI */}}
  async function finish(s,phase,patch={}){if(!await current(s))return read(s.projectId);try{const done=await move(s,phase,patch,{unguarded:true});detach(s.projectId);await publishView(done);return done}finally{detach(s.projectId);await revoke(s.projectId)}}
  function schedule(id){cancelTimer(id);if(!closed&&live.has(id)){const op=operation.getStore();const t=setTimeout(()=>{timers.delete(id);ticks.add(id);void drain.track(operation.run(op,async()=>{try{await tick(id)}catch{detach(id);await revoke(id)}finally{ticks.delete(id)}}))},interval);t.unref?.();timers.set(id,t)}}
- function remainingPlan(s,p){return {...p.plan,activities:p.plan.activities.map(a=>({...a,blockers:a.blockers.filter((_,i)=>!s.resolutions?.some(r=>r.activityId===a.id&&r.index===i&&r.text===a.blockers[i]))}))}}
- async function choose(s,p){return selectGeneral(await projects.get(s.projectId),remainingPlan(s,p),s.history)}
+ async function choose(s,p){return chooseGeneralActivity(await projects.get(s.projectId),s,p)}
  async function checkRefs(s,expected){const [base,work,w]=await Promise.all([ref(s,s.baseBranch),ref(s,s.branch),api(s.repository,'actions/workflows/'+s.workflowId)]);return verifyRefs(s,base,work,w,expected)}
  async function arm(s,a,p){
   const id=s.projectId;
@@ -144,7 +139,7 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
    if(g.branch===branch)fail('La rama de trabajo coincide con la base');
    const [base,workflow]=await Promise.all([api(g.repository,'branches/'+encodeURIComponent(g.branch)),api(g.repository,'actions/workflows/'+g.workflow.id)]);
    verifyInitialRefs({base:g.baseSha,workflowPath:g.workflow.path},base,workflow);
-   let s=await save(null,{schema:2,projectId:id,executionId:randomUUID(),repository:g.repository,baseBranch:g.branch,base:g.baseSha,branch,workflowId:g.workflow.id,workflowPath:g.workflow.path,proposalHash:p.plan.proposalHash,phase:'PREPARING',history:[],resolutions:[],audit:[{phase:'PREPARING',at:new Date(now()).toISOString()}]});
+   let s=await save(null,initialGeneralState(project,g,p.plan.proposalHash,randomUUID(),now));
    requireAllowed(id);live.set(id,s.executionId);
    try{
     const r=await gh(['api','repos/'+g.repository+'/git/refs','--method','POST','-f','ref=refs/heads/'+branch,'-f','sha='+g.baseSha]);
@@ -201,8 +196,7 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
   const p=await check(project,config,s),n=await choose(s,p),a=n.task;
   if(!a||d?.proposalHash!==s.proposalHash||d.activityId!==a.id||typeof d.evidence!=='string'||!d.evidence.trim()||d.evidence.length>2000||Object.keys(d).length!==3)fail('Evidencia o actividad inválida');
    await checkRefs(s,s.lastCommit||s.base);if((await read(id))?.phase!=='HUMAN_REQUIRED')fail('Estado cambió');
-   const source=p.plan.activities.find(x=>x.id===a.id);
-   const patch=a.mode==='AGENT'?{resolutions:[...s.resolutions,...source.blockers.map((text,index)=>({activityId:a.id,index,text,evidence:d.evidence,at:new Date(now()).toISOString()}))]}:{history:[...s.history,{activityId:a.id,wbs:a.wbs,title:a.title,conclusion:'human_accepted',evidence:d.evidence,at:new Date(now()).toISOString()}]};
+   const patch=humanResolutionPatch(s,p,a,d,now);
    const resolved=await move(s,'COMPLETED',patch),next=await choose(resolved,p);
    return move(resolved,next.phase,{next:nextInfo(next),message:next.message||'Intervención registrada. Presiona Play para continuar.'});
   });

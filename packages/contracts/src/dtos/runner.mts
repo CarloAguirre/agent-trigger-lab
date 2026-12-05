@@ -22,3 +22,43 @@ export interface RunnerSessionInfo {
 }
 export interface RunnerActionResponse {runner:RunnerState|null;ticket?:string}
 export interface RunnerStatusResponse extends RunnerActionResponse {session:`${RunnerSessionPhase}`;sessionInfo?:RunnerSessionInfo}
+
+/** Schema 2 durable execution state. Live tickets, timers and sessions are not persisted. */
+export interface RunnerAuditEvent {phase:`${RunnerPhase}`;at:string}
+export interface GeneralRepairEvidence {activityId:string;commit:string;runId:string;conclusion:'failure';at:string}
+export interface GeneralCiHistory {activityId:string;wbs:string;title:string;base:string;commit:string;runId:string;conclusion:'success';scopeVerified:true;repairOf?:GeneralRepairEvidence}
+export interface GeneralHumanHistory {activityId:string;wbs:string;title:string;conclusion:'human_accepted';evidence:string;at:string}
+export type GeneralHistoryEntry=GeneralCiHistory|GeneralHumanHistory;
+export interface GeneralBlockerResolution {activityId:string;index:number;text:string;evidence:string;at:string}
+export interface GeneralNextActivity {id:string;wbs:string;title:string;mode:import('./planning.mjs').PlanMode;blockers:string[]}
+export interface GeneralRunnerState extends RunnerState {
+ schema:2;
+ baseBranch:string;
+ workflowId:number;
+ workflowPath:string;
+ history:GeneralHistoryEntry[];
+ resolutions:GeneralBlockerResolution[];
+ audit:RunnerAuditEvent[];
+ lastCommit?:string;
+ activityId?:string;
+ wbs?:string;
+ title?:string;
+ paths?:string[];
+ activityBase?:string;
+ commit?:string|null;
+ runId?:string|null;
+ conclusion?:string|null;
+ expiresAt?:number;
+ next?:GeneralNextActivity|null;
+ message?:string|null;
+ reconcileOnly?:boolean;
+ contextObservation?:unknown;
+ repairBase?:string|null;
+ repairEvidence?:GeneralRepairEvidence|null;
+ repairAttempts?:GeneralRepairEvidence[];
+}
+export type GeneralSelectedTask=(import('./planning.mjs').PlannedActivity|import('./planning.mjs').ScopedPlannedActivity)&{wbs:string;title:string;description:string};
+export type GeneralSelection=
+ | {phase:'NEXT_READY';task:GeneralSelectedTask&{paths:string[]};message?:undefined}
+ | {phase:'HUMAN_REQUIRED'|'BLOCKED';task?:GeneralSelectedTask;message:string}
+ | {phase:'PROJECT_COMPLETED';task?:undefined;message?:undefined};

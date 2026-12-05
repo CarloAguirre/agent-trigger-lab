@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {verifyReviewedPlan,initialGeneralState,transitionGeneral,remainingGeneralPlan,chooseGeneralActivity,humanResolutionPatch,nextGeneralInfo} from '../apps/api/dist/modules/orchestration/domain/general-state.js';
+const id='12345678-1234-1234-1234-123456789abc',base='a'.repeat(40),hash='b'.repeat(64),now=()=>1796428800000;
+const project={id,source:{sha256:hash},activities:[{id:'row5',scope:'DEVELOPMENT',wbs:'T1',title:'Implement',description:'Fixture'},{id:'row6',scope:'EXTERNAL',wbs:'T2',title:'Review',description:'QA'}]};
+const github={repository:'Example/project',branch:'main',baseSha:base,workflow:{id:42,path:'.github/workflows/ci.yml'},permissions:{push:true}};
+const config={github,pstack:{repository:'CarloAguirre/pstack',ref:'pinned'}};
+const context={schema:2,projectId:id,edtSha:hash,contextHash:hash,repository:{name:github.repository,sha:base,branch:'main',workflow:github.workflow},methodology:{repository:config.pstack.repository},activities:project.activities};
+const activity={id:'row5',mode:'AGENT',objective:'Implement',dependencies:[],acceptance:['Works'],validation:'Test',blockers:['External approval'],principles:['prove-it-works'],paths:['apps/api/src/main.ts']};
+const qa={...activity,id:'row6',mode:'EXTERNAL',dependencies:['row5'],paths:[],blockers:[]};
+const p={phase:'PLAN_REVIEWED',context,pstackRef:'pinned',plan:{proposalHash:hash,activities:[activity,qa],order:['row5','row6']}};
+test('General durable state preserves schema and audit; reviewed plan binding rejects stale scope',()=>{
+ const s=initialGeneralState(project,github,hash,id,now);
+ assert.equal(s.schema,2);assert.equal(s.branch,'experiment/project-'+id);
+ assert.equal(verifyReviewedPlan(project,config,p,s),p);
+ assert.throws(()=>verifyReviewedPlan(project,config,{...p,phase:'AWAITING_REVIEW'},s),/Plan no revisado/);
+ assert.throws(()=>verifyReviewedPlan(project,config,p,{...s,proposalHash:'wrong'}),/Configuración o plan cambió/);
+ const next=transitionGeneral(s,'HUMAN_REQUIRED',{message:'Review'},now);
+ assert.equal(s.audit.length,1);assert.equal(next.audit.length,2);assert.equal(next.audit[1].phase,'HUMAN_REQUIRED');
+ assert.equal(next.executionId,s.executionId);
+});
+test('General selection clears only reviewed blocker identity and keeps external QA human',()=>{
+ const s=initialGeneralState(project,github,hash,id,now);
+ const n=chooseGeneralActivity(project,s,p);assert.equal(n.phase,'HUMAN_REQUIRED');assert.equal(nextGeneralInfo(n).id,'row5');
+ const patch=humanResolutionPatch(s,p,n.task,{activityId:'row5',proposalHash:hash,evidence:'Approved'},now);
+ const resolved=transitionGeneral(s,'COMPLETED',patch,now);
+ assert.equal(remainingGeneralPlan(resolved,p).activities[0].blockers.length,0);
+ assert.equal(p.plan.activities[0].blockers.length,1);
+ assert.equal(chooseGeneralActivity(project,resolved,p).phase,'NEXT_READY');
+ assert.equal(chooseGeneralActivity(project,{...resolved,resolutions:[{...resolved.resolutions[0],text:'Other'}]},p).phase,'HUMAN_REQUIRED');
+ const completed={...resolved,history:[{activityId:'row5',conclusion:'success'}]};
+ const pendingQa=chooseGeneralActivity(project,completed,p);assert.equal(pendingQa.phase,'HUMAN_REQUIRED');assert.equal(pendingQa.task.id,'row6');
+ const qaPatch=humanResolutionPatch(completed,p,pendingQa.task,{activityId:'row6',proposalHash:hash,evidence:'QA accepted'},now);
+ assert.equal(qaPatch.history.at(-1).conclusion,'human_accepted');
+ assert.equal(chooseGeneralActivity(project,{...completed,...qaPatch},p).phase,'PROJECT_COMPLETED');
+});

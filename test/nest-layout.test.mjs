@@ -149,3 +149,16 @@ test('Pilot engine uses the compiled TypeScript implementation and rejects cross
  await assert.rejects(()=>runner.get('fixture'),/Estado de ejecución piloto inválido/);
  await runner.close();
 });
+
+test('Historical stopped pilot remains readable without granting execution or synthesizing activity fields',async()=>{
+ const {createRunner}=await import('../apps/api/dist/modules/orchestration/services/pilot-runner.js');
+ const record={projectId:'fixture',phase:'STOPPED',executionId:'old',proposalHash:'b'.repeat(64),repository:'Example/legacy',base:'a'.repeat(40),branch:'experiment/taskflow-fixture',audit:[]};
+ const never=()=>assert.fail('Historical read must not invoke external operations or persist state');
+ const runner=createRunner('',{storage:{read:async()=>structuredClone(record),write:async()=>never()},planner:{get:never},projects:{get:never},integrations:{get:never},gh:async()=>never(),bridge:async()=>never(),sequence:true});
+ assert.deepEqual(await runner.get('fixture'),record);
+ assert.equal(await runner.getSession('fixture'),'NONE');
+ assert.equal(await runner.getTicket('fixture'),undefined);
+ await assert.rejects(()=>runner.resume({id:'fixture'},{}),/Estado de ejecución piloto inválido/);
+ await assert.rejects(()=>runner.start({id:'fixture'},{}),/Estado de ejecución piloto inválido/);
+ await runner.close();
+});

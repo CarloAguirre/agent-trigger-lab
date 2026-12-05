@@ -30,7 +30,14 @@ export function createRunner(root:string,{planner,projects,integrations,storage=
  const timers=new Map<string,ReturnType<typeof setTimeout>>(),locks=new Set<string>(),live=new Map<string,string>(),tickets=new Map<string,string>(),ticks=new Set<string>(),stopping=new Set<string>();
  const drain=createDrain();let closed=false,closing:Promise<void>|undefined;
  const {operation,generation,invalidate,allowed,requireAllowed,serialize,queuedIds}=createRunnerConcurrency(()=>closed);
- const read=async(id:string)=>{const s=await storage.read(id);return s?pilotState(s):null};
+ // Historical stopped records can lack activity metadata. Keep their exact
+ // persisted representation for read-only queries, but never execute them.
+ const readRecord=async(id:string):Promise<RunnerState|null>=>{
+  const s=await storage.read(id);
+  if(s&&(s.schema!==undefined||!Array.isArray(s.audit)||s.history!==undefined&&!Array.isArray(s.history)))fail('Estado de ejecución piloto inválido');
+  return s;
+ };
+ const read=async(id:string)=>{const s=await readRecord(id);return s?pilotState(s):null};
  const write=async(previous:PilotRunnerState|null,next:PilotRunnerState,fence?:RunnerFence)=>pilotState(await storage.write(previous,next,fence));
  function save(previous:PilotRunnerState|null,next:PilotRunnerState,{terminal=false}={}){
   const id=next.projectId,op=operation.getStore();
@@ -91,7 +98,9 @@ export function createRunner(root:string,{planner,projects,integrations,storage=
   return s;
  }
  async function get(id:string){
-  const s=await read(id);
+  const raw=await readRecord(id);
+  if(raw?.phase==='STOPPED')return raw;
+  const s=raw?pilotState(raw):null;
   if(!closed&&!busy(id)&&s&&(active.has(s.phase)||sequence&&s.phase==='COMPLETED'))return runAction(id,async()=>projection(await actionState(id)));
   return projection(s);
  }
@@ -262,7 +271,8 @@ export function createRunner(root:string,{planner,projects,integrations,storage=
   try{
    let result;
    try{result=await serialize(id,async()=>{
-    const s=await read(id);if(!s||!(active.has(s.phase)||s.phase==='NEXT_READY'||s.phase==='COMPLETED'&&sequence))return s;
+    const raw=await readRecord(id);if(!raw||!(active.has(raw.phase)||raw.phase==='NEXT_READY'||raw.phase==='COMPLETED'&&sequence))return raw;
+    const s=pilotState(raw);
     return write(s,{...s,phase:'STOPPED',message:'Seguimiento cancelado. No revoca permisos de GitHub ni interrumpe un turno en curso.',audit:[...s.audit,{phase:'STOPPED',at:new Date(now()).toISOString()}]});
    });}finally{if(!await revoked)fail('Seguimiento local detenido; no se confirmó la revocación MCP. Detén también el componente en ChatGPT y comprueba la conexión.')}
    return result;
@@ -281,7 +291,7 @@ export function createRunner(root:string,{planner,projects,integrations,storage=
    if(results.some(r=>r.status==='rejected')||final.some(x=>!x))fail('Cierre del piloto no confirmado');
   })();return closing;
  }
- async function getTicket(id:string){const s=await read(id);return !closed&&!stopping.has(id)&&live.get(id)===s?.executionId&&s?.phase==='WAITING_COMMIT'&&typeof s.expiresAt==='number'&&now()<s.expiresAt?tickets.get(id):undefined}
- async function getSession(id:string):Promise<`${RunnerSessionPhase}`>{const s=await read(id);if(!s||!active.has(s.phase))return 'NONE';try{return sessionPhase(await bridge({action:'session-status',projectId:id}))}catch{return 'UNAVAILABLE'}}
+ async function getTicket(id:string){const raw=await readRecord(id);if(raw?.phase!=='WAITING_COMMIT')return undefined;const s=pilotState(raw);return !closed&&!stopping.has(id)&&live.get(id)===s.executionId&&typeof s.expiresAt==='number'&&now()<s.expiresAt?tickets.get(id):undefined}
+ async function getSession(id:string):Promise<`${RunnerSessionPhase}`>{const raw=await readRecord(id);if(!raw||!active.has(raw.phase))return 'NONE';pilotState(raw);try{return sessionPhase(await bridge({action:'session-status',projectId:id}))}catch{return 'UNAVAILABLE'}}
  return {get,start,stop:stopConfirmed,stopConfirmed,resume,reviewDependencies,close,getTicket,getSession};
 }

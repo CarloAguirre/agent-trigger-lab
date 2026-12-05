@@ -20,7 +20,17 @@
     "dev:mcp": "npm run dev -w @agent/mcp",
     "dev": "node scripts/dev.mjs",
     "build": "npm run typecheck && npm run build:ui",
-    "typecheck": "npm run typecheck -w @agent/web"
+    "typecheck": "npm run typecheck -w @agent/web",
+    "build:contracts": "npm run build -w @agent/contracts",
+    "prepare": "npm run build:contracts",
+    "pretest": "npm run build:contracts",
+    "predev": "npm run build:contracts",
+    "prestart": "npm run build:contracts",
+    "prebuild:ui": "npm run build:contracts",
+    "pretypecheck": "npm run build:contracts",
+    "predev:api": "npm run build:contracts",
+    "predev:web": "npm run build:contracts",
+    "predev:mcp": "npm run build:contracts"
   },
   "dependencies": {
     "exceljs": "4.4.0",

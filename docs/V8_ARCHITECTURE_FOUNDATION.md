@@ -71,6 +71,13 @@ The project and activity IDs are preserved rather than regenerated. This increme
 - Actual PostgreSQL regression uses real legacy planner and integration adapters with fake GitHub reads. It verifies separate revisions, repeated imports, hash stability, cross-project scope, foreign keys, DAG checks and rollback of only the new migration.
 - No current revision pointer, historical revision reconstruction, execution tables or live cutover in this increment. Only explicitly supplied snapshots are recorded; existing JSON stays authoritative.
 
+## Increment 9: execution evidence snapshots
+
+- Four new TypeORM entities under orchestration/entities: execution snapshots, verification runs (history, repair and current observation), human checkpoints and audit events. Third additive migration. Snapshot IDs are independent of the current runner execution ID; older attempt IDs and dates not recorded by v7 are not reconstructed.
+- Immutable repository requires an explicit matching historical plan revision, project, proposal hash, repository, base, workflow and isolated branch. General records require reviewed schema-2 plans; legacy schema-1 records retain their historical review policy. A missing or mismatched plan is rejected for later reconciliation, not silently associated.
+- CI observations with no run or conclusion remain incomplete; historical repair evidence and human acceptance remain distinct. Each row is scoped to its snapshot and original activity. Exact state JSON and its digest are preserved; projections are checked on read. These are evidence records, not live sessions or new approval. Known runner state keys only; credential-like field names rejected recursively. Free-text evidence is historical content, not a general-purpose secret scanner.
+- Test uses synthetic runner records against actual PostgreSQL and real planner-produced reviewed snapshots; covers idempotency, pending observations, repair, human acceptance, audit, cross-project isolation, tampering and rollback. Existing real runner tests remain unchanged. No live cutover or automatic restoration of active states.
+
 ## Next increments (not implemented)
 
 1. TypeScript internal adapters, response mappers and folder consolidation; add Swagger without exposing privileged routes. Retire historical compatibility only after parity.

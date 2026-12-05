@@ -11,7 +11,13 @@ import {PlannedActivityEntity} from '../modules/planning/entities/planned-activi
 import {ActivityDependencyEntity} from '../modules/planning/entities/activity-dependency.entity.js';
 import {CreateIntegrationsPlanning1796428800001} from './migrations/1796428800001-create-integrations-planning.js';
 
-export const databaseEntities=[ProjectEntity,EdtImportEntity,EdtStageEntity,EdtActivityEntity,ProjectIntegrationEntity,PlanRevisionEntity,PlannedActivityEntity,ActivityDependencyEntity];
+import {ExecutionSnapshotEntity} from '../modules/orchestration/entities/execution-snapshot.entity.js';
+import {VerificationRunEntity} from '../modules/orchestration/entities/verification-run.entity.js';
+import {HumanCheckpointEntity} from '../modules/orchestration/entities/human-checkpoint.entity.js';
+import {AuditEventEntity} from '../modules/orchestration/entities/audit-event.entity.js';
+import {CreateExecutionEvidence1796428800002} from './migrations/1796428800002-create-execution-evidence.js';
+
+export const databaseEntities=[ProjectEntity,EdtImportEntity,EdtStageEntity,EdtActivityEntity,ProjectIntegrationEntity,PlanRevisionEntity,PlannedActivityEntity,ActivityDependencyEntity,ExecutionSnapshotEntity,VerificationRunEntity,HumanCheckpointEntity,AuditEventEntity];
 export function databaseOptions(url:string|undefined,schema='public'):Extract<DataSourceOptions,{type:'postgres'}>{
  if(!url)throw Error('ACC_DATABASE_URL is required');
  let parsed:URL;
@@ -20,7 +26,7 @@ export function databaseOptions(url:string|undefined,schema='public'):Extract<Da
  if(!/^[a-z][a-z0-9_]{0,62}$/.test(schema))throw Error('Invalid database schema');
  return {
   type:'postgres',url,schema,entities:databaseEntities,
-  migrations:[CreateProjectEdt1796428800000,CreateIntegrationsPlanning1796428800001],migrationsTableName:'acc_migrations',
+  migrations:[CreateProjectEdt1796428800000,CreateIntegrationsPlanning1796428800001,CreateExecutionEvidence1796428800002],migrationsTableName:'acc_migrations',
   synchronize:false,dropSchema:false,migrationsRun:false,logging:false,
   migrationsTransactionMode:'all',
   extra:{connectionTimeoutMillis:5000},

@@ -11,6 +11,7 @@ import {DatabaseModule} from '../apps/api/dist/nest/database/database.module.js'
 import {ProjectSnapshotRepository} from '../apps/api/dist/nest/modules/projects/repositories/project-snapshot.repository.js';
 import {IntegrationSnapshotRepository} from '../apps/api/dist/nest/modules/integrations/repositories/integration-snapshot.repository.js';
 import {PlanSnapshotRepository} from '../apps/api/dist/nest/modules/planning/repositories/plan-snapshot.repository.js';
+import {ExecutionSnapshotRepository} from '../apps/api/dist/nest/modules/orchestration/repositories/execution-snapshot.repository.js';
 import {createProjects,parseEDT} from '../apps/api/src/project-workspace.mjs';
 import {createIntegrations} from '../apps/api/src/integrations.mjs';
 import {createPlanner,methodology} from '../apps/api/src/planner.mjs';
@@ -26,7 +27,7 @@ test('PostgreSQL preserves integration snapshots, historical proposal hashes, ap
  await admin.query('CREATE SCHEMA "'+schema+'"');
  app=await NestFactory.createApplicationContext(DatabaseModule.register(url,schema),{logger:false,abortOnError:false});
  const db=app.get(DataSource),projects=app.get(ProjectSnapshotRepository),integrations=app.get(IntegrationSnapshotRepository),plans=app.get(PlanSnapshotRepository);
- assert.equal((await db.runMigrations()).length,2);
+ assert.equal((await db.runMigrations()).length,3);
  root=mkdtempSync(join(tmpdir(),'acc-plan-db-'));
  const digest='a'.repeat(64);
  const parsed=parseEDT({EDT_Detalle:[
@@ -91,8 +92,37 @@ test('PostgreSQL preserves integration snapshots, historical proposal hashes, ap
  assert.deepEqual(edges,[{activity_id:second.id,depends_on_id:first.id}]);
  await assert.rejects(()=>db.query('INSERT INTO '+s+'.acc_activity_dependencies(project_id,revision_hash,activity_id,depends_on_id,position) VALUES($1,$2,$3,$4,1)',[p.id,saved.revisionHash,first.id,'missing']),e=>e.code==='23503');
  const counts=await db.query('SELECT count(*)::int AS count FROM '+s+'.acc_plan_revisions');assert.equal(counts[0].count,3);
+ await t.test('execution snapshots retain CI repair and human evidence without session restoration',async()=>{
+  const executions=app.get(ExecutionSnapshotRepository),at=new Date().toISOString();
+  const fail={activityId:first.id,commit:'d'.repeat(40),runId:'100',conclusion:'failure',at};
+  const pass={activityId:first.id,wbs:first.wbs,title:first.title,base:fail.commit,commit:'e'.repeat(40),runId:'101',conclusion:'success',scopeVerified:true,repairOf:fail};
+  const human={activityId:second.id,wbs:second.wbs,title:second.title,conclusion:'human_accepted',evidence:'Manual QA reviewed',at};
+  const record={schema:2,projectId:p.id,executionId:randomUUID(),repository:repo,baseBranch:branch,base:sha,branch:'experiment/project-'+p.id,workflowId:123,workflowPath:workflow.path,proposalHash:approved.plan.proposalHash,phase:'PROJECT_COMPLETED',activityId:first.id,activityBase:fail.commit,commit:pass.commit,runId:pass.runId,conclusion:'success',lastCommit:pass.commit,history:[pass,human],resolutions:[],repairAttempts:[fail],audit:[{phase:'PREPARING',at},{phase:'WAITING_CI',at},{phase:'CI_FAILED',at},{phase:'HUMAN_REQUIRED',at},{phase:'PROJECT_COMPLETED',at}]};
+  const snapshots=await Promise.all([executions.saveSnapshot(saved.revisionHash,record),executions.saveSnapshot(saved.revisionHash,record)]);
+  assert.deepEqual(snapshots.map(x=>x.outcome).sort(),['inserted','unchanged']);
+  const key=snapshots[0].snapshotHash;
+  assert.equal(JSON.stringify((await executions.get(p.id,key)).state),JSON.stringify(record));
+  assert.equal(await executions.get(other.id,key),null);
+  await assert.rejects(()=>executions.saveSnapshot(proposed.revisionHash,record),/historical plan/);
+  await assert.rejects(()=>executions.saveSnapshot(saved.revisionHash,{...record,ticket:'not persisted'}),/authorization fields/);
+  await assert.rejects(()=>executions.saveSnapshot(saved.revisionHash,{...record,history:[{...pass,activityId:'missing'},human]}),/Unknown execution activity/);
+  const ciRows=await db.query('SELECT origin,run_id,conclusion FROM '+s+'.acc_verification_runs WHERE snapshot_hash=$1 ORDER BY origin',[key]);
+  assert.deepEqual(ciRows,[{origin:'current',run_id:'101',conclusion:'success'},{origin:'history',run_id:'101',conclusion:'success'},{origin:'repair',run_id:'100',conclusion:'failure'}]);
+  assert.deepEqual(await db.query('SELECT kind,evidence FROM '+s+'.acc_human_checkpoints WHERE snapshot_hash=$1',[key]),[{kind:'acceptance',evidence:'Manual QA reviewed'}]);
+  assert.equal((await db.query('SELECT count(*)::int AS count FROM '+s+'.acc_execution_audit_events WHERE snapshot_hash=$1',[key]))[0].count,5);
+  // Observed commit is not a successful verification until CI is confirmed.
+  const pending={...record,phase:'WAITING_CI',commit:'f'.repeat(40),runId:null,conclusion:null,history:[],repairAttempts:[],audit:[{phase:'WAITING_CI',at}]};
+  const observed=await executions.saveSnapshot(saved.revisionHash,pending);
+  assert.deepEqual(await db.query('SELECT run_id,conclusion FROM '+s+'.acc_verification_runs WHERE snapshot_hash=$1',[observed.snapshotHash]),[{run_id:null,conclusion:null}]);
+  assert.equal((await executions.get(p.id,observed.snapshotHash)).state.phase,'WAITING_CI');
+  await assert.rejects(()=>db.query('DELETE FROM '+s+'.acc_plan_revisions WHERE project_id=$1 AND revision_hash=$2',[p.id,saved.revisionHash]),e=>e.code==='23503');
+  await db.query('UPDATE '+s+'.acc_verification_runs SET conclusion=$1 WHERE snapshot_hash=$2 AND origin=$3',['failure',key,'history']);
+  await assert.rejects(()=>executions.get(p.id,key),/projection mismatch/);
+ });
+ await db.undoLastMigration();
+ assert.deepEqual(await plans.get(p.id,saved.revisionHash),approved);
  await db.undoLastMigration();
  assert.deepEqual(await projects.get(p.id),p);
- assert.equal((await db.runMigrations()).length,1);
+ assert.equal((await db.runMigrations()).length,2);
  assert.equal(await plans.get(p.id,saved.revisionHash),null);
 });

@@ -12,7 +12,7 @@ const exact=(v:unknown,keys:string[]):v is Dict=>object(v)&&Object.keys(v).lengt
 const string=(v:unknown,max:number):v is string=>typeof v==='string'&&v.length>0&&v.length<=max;
 const date=(v:unknown)=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
 const repository=(v:unknown)=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_.-]{1,100}$/.test(v)&&!v.endsWith('/.')&&!v.endsWith('/..');
-function validate(value:Integrations){
+export function validateIntegrationSnapshot(value:Integrations){
  if(!object(value)||Object.keys(value).some(k=>!['github','chat','pstack'].includes(k)))throw Error('Invalid integration snapshot');
  for(const key of Object.keys(value)){
   const v=value[key as keyof Integrations];
@@ -41,7 +41,7 @@ export class IntegrationSnapshotRepository {
  }
  async saveSnapshotInTransaction(manager:EntityManager,projectId:string,value:Integrations):Promise<'inserted'|'unchanged'>{
   if(manager.connection!==this.db||!manager.queryRunner?.isTransactionActive)throw Error('Active repository transaction required');
-  validate(value);
+  validateIntegrationSnapshot(value);
    await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['acc-integration:'+projectId]);
    const existing=await this.read(manager,projectId);
    if(existing!==null){

@@ -1,3 +1,6 @@
+import {DataSource} from 'typeorm';
+import {InjectDataSource} from '@nestjs/typeorm';
+import {CurrentProjectStateRepository} from './current-project-state.repository.js';
 import {Injectable} from '@nestjs/common';
 import type {ProjectDetail,ProjectSummary,ProjectImportRequest} from '@agent/contracts';
 import {buildProjectSnapshot,summarize} from '../../../../../src/project-workspace.mjs';
@@ -9,7 +12,7 @@ import {ProjectSnapshotRepository} from './project-snapshot.repository.js';
 // bootstrap until every internal consumer shares the same persistence source.
 @Injectable()
 export class PostgresProjectStore implements ProjectStorePort {
- constructor(private readonly snapshots:ProjectSnapshotRepository){}
+ constructor(private readonly snapshots:ProjectSnapshotRepository,@InjectDataSource() private readonly db:DataSource,private readonly current:CurrentProjectStateRepository){}
  async list():Promise<ProjectSummary[]>{
   try{return await this.snapshots.list();}catch{throw Error('Persistencia de proyectos no disponible');}
  }
@@ -23,7 +26,10 @@ export class PostgresProjectStore implements ProjectStorePort {
  async importWorkbook(data:ProjectImportRequest):Promise<ProjectSummary>{
   const snapshot=buildProjectSnapshot(await readProjectWorkbook(data));
   try{
-   if(await this.snapshots.saveSnapshot(snapshot)!=='inserted')throw Error('Project ID collision');
+   await this.db.transaction(async manager=>{
+    if(await this.snapshots.saveSnapshotInTransaction(manager,snapshot)!=='inserted')throw Error('Project ID collision');
+    await this.current.initializeInTransaction(manager,snapshot.id,{},null);
+   });
   }catch{throw Error('No se pudo guardar la EDT en PostgreSQL');}
   return summarize(snapshot);
  }

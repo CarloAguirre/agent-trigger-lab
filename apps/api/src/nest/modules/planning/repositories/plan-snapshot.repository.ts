@@ -38,7 +38,7 @@ function validate(projectId:string,state:PlannerState){
 @Injectable()
 export class PlanSnapshotRepository {
  constructor(@InjectDataSource() private readonly db:DataSource){}
- private async read(manager:EntityManager,projectId:string,revisionHash:string):Promise<PlannerState|null>{
+ async readInTransaction(manager:EntityManager,projectId:string,revisionHash:string):Promise<PlannerState|null>{
   const row=await manager.findOneBy(PlanRevisionEntity,{projectId,revisionHash});
   if(!row)return null;
   if(digest(row.stateJson)!==revisionHash)throw Error('Planner snapshot digest mismatch');
@@ -58,7 +58,7 @@ export class PlanSnapshotRepository {
   if(!isDeepStrictEqual(projection,state.plan?.activities??[]))throw Error('Plan projection mismatch');
   return state;
  }
- get(projectId:string,revisionHash:string){return this.db.transaction('REPEATABLE READ',manager=>this.read(manager,projectId,revisionHash));}
+ get(projectId:string,revisionHash:string){return this.db.transaction('REPEATABLE READ',manager=>this.readInTransaction(manager,projectId,revisionHash));}
  saveSnapshot(projectId:string,state:PlannerState):Promise<{revisionHash:string;outcome:'inserted'|'unchanged'}>{
   return this.db.transaction(manager=>this.saveSnapshotInTransaction(manager,projectId,state));
  }

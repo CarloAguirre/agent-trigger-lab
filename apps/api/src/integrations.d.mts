@@ -16,3 +16,9 @@ export interface IntegrationStore {
 }
 export function createIntegrations(root:string,options?:IntegrationOptions):IntegrationStore;
 export function chatUrl(raw:string):string;
+
+export function createIntegrationOperations(options?:IntegrationOptions):Pick<IntegrationStore,'identity'|'repositories'|'options'|'health'>&{
+ resolveGithub(data:GithubConfigRequest):Promise<NonNullable<Integrations['github']>>;
+ resolveChat(data:ChatConfigRequest):NonNullable<Integrations['chat']>;
+ resolvePstack(data:PstackConfigRequest):NonNullable<Integrations['pstack']>;
+};

@@ -92,6 +92,13 @@ The project and activity IDs are preserved rather than regenerated. This increme
 - Real PostgreSQL integration test resolves the adapter through Nest DI, verifies imported historical snapshots, real XLSX creation, metrics, missing IDs and no JSON writes on success or failure. No schema migration or new dependency.
 - The adapter is not wired into normal app startup yet: runner internals still call synchronous legacy stores, and integration/plan/execution live writes require current-state pointers and concurrency guarantees. Switch all project consumers together before enabling operational PostgreSQL; do not use dual writes or silent fallback.
 
+## Increment 12: operational integration and planning persistence
+
+- Fourth additive migration adds immutable integration revisions and a per-project current-state pointer. Composite foreign keys prevent cross-project references. A single monotonic version and transaction advisory lock reject stale updates; no timestamp-based plan selection.
+- Historical importer initializes explicit pointers from the exact verified JSON inventory inside its existing transaction. After migration 4, run diagnostic then explicit apply with the returned digest to initialize pointers on previously imported records. Existing different pointers are rejected, never overwritten. New PostgreSQL project imports initialize an empty configuration atomically.
+- PostgreSQL integration and planner adapters reuse existing GitHub lookup and domain validation functions; async planning channel accepts either adapter. Prepare performs external reads before a version-checked commit; proposal and approval reuse the original hash and review rules. Configuration changes invalidate stale writes; historical snapshots remain available.
+- Normal API continues to use JSON until execution persistence and cutover are ready. This increment does not create live execution pointers or restore sessions. Avoid modifying the application between offline import and later cutover; repeat reconciliation if source changes.
+
 ## Next increments (not implemented)
 
 1. TypeScript internal adapters, response mappers and folder consolidation; add Swagger without exposing privileged routes. Retire historical compatibility only after parity.

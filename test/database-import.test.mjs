@@ -11,6 +11,9 @@ import {DatabaseModule} from '../apps/api/dist/nest/database/database.module.js'
 import {HistoricalImportService} from '../apps/api/dist/nest/database/historical-import.service.js';
 import {inspectHistoricalSource} from '../apps/api/dist/nest/database/historical-source.js';
 import {ProjectSnapshotRepository} from '../apps/api/dist/nest/modules/projects/repositories/project-snapshot.repository.js';
+import {CurrentProjectStateRepository} from '../apps/api/dist/nest/modules/projects/repositories/current-project-state.repository.js';
+import {PostgresIntegrationStore} from '../apps/api/dist/nest/modules/integrations/repositories/postgres-integration.store.js';
+import {PostgresPlannerStore} from '../apps/api/dist/nest/modules/planning/repositories/postgres-planner.store.js';
 import {createProjects,parseEDT} from '../apps/api/src/project-workspace.mjs';
 import {methodology,validatePlan} from '../apps/api/src/planner.mjs';
 
@@ -54,12 +57,12 @@ test('historical import diagnostic rolls back, explicit digest backs up and comm
  const db=app.get(DataSource),service=app.get(HistoricalImportService),projects=app.get(ProjectSnapshotRepository);
  await db.runMigrations();
  const f=fixture(root),before=inspectHistoricalSource(root),id=f.project.id;
- const dry=await service.run(root);assert.equal(dry.mode,'diagnostic');assert.equal(dry.digest,before.digest);assert.equal(dry.records.execution.inserted,1);assert.equal(await projects.get(id),null);assert.equal(existsSync(join(root,'migration-backups')),false);
+ const dry=await service.run(root);assert.equal(dry.mode,'diagnostic');assert.equal(dry.digest,before.digest);assert.equal(dry.records.execution.inserted,1);assert.equal(dry.currentStates.inserted,1);assert.equal(await projects.get(id),null);assert.equal(existsSync(join(root,'migration-backups')),false);
  await assert.rejects(()=>service.run(root,'f'.repeat(64)),/Source digest differs/);
  const imported=await service.run(root,dry.digest);assert.equal(imported.mode,'apply');assert.deepEqual(await projects.get(id),f.project);
  for(const source of before.files)assert.deepEqual(readFileSync(join(imported.backup,source.store,source.id+'.json')),source.bytes);
  assert.equal(inspectHistoricalSource(root).digest,before.digest);
- const again=await service.run(root,dry.digest);for(const r of Object.values(again.records))assert.deepEqual(r,{inserted:0,unchanged:1});
+ const again=await service.run(root,dry.digest);for(const r of Object.values(again.records))assert.deepEqual(r,{inserted:0,unchanged:1});assert.deepEqual(again.currentStates,{inserted:0,unchanged:1});
  // Another project plus a conflicting existing integration: all staged inserts
  // must roll back, independent of UUID ordering.
  const second=fixture(root);
@@ -69,4 +72,41 @@ test('historical import diagnostic rolls back, explicit digest backs up and comm
  assert.equal(await projects.get(second.project.id),null);
  assert.deepEqual(await projects.get(id),f.project);
  assert.equal(inspectHistoricalSource(root).digest,conflicting.digest);
+ await t.test('current state uses explicit imported pointers and rejects stale configuration or approval writes',async()=>{
+  const current=app.get(CurrentProjectStateRepository);
+  const initial=await current.get(id);assert.deepEqual(initial.integrations,f.config);assert.deepEqual(initial.planner,f.state);assert.equal(initial.version,0);
+  const store=app.get(PostgresIntegrationStore);
+  const planner=app.get(PostgresPlannerStore);
+  const old=await current.get(id);
+  await store.configureChat(id,{url:'https://chatgpt.com/c/12345678-abcd'});
+  assert.equal((await current.get(id)).version,1);
+  await assert.rejects(()=>current.updatePlan(id,old.version,f.state),/state changed/);
+  await assert.rejects(()=>planner.approve(f.project,f.config,{proposalHash:f.state.plan.proposalHash}),/Contexto obsoleto/);
+  await assert.rejects(async()=>planner.approve(f.project,await store.get(id),{proposalHash:f.state.plan.proposalHash}),/Propuesta no revisada/);
+  assert.equal((await planner.get(id)).phase,'PLAN_REVIEWED');
+  const config=await store.get(id);
+  const context=f.state.context;
+  const gh=async args=>{
+   assert.equal(args[0],'api');assert.equal(args.length,2);
+   const path=args[1];
+   if(path.endsWith('/commits/'+context.repository.branch))return {sha:context.repository.sha,commit:{tree:{sha:'c'.repeat(40)}}};
+   if(path.endsWith('/commits/'+methodology.commit))return {sha:methodology.commit};
+   if(path.includes('/git/trees/'))return {tree:[{type:'blob',path:'src/app.ts'}]};
+   throw Error('Unexpected fixture call');
+  };
+  const pgPlanner=new PostgresPlannerStore(current,{generic:true,gh});
+  const prepared=await pgPlanner.prepare(f.project,config);
+  const proposal={activities:f.state.plan.activities,contextHash:prepared.context.contextHash};
+  const awaiting=await pgPlanner.propose(f.project,config,proposal);
+  assert.equal(awaiting.plan.proposalHash,hash(proposal));
+  await assert.rejects(()=>pgPlanner.approve(f.project,config,{proposalHash:'f'.repeat(64)}),/digest distinto/);
+  const approved=await pgPlanner.approve(f.project,config,{proposalHash:awaiting.plan.proposalHash});
+  assert.deepEqual(await pgPlanner.get(id),approved);
+  const before=await current.get(id);
+  const results=await Promise.allSettled([current.updateIntegrations(id,before.version,{...config,chat:{url:'',configuredAt:new Date().toISOString()}}),current.updatePlan(id,before.version,approved)]);
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  assert.equal(results.filter(r=>r.status==='rejected').length,1);
+  assert.equal((await current.get(id)).version,before.version+1);
+  assert.equal(inspectHistoricalSource(root).digest,conflicting.digest);
+ });
 });

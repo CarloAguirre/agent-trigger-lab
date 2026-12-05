@@ -1,5 +1,5 @@
 import type {ProjectDetail,Integrations,PlanningContext,PlanningJob,PlanProposal,ScopedPlanProposal,PlanningChannelResponse} from '@agent/contracts';
-import type {PlannerStore} from './planner.mjs';
+import type {PlannerStore,AsyncPlannerStore} from './planner.mjs';
 export type PlanningBridgeRequest=
  | {action:'start';context:PlanningContext}
  | {action:'status'|'cancel';projectId:string}
@@ -10,4 +10,4 @@ export interface PlanningChannel {
  sync(project:ProjectDetail,config:Integrations):Promise<PlanningChannelResponse>;
  cancel(project:ProjectDetail):Promise<PlanningChannelResponse>;
 }
-export function createPlanningChannel(planner:PlannerStore,bridge?:PlanningBridge,options?:{generic?:boolean}):PlanningChannel;
+export function createPlanningChannel(planner:PlannerStore|AsyncPlannerStore,bridge?:PlanningBridge,options?:{generic?:boolean}):PlanningChannel;

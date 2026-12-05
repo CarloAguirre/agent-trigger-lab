@@ -61,14 +61,18 @@ export function validatePlan(context,proposal){
  }
  return {activities:order.map(id=>nodes.get(id)),order,proposalHash:hash(proposal)};
 }
+export function ensureCurrent(s,project,config){if(!s||s.context.edtSha!==project.source.sha256||s.context.repository.name!==config.github?.repository||s.context.repository.sha!==config.github?.baseSha||s.context.repository.branch!==config.github?.branch||s.context.repository.workflow.id!==config.github?.workflow?.id||config.pstack?.repository!==methodology.repository||s.pstackRef!==config.pstack?.ref||(s.context.schema!==2&&(!config.chat?.url||s.chatUrl!==config.chat.url)))fail('Contexto obsoleto; genera otro')}
+export async function preparePlannerState(project,config,options){const context=await buildContext(project,config,options);return {phase:'CONTEXT_READY',context,pstackRef:config.pstack.ref,...(context.schema===2?{}:{chatUrl:config.chat.url}),createdAt:new Date().toISOString()}}
+export function proposePlannerState(s,project,config,proposal){ensureCurrent(s,project,config);if(!['CONTEXT_READY','AWAITING_REVIEW'].includes(s.phase))fail('Genera un contexto nuevo');return {...s,phase:'AWAITING_REVIEW',plan:validatePlan(s.context,proposal)}}
+export function approvePlannerState(s,project,config,data){ensureCurrent(s,project,config);if(s.phase!=='AWAITING_REVIEW'||!exact(data,['proposalHash'])||data.proposalHash!==s.plan.proposalHash)fail('Propuesta no revisada o digest distinto');return {...s,phase:'PLAN_REVIEWED',reviewedAt:new Date().toISOString()}}
+
 export function createPlanner(root,options={}){
  const dir=join(root,'planner-v66');
  const path=id=>{if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))fail('ID inválido');return join(dir,id+'.json')};
  function get(id){try{return JSON.parse(readFileSync(path(id),'utf8'))}catch(e){if(e.code==='ENOENT')return null;throw e}}
  function save(id,value){mkdirSync(dir,{recursive:true,mode:0o700});const dest=path(id),tmp=dest+'.'+randomUUID()+'.tmp';writeFileSync(tmp,JSON.stringify(value,null,2),{mode:0o600,flag:'wx'});renameSync(tmp,dest);return value}
- function ensureCurrent(s,project,config){if(!s||s.context.edtSha!==project.source.sha256||s.context.repository.name!==config.github?.repository||s.context.repository.sha!==config.github?.baseSha||s.context.repository.branch!==config.github?.branch||s.context.repository.workflow.id!==config.github?.workflow?.id||config.pstack?.repository!==methodology.repository||s.pstackRef!==config.pstack?.ref||(s.context.schema!==2&&(!config.chat?.url||s.chatUrl!==config.chat.url)))fail('Contexto obsoleto; genera otro')}
- async function prepare(project,config){const context=await buildContext(project,config,options);return save(project.id,{phase:'CONTEXT_READY',context,pstackRef:config.pstack.ref,...(context.schema===2?{}:{chatUrl:config.chat.url}),createdAt:new Date().toISOString()})}
- function propose(project,config,proposal){const s=get(project.id);ensureCurrent(s,project,config);if(!['CONTEXT_READY','AWAITING_REVIEW'].includes(s.phase))fail('Genera un contexto nuevo');return save(project.id,{...s,phase:'AWAITING_REVIEW',plan:validatePlan(s.context,proposal)})}
- function approve(project,config,data){const s=get(project.id);ensureCurrent(s,project,config);if(s.phase!=='AWAITING_REVIEW'||!exact(data,['proposalHash'])||data.proposalHash!==s.plan.proposalHash)fail('Propuesta no revisada o digest distinto');return save(project.id,{...s,phase:'PLAN_REVIEWED',reviewedAt:new Date().toISOString()})}
+ async function prepare(project,config){return save(project.id,await preparePlannerState(project,config,options))}
+ function propose(project,config,proposal){return save(project.id,proposePlannerState(get(project.id),project,config,proposal))}
+ function approve(project,config,data){return save(project.id,approvePlannerState(get(project.id),project,config,data))}
  return {get,prepare,propose,approve};
 }

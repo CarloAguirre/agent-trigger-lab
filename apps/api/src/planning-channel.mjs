@@ -14,18 +14,18 @@ export function createPlanningChannel(planner,bridge=callBridge,{generic=false}=
  if(!eligible(project,config.github))throw Error('Completa las integraciones y verifica que el proyecto tenga hasta 100 actividades.');
  const existing=await bridge({action:'status',projectId:project.id});
  if(['WAITING_CHAT','CLAIMED','RECEIVED'].includes(existing?.phase))throw Error('Ya existe una solicitud activa.');
- if(planner.get(project.id)?.plan)throw Error('Ya existe una propuesta; no se reemplaza automáticamente.');
+ if((await planner.get(project.id))?.plan)throw Error('Ya existe una propuesta; no se reemplaza automáticamente.');
  const state=await planner.prepare(project,config);
  return {job:await bridge({action:'start',context:state.context}),planner:state};
  }
  async function sync(project,config){
  const job=await bridge({action:'status',projectId:project.id});
- let state=planner.get(project.id);
+ let state=await planner.get(project.id);
  if(job?.phase==='RECEIVED'){
   try{
    if(!eligible(project,config.github)||!state||state.context.contextHash!==job.contextHash)throw Error('El contexto cambió');
    const expected=validatePlan(state.context,job.proposal).proposalHash;
-   if(state.phase==='CONTEXT_READY')state=planner.propose(project,config,job.proposal);
+   if(state.phase==='CONTEXT_READY')state=await planner.propose(project,config,job.proposal);
    else if(state.phase!=='AWAITING_REVIEW'||state.plan.proposalHash!==expected)throw Error('El plan cambió');
    const done=await bridge({action:'finish',projectId:project.id,contextHash:job.contextHash});
    return {job:publicJob(done),planner:state};
@@ -33,6 +33,6 @@ export function createPlanningChannel(planner,bridge=callBridge,{generic=false}=
  }
  return {job:publicJob(job),planner:state};
  }
- async function cancel(project){return {job:publicJob(await bridge({action:'cancel',projectId:project.id})),planner:planner.get(project.id)}}
+ async function cancel(project){return {job:publicJob(await bridge({action:'cancel',projectId:project.id})),planner:await planner.get(project.id)}}
  return {dispatch,sync,cancel};
 }

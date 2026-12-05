@@ -30,7 +30,7 @@ window.addEventListener('message',e=>{
  if(m.error||m.result?.isError){halt('El host rechazó la operación. Detenido; no se reintentará.');return}
  if(kind==='message'){status.textContent='Mensaje solicitado. Esperando commit y CI.';schedule();return}
  const v=m.result?.structuredContent;
- if(typeof window.renderProjectWorkspace==='function'&&v?.workspace)window.renderProjectWorkspace(v.workspace,v.contextObservation);
+ if(typeof window.renderProjectWorkspace==='function'&&v?.workspace)window.renderProjectWorkspace(v.workspace,v.contextObservation,v.workspaceDetails);
  if(kind==='arm'){if(v?.phase!=='ACTIVE'||!/^[a-f0-9]{64}$/.test(v.token)||!(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_.-]{1,100}$/.test(v.repository||''))||!Number.isSafeInteger(v.maxActivities)||v.maxActivities<1||v.maxActivities>100||!Number.isFinite(v.deadline)){halt('No se autorizó la sesión.');return}token=v.token;repository=v.repository;maxActivities=v.maxActivities;deadline=v.deadline;status.textContent='Sesión autorizada: '+repository+' · '+maxActivities+' actividades máximo';request('poll',token);return}
  if(v?.phase==='READY'){send(v);return}
  if(v?.phase==='WAITING'){schedule();return}

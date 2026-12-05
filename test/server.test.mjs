@@ -14,7 +14,12 @@ test('MCP lifecycle, synthetic event and isolation', async t => {
   const read=async()=> (await rpc('tools/call',{name:'get_latest_report'})).result.structuredContent.report;
   assert.equal((await rpc('initialize',{protocolVersion:'2025-11-25'})).result.protocolVersion,'2025-11-25');
   const listed=(await rpc('tools/list')).result.tools;
-  assert.equal(listed.length,22); // Independent Conversation Panel entrypoint.
+  assert.equal(listed.length,23); // Independent Conversation Panel entrypoint.
+  const detailWorkspace=listed.find(t=>t.name==='open_project_workspace_v74');
+  assert.deepEqual(detailWorkspace._meta['openai/ui'].entrypoints,[{type:'thread'}]);
+  assert.equal((await rpc('tools/call',{name:detailWorkspace.name,arguments:{}})).result.structuredContent.workspace,'v74');
+  const detailResource=(await rpc('resources/read',{uri:detailWorkspace._meta.ui.resourceUri})).result.contents[0];
+  assert.match(detailResource.text,/v7\.4 · MCP/);assert.match(detailResource.text,/renderWorkspaceRoadmap/);assert.match(detailResource.text,/Criterios de aceptación/);assert.doesNotMatch(detailResource.text,/\/\* RUNNER_SCRIPT \*\//);
   const workspace=listed.find(t=>t.name==='open_project_workspace_v73');
   assert.deepEqual(workspace._meta['openai/ui'].entrypoints,[{type:'thread'}]);
   assert.equal((await rpc('tools/call',{name:workspace.name,arguments:{}})).result.structuredContent.workspace,'v73');

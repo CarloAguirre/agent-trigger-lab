@@ -2,6 +2,7 @@ import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
 import {PILOT_EDT,pilotBase} from '../../../packages/contracts/src/pilot-targets.mjs';
 import {stages} from './taskflow-scope.mjs';
 import {contextWarningThreshold,observePayload,contextObservation} from '../../../packages/contracts/src/context-observation.mjs';
+import {validWorkspaceDetails} from '../../../packages/contracts/src/workspace-details.mjs';
 import {validWorkspaceView} from '../../../packages/contracts/src/workspace-view.mjs';
 import {isRepository,isSha,validPaths} from '../../../packages/contracts/src/project-policy.mjs';
 const hash=s=>createHash('sha256').update(s).digest();
@@ -18,6 +19,12 @@ export function createActivityBridge({now=Date.now,warningThreshold=contextWarni
  function sessionStatus(projectId){checkSession();const busy=!!job&&job.context.projectId!==projectId||session?.phase==='ACTIVE'&&session.projectId!==projectId;const authorizationPending=job?.context.projectId===projectId&&job.context.schema===2&&!job.dispatched&&session?.phase!=='ACTIVE';return session?.projectId===projectId?{phase:session.phase,reason:session.reason,lastSeen:session.lastSeen,deadline:session.deadline,delivered:session.sent.length,busy,...(session.protocol===2?{contextObservation:contextObservation(session,threshold),authorizationPending}: {})}: {phase:'NONE',busy,...(job?.context.schema===2&&job.context.projectId===projectId?{authorizationPending}:{})}}
  function expire(){if(job&&now()>=job.expiresAt)job=null}
  function admin(d){expire();checkSession();
+ if(exact(d,['action','details'])&&d.action==='workspace-details'){
+  if(!validWorkspaceDetails(d.details))throw Error('Invalid workspace details');
+  if(job?.context.schema!==2||!viewMatches(d.details,job.context)||!job.view||job.dispatched||session?.phase==='ACTIVE')return {published:false};
+  if(d.details.activities.length!==job.view.activities.length||d.details.activities.some((a,i)=>a.id!==job.view.activities[i].id||a.plan.mode!==job.view.activities[i].mode))throw Error('Details do not match workspace');
+  job.details=structuredClone(d.details);return {published:true};
+ }
  if(exact(d,['action','view'])&&d.action==='workspace-view'){
   const v=d.view;if(!validWorkspaceView(v))throw Error('Invalid workspace view');
   let matched=false;if(job?.context.schema===2&&viewMatches(v,job.context)){job.view=structuredClone(v);matched=true}
@@ -44,7 +51,7 @@ export function createActivityBridge({now=Date.now,warningThreshold=contextWarni
   if(!job||(job.context.schema===2?2:1)!==protocol||job.dispatched||!hex(d.code)||!timingSafeEqual(hash(d.code),job.key)||session?.phase==='ACTIVE')throw Error('Unavailable');
   const token=randomBytes(32).toString('hex');
   session={projectId:job.context.projectId,repository:job.context.repository,protocol,proposalHash:job.context.proposalHash,maxActivities:protocol===2?job.context.maxActivities:5,key:hash(token),phase:'ACTIVE',deadline:now()+3000000,lastSeen:now(),startedAt:now(),sent:[],bytes:0,estimatedTokens:0,claimed:0,...(protocol===2&&job.view?{view:structuredClone(job.view)}:{})};
-  return {phase:'ACTIVE',token,repository:session.repository,maxActivities:session.maxActivities,deadline:session.deadline,...display()};
+  return {phase:'ACTIVE',token,repository:session.repository,maxActivities:session.maxActivities,deadline:session.deadline,...display(),...(protocol===2&&job.details?{workspaceDetails:structuredClone(job.details)}:{})};
  }
  if(protocol===2&&exact(d,['action','code'])&&d.action==='poll'&&hex(d.code)&&session?.protocol===2&&session.phase!=='ACTIVE'&&session.finalKey&&now()<session.deadline&&timingSafeEqual(hash(d.code),session.finalKey)){delete session.finalKey;return {phase:'STOPPED',...display()}}
  if(!exact(d,['action','code'])||!hex(d.code)||session?.phase!=='ACTIVE'||session.protocol!==protocol||!session.key||!timingSafeEqual(hash(d.code),session.key))return {phase:'STOPPED'};

@@ -6,9 +6,10 @@ import {randomUUID} from 'node:crypto';
 import {projectEligible,isRepository,isProjectId,isSha,validPaths,genericChanges,selectGeneral} from '../../../packages/contracts/src/project-policy.mjs';
 import {validatePlan} from './planner.mjs';
 import {workspaceView} from '../../../packages/contracts/src/workspace-view.mjs';
+import {workspaceDetails,validWorkspaceDetails} from '../../../packages/contracts/src/workspace-details.mjs';
 const exec=promisify(execFile),fail=m=>{throw Error(m)},active=new Set(['PREPARING','WAITING_COMMIT','WAITING_CI']);
 const ghDefault=async a=>JSON.parse((await exec('gh',a,{timeout:20000,maxBuffer:4*1024*1024,windowsHide:true,env:{...process.env,GH_PROMPT_DISABLED:'1',GH_HOST:'github.com'}})).stdout);
-async function bridgeDefault(d){const r=await fetch('http://127.0.0.1:8788/activity-v68',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d),signal:AbortSignal.timeout(5000)});if(!r.ok)fail('Canal MCP no disponible');return r.json()}
+async function bridgeDefault(d){const r=await fetch('http://127.0.0.1:8788/'+(d.action==='workspace-details'?'workspace-details':'activity-v68'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d),signal:AbortSignal.timeout(5000)});if(!r.ok)fail('Canal MCP no disponible');return r.json()}
 const nextInfo=n=>n.task?{id:n.task.id,wbs:n.task.wbs,title:n.task.title,mode:n.task.mode,blockers:n.task.blockers}:null;
 export function createProjectRunner(root,{planner,projects,integrations,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000}){
  const dir=join(root,'runner-v7'),live=new Map(),timers=new Map(),tickets=new Map(),locks=new Set();let closed=false;
@@ -43,7 +44,7 @@ export function createProjectRunner(root,{planner,projects,integrations,gh=ghDef
   const context={schema:2,projectId:id,edtSha:p.context.edtSha,proposalHash:s.proposalHash,repository:s.repository,branch:s.branch,base:s.activityBase,baseBranch:s.baseBranch,workflowId:s.workflowId,activityId:a.id,wbs:String(a.wbs||a.id),activity:a,paths:a.paths,maxActivities:p.plan.activities.filter(x=>x.mode==='AGENT'&&!s.history.some(y=>y.activityId===x.id)).length,expiresAt:s.expiresAt,methodology:p.context.methodology,...(s.repairEvidence?{repairEvidence:s.repairEvidence}:{}),restrictions:['Un único commit directo sobre el SHA base indicado. Solo archivos exactos revisados.','Preserva rama base, workflow, pruebas y datos. No despliegues ni debilites verificaciones. No ejecutes otra actividad. Respeta todas las confirmaciones del host y GitHub.','Si el alcance es insuficiente o surge un impedimento, detente e informa; no amplíes permisos.']};
   const {ticket}=await bridge({action:'start',context});if(!current(s)){await revoke(id);fail('Solicitud cancelada')}
   if(!/^[a-f0-9]{64}$/.test(ticket||''))fail('MCP no confirmó solicitud');
-  const waiting=move(s,'WAITING_COMMIT',{message:'Esperando actividad autorizada en ChatGPT.'});await publishView(waiting,p);if(!current(waiting))fail('Solicitud cancelada');tickets.set(id,ticket);schedule(id);return {runner:waiting,ticket}
+  const waiting=move(s,'WAITING_COMMIT',{message:'Esperando actividad autorizada en ChatGPT.'});await publishView(waiting,p);try{const details=workspaceDetails(projects.get(id),p.plan,waiting);if(validWorkspaceDetails(details))await bridge({action:'workspace-details',details})}catch{/* optional view; never changes authorization */}if(!current(waiting))fail('Solicitud cancelada');tickets.set(id,ticket);schedule(id);return {runner:waiting,ticket}
  }
  async function prepare(s,n,{reconcile=false}={}){
   const stored=read(s.projectId);if(closed||stored?.phase!==s.phase||stored.executionId!==s.executionId)fail('Estado cambió antes de preparar');

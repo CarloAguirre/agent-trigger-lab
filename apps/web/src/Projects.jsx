@@ -7,6 +7,7 @@ import {usePlanningChannel,PlanningNotice} from './PlanningChannel.jsx';
 import {useRunner,RunnerNotice,activityExecution,runnerLabels} from './Runner.jsx';
 import {ProjectLaunchModal} from './LaunchModal.jsx';
 import {phaseLabel,modeLabel,roadmapActivity} from './plan-view.mjs';
+import {ActivityDetailModal} from './ActivityDetailModal.jsx';
 
 export function ProjectImport({onClose,onCreated}){
  const [name,setName]=useState(''),[file,setFile]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -23,13 +24,16 @@ function Roadmap({project:p,planner,runner}){
  return <><div className="callout">Actividades del proyecto · {planner.state?.plan&&planner.current?'Planificación técnica incorporada a las actividades.':'Pendientes de inicio.'} {runner.state?'Ejecución por actividades.':'Las actividades se ejecutarán por dependencias.'}</div><div className="project-filters"><div className="actions">{[['development','Desarrollo'],['external','Otros equipos'],['all','Todas']].map(([k,v])=><button key={k} className={filter===k?'primary':'secondary'} onClick={()=>setFilter(k)}>{v}</button>)}</div><input aria-label="Buscar actividades" className="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar WBS, actividad o perfil…"/></div><p className="muted result-count">{filtered.length} de {p.activities.length} actividades</p>
  {p.stages.map(s=>{const rows=filtered.filter(a=>a.stage===s.code);if(!rows.length)return null;const open=expanded.has(s.code)||!!q;return <section className="panel stage-panel" key={s.code}><button className="stage-toggle" aria-expanded={open} onClick={()=>setExpanded(prev=>{const n=new Set(prev);n.has(s.code)?n.delete(s.code):n.add(s.code);return n})}><span className={'stage-chevron '+(open?'rotated':'')}><Icon name="chevron"/></span><span><strong>{s.title||s.code}</strong><small>{s.code} · {s.start===null?'Sin semana declarada':'S'+String(s.start).padStart(2,'0')+'–S'+String(s.end).padStart(2,'0')}</small></span><span className="stage-stats">{rows.length} actividades · {hh(rows.reduce((n,a)=>n+a.hours,0))} HH</span></button>{open&&<div>{rows.map(a=><Activity key={a.id} a={a} onOpen={setActivity} planning={activityExecution(a,roadmapActivity(a,planner.state,planner.current),runner.state)}/>)}</div>}</section>})}
  {!filtered.length&&<Empty title="Sin actividades coincidentes">Cambia el filtro o la búsqueda.</Empty>}
- {activity&&<Modal title={activity.wbs+' · '+activity.title} onClose={()=>setActivity(null)}><KV rows={ [['Perfil',activity.role],['Equipo',activity.team],['HH base',hh(activity.hours)],['HH perfil',hh(activity.roleHours)],['Origen','EDT_Detalle · fila '+activity.row],['Fuente',activity.source],['Estado',activityExecution(activity,roadmapActivity(activity,planner.state,planner.current),runner.state).status]]}/><div className="callout"><strong>Descripción específica</strong><p>{activity.description}</p></div><ActivityPlan activity={activity} planner={planner}/>{runner.state?.activityId===activity.id&&<div className="callout"><strong>Evidencia de ejecución</strong><KV rows={ [['Estado',runnerLabels[runner.state.phase]],['Rama',runner.state.branch],['Commit',runner.state.commit||'—'],['CI',runner.state.runId||'—'],['Resultado',runner.state.conclusion||'—']]}/></div>}<div className="modal-actions"><button className="secondary" onClick={()=>setActivity(null)}>Cerrar</button></div></Modal>}</>
+ {activity&&<WebActivityDetail activity={activity} planner={planner} runner={runner} onClose={()=>setActivity(null)}/>}</>
 }
-function ActivityPlan({activity,planner}){
- const detail=roadmapActivity(activity,planner.state,planner.current),a=detail.plan;
- if(!a)return null;
- const sources=new Map(planner.state.context.activities.map(x=>[x.id,x]));
- return <details className="activity-plan-details"><summary>Detalle técnico</summary><div className="callout"><KV rows={ [['Modo',modeLabel[a.mode]],['Secuencia',detail.sequence],['Objetivo',a.objective],['Dependencias',a.dependencies.map(id=>{const d=sources.get(id);return d?d.wbs+' · '+d.title+' (fila '+d.row+')':id}).join('; ')||'Ninguna'],['Validación',a.validation],['Impedimentos',a.blockers.join('; ')||'Ninguno identificado'],['Archivos autorizables',a.paths?.join(' · ')||'—']]}/><strong>Criterios de aceptación</strong><ul>{a.acceptance.map((v,i)=><li key={i}>{v}</li>)}</ul></div></details>
+function WebActivityDetail({activity,planner,runner,onClose}){
+ const detail=roadmapActivity(activity,planner.state,planner.current),index=planner.current?planner.state?.plan?.activities.findIndex(a=>a.id===activity.id):-1;
+ const plan=index>=0?planner.state.plan.activities[index]:detail.plan;
+ const sources=new Map((planner.state?.context?.activities||[]).map(x=>[x.id,x]));
+ const execution=activityExecution(activity,detail,runner.state);
+ const s=runner.state,history=s?.history?.find(x=>x.activityId===activity.id);
+ const evidence=history?{...history,branch:s.branch}:s?.activityId===activity.id?{branch:s.branch,commit:s.commit,runId:s.runId,conclusion:s.conclusion}:null;
+ return <ActivityDetailModal activity={activity} plan={plan} sequence={index>=0?index+1:detail.sequence} dependencies={(plan?.dependencies||[]).map(id=>sources.get(id)||id)} status={execution.status} evidence={evidence} onClose={onClose}/>
 }
 export function ProjectDetail({project:p,onBack}){
  const [tab,setTab]=useState('roadmap'),[diagnostic,setDiagnostic]=useState(false);const planner=useProjectPlanner(p);const channel=usePlanningChannel(p,planner);const runner=useRunner(p,planner,channel.eligible);const dev=p.activities.filter(a=>a.scope==='DEVELOPMENT'),weeks=Math.max(0,...p.stages.map(s=>s.end||0));

@@ -27,7 +27,7 @@ const $=id=>document.getElementById(id);
 const labels={WAITING_COMMIT:'En desarrollo',WAITING_CI:'Verificando CI',PREPARING:'Preparando',VERIFIED:'CI aprobado',ACCEPTED:'Aceptado',HUMAN_REQUIRED:'Requiere QA humano',PROJECT_COMPLETED:'Proyecto completado',PENDING:'Pendiente',CI_FAILED:'CI fallido',BLOCKED:'Bloqueado',STOPPED:'Detenido',EXPIRED:'Sesión vencida',INTERRUPTED:'Interrumpido',NEXT_READY:'Siguiente actividad',COMPLETED:'Actividad verificada'};
 const text=(id,value)=>{$(id).textContent=value};
 const format=n=>Number(n).toLocaleString('es-CL');
-window.renderProjectWorkspace=(v,obs)=>{
+window.renderProjectWorkspace=(v,obs,details)=>{
  if(v?.schema!==1||!Array.isArray(v.activities))return;
  const dev=v.activities.filter(a=>a.mode==='AGENT'),verified=dev.filter(a=>a.phase==='VERIFIED').length;
  const percent=dev.length?Math.round(verified/dev.length*100):0;
@@ -36,6 +36,7 @@ window.renderProjectWorkspace=(v,obs)=>{
  text('human',v.activities.filter(a=>a.mode!=='AGENT'&&a.phase!=='ACCEPTED').length);
  if(obs){text('context',format(obs.estimatedTokens));text('context-caption',obs.warning?'Revisar handoff · estimación parcial':'Estimación parcial de datos MCP')}
  $('connection').hidden=true;$('branch').hidden=false;text('branch',v.branch);text('roadmap-count',v.activities.length+' actividades');
+ if(typeof window.renderWorkspaceRoadmap==='function'){window.renderWorkspaceRoadmap(v,details);return}
  const rows=v.activities.map(a=>{
   const row=document.createElement('div');row.className='task';row.dataset.phase=a.phase;
   const mark=document.createElement('span');mark.setAttribute('aria-hidden','true');mark.textContent=['VERIFIED','ACCEPTED'].includes(a.phase)?'✓':a.phase==='HUMAN_REQUIRED'?'◇':a.phase==='WAITING_COMMIT'||a.phase==='WAITING_CI'?'◉':'○';

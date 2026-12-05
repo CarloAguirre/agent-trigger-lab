@@ -81,7 +81,7 @@ export function createRunner(root,{planner,projects,integrations,storage=createF
   return n.phase==='NEXT_READY'&&n.task.id===s.next.id&&n.task.resolvedBlockers?.length?n:null;
  }
  async function queue(s){
-  const c=await await verifyConfig(s);
+  const c=await verifyConfig(s);
   const done=history(s).some(x=>x.activityId===s.activityId)?history(s):[...history(s),completed(s)];
   const n=nextTask(c.project,c.plan.plan,done,dependencyReview(s));
   return move(s,n.phase,{history:done,next:n.task?{id:n.task.id,wbs:n.task.wbs,title:n.task.title}:null,resolvedBlockers:n.task?.resolvedBlockers||[],message:n.message||(n.task?.resolvedBlockers?.length?'Dependencia técnica satisfecha por CI previo. Siguiente actividad preparada.':'Siguiente actividad seleccionada por dependencias. Inicia su turno explícito en ChatGPT.')});
@@ -232,10 +232,10 @@ export function createRunner(root,{planner,projects,integrations,storage=createF
  async function resume(project,config){
  const id=project.id;return runAction(id,async()=>{
  const old=await actionState(id);
- const n=await resolvedNext(old);
- if(n){
-  try{if(!n)fail('La dependencia sigue pendiente.');
-   const previous=await move(old,'NEXT_READY',{resolvedBlockers:n.task.resolvedBlockers,message:'Reanudación explícita de dependencia satisfecha por CI previo.'});
+ const resolved=await resolvedNext(old);
+ if(resolved){
+  try{
+   const previous=await move(old,'NEXT_READY',{resolvedBlockers:resolved.task.resolvedBlockers,message:'Reanudación explícita de dependencia satisfecha por CI previo.'});
    if(!await endSession(id)||!await revoke(id))fail('No se pudo revocar solicitud previa');
    requireAllowed(id);await bridge({action:'session-reset',projectId:id});
    if(!allowed(id)||(await read(id))?.phase!=='NEXT_READY')fail('Operación detenida');

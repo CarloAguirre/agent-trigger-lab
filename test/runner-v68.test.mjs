@@ -48,3 +48,21 @@ test('v6.8 blocks unexpected paths and reruns; CI failure does not trigger anoth
 test('v6.8 stop cancels observation and invalidates unused ticket',async t=>{
  const h=harness(t),start=await h.r.start(project,config);assert.equal((await h.r.stop(id)).phase,'STOPPED');assert.throws(()=>h.bridge.claim(start.ticket));h.push();await new Promise(r=>setTimeout(r,20));assert.equal((await h.r.get(id)).phase,'STOPPED');
 });
+
+test('async pilot Stop fences a pending initial persistence write before branch publication',async t=>{
+ const root=mkdtempSync(join(tmpdir(),'pilot-stop-pending-'));let stored=null,release,entered;
+ const gate=new Promise(r=>release=r),seen=new Promise(r=>entered=r),calls=[];
+ const storage={read:async()=>stored?structuredClone(stored):null,write:async(previous,next)=>{
+  assert.deepEqual(stored,previous);
+  if(next.phase==='PREPARING'){entered();await gate;}
+  stored=structuredClone(next);return structuredClone(stored);
+ }};
+ const r=createRunner(root,{storage,planner:{get:async()=>state},projects:{get:async()=>project},integrations:{get:async()=>config},
+  gh:async args=>{calls.push(args);return args[1].endsWith('/branches/main')?{commit:{sha:PILOT_SHA}}:{path:'.github/workflows/ci.yml',state:'active'};},
+  bridge:async d=>{calls.push(d);return {phase:'NONE'};}});
+ t.after(async()=>{release();await r.close();rmSync(root,{recursive:true,force:true});});
+ const pending=r.start(project,config),rejected=assert.rejects(pending,/detenida/);
+ await seen;const stop=r.stopConfirmed(id);release();
+ await rejected;assert.equal((await stop).phase,'STOPPED');assert.equal((await r.get(id)).phase,'STOPPED');assert.equal(await r.getTicket(id),undefined);
+ assert.equal(calls.some(a=>Array.isArray(a)&&a.includes('POST')),false);assert.equal(calls.some(a=>a.action==='start'),false);
+});

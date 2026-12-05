@@ -27,7 +27,7 @@ export async function createNestControl(options:Options={}){
    whitelist:true,forbidNonWhitelisted:true,transform:true,
    exceptionFactory:()=>new BadRequestException({error:'Importación rechazada: Solicitud de importación inválida'})
   }));
-  const handler=app.getHttpAdapter().getInstance<ExpressHandler>();
+  const handler=app.getHttpAdapter().getInstance() as ExpressHandler;
   handler.disable('x-powered-by');
   handler.disable('etag');
   await app.init();

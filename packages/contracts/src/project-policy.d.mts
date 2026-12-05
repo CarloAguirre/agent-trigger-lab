@@ -1,5 +1,5 @@
-import type {ProjectDetail} from './dtos/projects.mjs';
-import type {GithubConfig} from './dtos/integrations.mjs';
+// Resolve types through the compiled package boundary, not sibling TypeScript sources.
+import type {ProjectDetail,GithubConfig} from '@agent/contracts';
 export function isSha(value:unknown):value is string;
 export function isProjectId(value:unknown):value is string;
 export function isRepository(value:unknown):value is string;

@@ -66,3 +66,35 @@ test('async pilot Stop fences a pending initial persistence write before branch 
  await rejected;assert.equal((await stop).phase,'STOPPED');assert.equal((await r.get(id)).phase,'STOPPED');assert.equal(await r.getTicket(id),undefined);
  assert.equal(calls.some(a=>Array.isArray(a)&&a.includes('POST')),false);assert.equal(calls.some(a=>a.action==='start'),false);
 });
+
+test('pilot shutdown drains a late MCP start response and revokes its ticket before completing',async t=>{
+ const root=mkdtempSync(join(tmpdir(),'acc-drain-'));let release,entered,issued=false,closed=false;
+ const gate=new Promise(r=>release=r),seen=new Promise(r=>entered=r);
+ const calls=[];
+ const bridge=async d=>{
+  calls.push(d.action);
+  if(d.action==='start'){entered();await gate;issued=true;return {ticket:'c'.repeat(64)};}
+  if(d.action==='cancel')issued=false;
+  return {phase:'NONE',cancelled:true};
+ };
+ const gh=async a=>{
+  const p=a[1];
+  if(p.endsWith('/git/refs'))return {ref:'refs/heads/'+branch,object:{sha:PILOT_SHA}};
+  if(p.includes('/branches/'))return {commit:{sha:PILOT_SHA}};
+  if(p.includes('/actions/workflows/'))return {path:'.github/workflows/ci.yml',state:'active'};
+  throw Error('Unexpected fixture query');
+ };
+ const runner=createRunner(root,{planner:{get:async()=>state},projects:{get:async()=>project},integrations:{get:async()=>config},gh,bridge,interval:600000});
+ t.after(async()=>{release();await runner.close();rmSync(root,{recursive:true,force:true});});
+ const started=runner.start(project,config),rejected=assert.rejects(started,/cancelada|detenida/);
+ await seen;
+ const closing=runner.close();assert.equal(runner.close(),closing);
+ const observed=closing.then(()=>{closed=true;});
+ await new Promise(r=>setImmediate(r));assert.equal(closed,false);
+ release();await rejected;await observed;
+ assert.equal(closed,true);assert.equal(issued,false);
+ assert.equal(await runner.getTicket(id),undefined);
+ assert.ok(['STOPPED','INTERRUPTED'].includes((await runner.get(id)).phase));
+ assert.equal(calls.filter(x=>x==='start').length,1);
+ assert.equal(calls.at(-1),'cancel');
+});

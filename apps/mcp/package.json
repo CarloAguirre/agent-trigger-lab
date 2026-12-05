@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "node src/server.mjs",
-    "start": "node src/server.mjs"
+    "start": "node src/server.mjs",
+    "predev": "npm --prefix ../.. run build:contracts && npm --prefix ../.. run build:api",
+    "prestart": "npm --prefix ../.. run build:contracts && npm --prefix ../.. run build:api"
   }
 }

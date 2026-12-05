@@ -159,3 +159,6 @@ The XML parser and isolated worker are now under Projects/infrastructure, and th
 
 ### Increment 21 — Integrations TypeScript domain
 Repository/ref/SHA and chat URL policies, GitHub read-only discovery, selection resolution, local health checks and the historical file adapter are now strict TypeScript. Both PostgreSQL and compatibility adapters consume one implementation. Unknown external JSON is narrowed before projection; malformed repository metadata and active workflow metadata fail closed instead of creating incomplete configuration. No new GitHub write commands, network destinations, session permissions, migrations or schema changes.
+
+### Increment 22 — Planning domain and state
+Plan validation (including DAG and original JSON digest), context construction, state transitions and historical file storage now live in strict TypeScript under Planning. PostgreSQL repositories import the typed implementation directly; the MCP bridge still uses the same implementation through a forwarding module. Standalone MCP workspace launch builds the API first. The planning channel remains JavaScript for a separate increment. No changes to schema, approval semantics or methodology pin.

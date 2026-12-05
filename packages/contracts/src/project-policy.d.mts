@@ -1,0 +1,10 @@
+import type {ProjectDetail} from './dtos/projects.mjs';
+import type {GithubConfig} from './dtos/integrations.mjs';
+export function isSha(value:unknown):value is string;
+export function isProjectId(value:unknown):value is string;
+export function isRepository(value:unknown):value is string;
+export function isBranch(value:unknown):value is string;
+export function isWorkflow(value:unknown):boolean;
+export function projectEligible(project:ProjectDetail,github:GithubConfig|undefined):boolean;
+export function safePath(value:unknown):value is string;
+export function validPaths(value:unknown):value is string[];

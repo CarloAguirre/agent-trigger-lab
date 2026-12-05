@@ -9,7 +9,7 @@ import {createControlHandler,type ControlOptions} from '../src/control-server.mj
 import {createProjects} from './modules/projects/repositories/file-project.store.js';
 import {importProjectWorkbook} from './modules/projects/services/project-import.service.js';
 import {createIntegrations} from './modules/integrations/repositories/file-integration.store.js';
-import {createPlanner} from '../src/planner.mjs';
+import {createPlanner} from './modules/planning/repositories/file-planner.store.js';
 import {createPlanningChannel} from '../src/planning-channel.mjs';
 import {createRunner} from '../src/runner-v68.mjs';
 import {createProjectRunner} from '../src/project-runner.mjs';

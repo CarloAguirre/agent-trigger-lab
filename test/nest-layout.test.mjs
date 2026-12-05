@@ -43,3 +43,14 @@ test('Integrations uses typed shared policy, operations and the legacy adapter r
  const broken=operations.createIntegrationOperations({gh:async args=>args[1]==='user'?{login:'fixture'}:[{full_name:'Example/project'}]});
  await assert.rejects(()=>broken.repositories(),/Respuesta GitHub inesperada/);
 });
+
+test('Planning domain, context and persistence use a single compiled implementation',async()=>{
+ const domain=await import('../apps/api/dist/modules/planning/domain/plan-validation.js');
+ const state=await import('../apps/api/dist/modules/planning/services/planner-state.js');
+ const store=await import('../apps/api/dist/modules/planning/repositories/file-planner.store.js');
+ const legacy=await import('../apps/api/src/planner.mjs');
+ assert.equal(legacy.validatePlan,domain.validatePlan);
+ assert.equal(legacy.buildContext,state.buildContext);
+ assert.equal(legacy.createPlanner,store.createPlanner);
+ assert.throws(()=>domain.validatePlan({contextHash:'fixture',activities:[]},null),/Propuesta no coincide/);
+});

@@ -16,6 +16,12 @@ Base: v7.4, stabilized before refactoring. Work only on the isolated architectur
 - Existing runner, planner, integrations and historical routes stay on the compatibility handler until individually migrated. No DB, Swagger, or package-manager migration in this slice. Build API before startup; direct old compatibility entrypoint remains available. TS source changes require rebuilding the API during this transition.
 - New Nest HTTP regression exercises the actual migrated routes, a synthetic XLSX, legacy routing and authorization.
 
+## Increment 3: NestJS integrations module
+
+- Seven existing integration endpoints now dispatch to NestJS controllers and a typed injectable service. DTO classes implement shared requests and retain exact raw-shape checks, 150000-byte limit, no implicit numeric coercion, explicit HTTP 200 on POST, and the existing local security boundary.
+- Both migrated and legacy code use the same integration store and project existence check. GitHub CLI reads, repository/branch/workflow validation, ChatGPT URL association, Pstack configuration and local health remain in the tested legacy adapter until its TypeScript/persistence migration. No credentials or external authorization changes.
+- Added HTTP and DTO regressions with fake GitHub and health responses; no live GitHub writes or MCP session dispatch from tests.
+
 ## Next increments (not implemented)
 
 1. Migrate remaining NestJS modules, DTOs and response mappers; move local security boundary into Nest and add Swagger without exposing privileged routes. Retire compatibility only after parity.

@@ -8,10 +8,12 @@ import {PORTS,WEB_ORIGIN} from '@agent/contracts';
 import {createControl,type ControlOptions} from '../../src/control-server.mjs';
 import {createProjects} from '../../src/project-workspace.mjs';
 import {importProjectWorkbook} from '../../src/project-import.mjs';
+import {createIntegrations} from '../../src/integrations.mjs';
+import {createIntegrationRoutes} from './integration-http.js';
 import {AppModule} from './app.module.js';
 import {createProjectRoutes} from './project-http.js';
 
-type Options=Pick<ControlOptions,'token'|'port'|'webOrigin'|'stateRoot'>;
+type Options=Pick<ControlOptions,'token'|'port'|'webOrigin'|'stateRoot'|'integrationOptions'>;
 type ExpressHandler=((req:IncomingMessage,res:ServerResponse)=>void)&{disable(name:string):void};
 
 export async function createNestControl(options:Options={}){
@@ -19,13 +21,14 @@ export async function createNestControl(options:Options={}){
  const webOrigin=options.webOrigin===undefined?WEB_ORIGIN:options.webOrigin;
  const stateRoot=options.stateRoot??join(homedir(),'.agent-trigger-lab');
  const store=createProjects(stateRoot);
+ const integrations=createIntegrations(stateRoot,options.integrationOptions);
  const app=await NestFactory.create(AppModule.register({
   list:()=>store.list(),get:id=>store.get(id),importWorkbook:data=>importProjectWorkbook(store,data)
- }),{bodyParser:false,logger:false,abortOnError:false});
+ },integrations,{assertExists:id=>{store.get(id);}}),{bodyParser:false,logger:false,abortOnError:false});
  try{
   app.useGlobalPipes(new ValidationPipe({
    whitelist:true,forbidNonWhitelisted:true,transform:true,
-   exceptionFactory:()=>new BadRequestException({error:'Importación rechazada: Solicitud de importación inválida'})
+   exceptionFactory:()=>new BadRequestException({error:'Solicitud inválida'})
   }));
   const handler=app.getHttpAdapter().getInstance() as ExpressHandler;
   handler.disable('x-powered-by');
@@ -33,7 +36,8 @@ export async function createNestControl(options:Options={}){
   await app.init();
   // No Nest listener: migrated endpoints are reachable only after the existing local
   // Host/Origin/bearer checks on the single compatibility HTTP server.
-  const control=createControl({...options,port,webOrigin,stateRoot,projectStore:store,projectRoutes:createProjectRoutes(handler)});
+  const projectsRoute=createProjectRoutes(handler),integrationRoute=createIntegrationRoutes(handler);
+  const control=createControl({...options,port,webOrigin,stateRoot,projectStore:store,integrationStore:integrations,projectRoutes:(req,res)=>projectsRoute(req,res)||integrationRoute(req,res)});
   control.server.once('close',()=>{void app.close().catch(()=>{});});
   return {...control,app};
  }catch(error){await app.close();throw error;}

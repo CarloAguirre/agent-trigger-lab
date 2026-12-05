@@ -10,11 +10,13 @@ import {ExecutionSnapshotRepository} from '../modules/orchestration/repositories
 
 import {HistoricalImportService} from './historical-import.service.js';
 
+import {PostgresProjectStore} from '../modules/projects/repositories/postgres-project.store.js';
+
 @Module({})
 export class DatabaseModule {
  static register(url:string|undefined,schema='public'):DynamicModule{
   return {module:DatabaseModule,
    imports:[TypeOrmModule.forRoot({...databaseOptions(url,schema),retryAttempts:1}),TypeOrmModule.forFeature(databaseEntities)],
-   providers:[ProjectSnapshotRepository,IntegrationSnapshotRepository,PlanSnapshotRepository,ExecutionSnapshotRepository,HistoricalImportService],exports:[ProjectSnapshotRepository,IntegrationSnapshotRepository,PlanSnapshotRepository,ExecutionSnapshotRepository,HistoricalImportService,TypeOrmModule]};
+   providers:[ProjectSnapshotRepository,PostgresProjectStore,IntegrationSnapshotRepository,PlanSnapshotRepository,ExecutionSnapshotRepository,HistoricalImportService],exports:[ProjectSnapshotRepository,PostgresProjectStore,IntegrationSnapshotRepository,PlanSnapshotRepository,ExecutionSnapshotRepository,HistoricalImportService,TypeOrmModule]};
  }
 }

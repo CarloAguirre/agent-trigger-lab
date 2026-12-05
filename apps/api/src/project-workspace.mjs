@@ -40,14 +40,19 @@ export function summarize(p){
  const dev=p.activities.filter(a=>a.scope==='DEVELOPMENT');
  return {id:p.id,name:p.name,status:p.status,createdAt:p.createdAt,source:p.source,metrics:{activities:p.activities.length,development:dev.length,external:p.activities.length-dev.length,hours:round(p.activities.reduce((s,a)=>s+a.hours,0)),developmentHours:round(dev.reduce((s,a)=>s+a.hours,0)),weeks:p.stages.reduce((m,s)=>Math.max(m,s.end||0),0),teams:[...groups.values()].map(g=>({...g,hours:round(g.hours)}))}};
 }
+export function buildProjectSnapshot({name,filename,digest,parsed}){
+ name=text(name,160);filename=text(filename,200);if(!name||!filename.toLowerCase().endsWith('.xlsx')||/[\\/]/.test(filename))throw Error('Nombre o archivo inválido');
+ const p={id:randomUUID(),name,status:'IMPORTED',createdAt:new Date().toISOString(),source:{filename,sha256:digest,sheet:'EDT_Detalle',headerRow:parsed.headerRow},...parsed};
+ if(Buffer.byteLength(JSON.stringify(p))>32*1024*1024)throw Error('Proyecto demasiado grande');return p;
+}
 export function createProjects(root){
  const dir=join(root,'projects-v64');
  function get(id){if(!idOk(id))throw Error('Proyecto inválido');const b=readFileSync(join(dir,id+'.json'));if(b.length>32*1024*1024)throw Error('Proyecto excede límite');const p=JSON.parse(b.toString('utf8'));if(p.id!==id)throw Error('Identidad incorrecta');return p}
  function list(){let names;try{names=readdirSync(dir)}catch(e){if(e.code==='ENOENT')return [];throw e}return names.filter(n=>n.endsWith('.json')&&idOk(n.slice(0,-5))).map(n=>summarize(get(n.slice(0,-5)))).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))}
- function save({name,filename,digest,parsed}){
- name=text(name,160);filename=text(filename,200);if(!name||!filename.toLowerCase().endsWith('.xlsx')||/[\\/]/.test(filename))throw Error('Nombre o archivo inválido');
- mkdirSync(dir,{recursive:true,mode:0o700});const id=randomUUID();const p={id,name,status:'IMPORTED',createdAt:new Date().toISOString(),source:{filename,sha256:digest,sheet:'EDT_Detalle',headerRow:parsed.headerRow},...parsed};
- const target=join(dir,id+'.json');const data=JSON.stringify(p);if(Buffer.byteLength(data)>32*1024*1024)throw Error('Proyecto demasiado grande');writeFileSync(target+'.tmp',data,{mode:0o600,flag:'wx'});renameSync(target+'.tmp',target);return p;
+ function save(input){
+ const p=buildProjectSnapshot(input);
+ mkdirSync(dir,{recursive:true,mode:0o700});
+ const target=join(dir,p.id+'.json');const data=JSON.stringify(p);writeFileSync(target+'.tmp',data,{mode:0o600,flag:'wx'});renameSync(target+'.tmp',target);return p;
  }
  return {get,list,save};
 }

@@ -2,11 +2,11 @@ import type {ProjectDetail,Integrations,PlannerState,PlanProposal,ScopedPlanProp
 
 export const PLANNING_PORT=Symbol('PLANNING_PORT');
 export interface PlanningPort {
- project(id:string):ProjectDetail;
- config(id:string):Integrations;
- get(id:string):PlannerState|null;
+ project(id:string):Promise<ProjectDetail>;
+ config(id:string):Promise<Integrations>;
+ get(id:string):Promise<PlannerState|null>;
  prepare(project:ProjectDetail,config:Integrations):Promise<PlannerState>;
- propose(project:ProjectDetail,config:Integrations,proposal:PlanProposal|ScopedPlanProposal):PlannerState;
+ propose(project:ProjectDetail,config:Integrations,proposal:PlanProposal|ScopedPlanProposal):Promise<PlannerState>;
  approve(project:ProjectDetail,config:Integrations,data:PlanReview):PlannerState;
  dispatch(project:ProjectDetail,config:Integrations):Promise<PlanningChannelResponse>;
  sync(project:ProjectDetail,config:Integrations):Promise<PlanningChannelResponse>;

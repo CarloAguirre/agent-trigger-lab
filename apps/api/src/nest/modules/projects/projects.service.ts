@@ -6,12 +6,12 @@ import {PROJECT_STORE,type ProjectStorePort} from './project-store.port.js';
 export class ProjectsService {
  private importing=false;
  constructor(@Inject(PROJECT_STORE) private readonly store:ProjectStorePort){}
- list():{projects:ProjectSummary[]} {
-  try{return {projects:this.store.list()};}
+ async list():Promise<{projects:ProjectSummary[]}> {
+  try{return {projects:await this.store.list()};}
   catch{throw new BadRequestException({error:'Invalid request or local state unavailable'});}
  }
- get(id:string):ProjectDetail {
-  try{return this.store.get(id);}
+ async get(id:string):Promise<ProjectDetail> {
+  try{return await this.store.get(id);}
   catch{throw new BadRequestException({error:'Invalid request or local state unavailable'});}
  }
  async importWorkbook(data:ProjectImportRequest):Promise<{project:ProjectSummary}> {

@@ -2,7 +2,7 @@ import type {ProjectDetail,ProjectSummary,ProjectImportRequest} from '@agent/con
 
 export const PROJECT_STORE=Symbol('PROJECT_STORE');
 export interface ProjectStorePort {
- list():ProjectSummary[];
- get(id:string):ProjectDetail;
+ list():Promise<ProjectSummary[]>;
+ get(id:string):Promise<ProjectDetail>;
  importWorkbook(data:ProjectImportRequest):Promise<ProjectSummary>;
 }

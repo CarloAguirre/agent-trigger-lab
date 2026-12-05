@@ -2,12 +2,12 @@ import type {GithubConfigRequest,ChatConfigRequest,PstackConfigRequest,Integrati
 
 export const INTEGRATION_STORE=Symbol('INTEGRATION_STORE');
 export interface IntegrationStorePort {
- get(id:string):Integrations;
+ get(id:string):Promise<Integrations>;
  repositories():Promise<RepositoryList>;
  options(repository:string):Promise<RepositoryOptions>;
  configureGithub(id:string,data:GithubConfigRequest):Promise<Integrations>;
- configureChat(id:string,data:ChatConfigRequest):Integrations;
- configurePstack(id:string,data:PstackConfigRequest):Integrations;
+ configureChat(id:string,data:ChatConfigRequest):Promise<Integrations>;
+ configurePstack(id:string,data:PstackConfigRequest):Promise<Integrations>;
  health():Promise<Health>;
 }
 export const PROJECT_ACCESS=Symbol('PROJECT_ACCESS');

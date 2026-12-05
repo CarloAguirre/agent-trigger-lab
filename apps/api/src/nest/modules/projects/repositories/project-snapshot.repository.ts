@@ -2,7 +2,8 @@ import {Injectable} from '@nestjs/common';
 import {InjectDataSource} from '@nestjs/typeorm';
 import {isDeepStrictEqual} from 'node:util';
 import {DataSource,EntityManager} from 'typeorm';
-import {ActivityScope,EdtImportStatus,type ProjectDetail,type Activity,type Stage} from '@agent/contracts';
+import {ActivityScope,EdtImportStatus,type ProjectDetail,type ProjectSummary,type Activity,type Stage} from '@agent/contracts';
+import {summarize} from '../../../../../src/project-workspace.mjs';
 import {ProjectEntity} from '../entities/project.entity.js';
 import {EdtImportEntity} from '../entities/edt-import.entity.js';
 import {EdtStageEntity} from '../entities/edt-stage.entity.js';
@@ -26,6 +27,19 @@ export class ProjectSnapshotRepository {
   return {id:project.id,name:project.name,status:project.status,createdAt:project.createdAt.toISOString(),
    source:{filename:source.filename,sha256:source.sha256,sheet:source.sheet,headerRow:source.headerRow},
    activities,stages,assumptions:source.assumptions,weekly:source.weekly,warnings:source.warnings,headerRow:source.headerRow};
+ }
+
+ async list():Promise<ProjectSummary[]>{
+  return this.database.transaction('REPEATABLE READ',async manager=>{
+   const projects=await manager.find(ProjectEntity,{select:{id:true,createdAt:true},order:{createdAt:'DESC',id:'ASC'}});
+   const summaries:ProjectSummary[]=[];
+   for(const project of projects){
+    const snapshot=await this.read(manager,project.id);
+    if(!snapshot)throw Error('Project snapshot disappeared');
+    summaries.push(summarize(snapshot));
+   }
+   return summaries;
+  });
  }
 
  get(id:string):Promise<ProjectDetail|null>{

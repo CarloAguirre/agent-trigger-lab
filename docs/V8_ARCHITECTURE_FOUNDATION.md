@@ -85,6 +85,13 @@ The project and activity IDs are preserved rather than regenerated. This increme
 - The CLI requires the local acc database and refuses to run while the default API/MCP ports are listening. This is an offline operator workflow, not a global lock against unrelated processes writing the source; keep services stopped throughout. Backups may contain private project content; keep them local and protect access (Windows ACLs are managed by the operator).
 - No reconstruction of overwritten historical plans: an execution that cannot match the current on-disk plan is rejected for manual reconciliation. Other legacy task stores are not imported. No cutover; JSON remains authoritative. Repeated identical imports are idempotent, but changed integration/project snapshots require explicit reconciliation, not automatic overwrite.
 
+## Increment 11: asynchronous service persistence boundary
+
+- Project, integration and planning service ports now return promises; orchestration awaits project/config/plan reads, retaining the existing synchronous runner engine selection and authorization checks. The JSON adapter is still the single operational source and is wrapped explicitly in bootstrap; this is not a split-source cutover.
+- Workbook parsing and project snapshot construction are separated from persistence. PostgresProjectStore implements the complete ProjectsModule port (list, detail and XLSX import) over TypeORM; list metrics reuse the same summary mapping. Database failures are sanitized and never fall back to file writes. The existing JSON importer uses the same parsing/snapshot construction.
+- Real PostgreSQL integration test resolves the adapter through Nest DI, verifies imported historical snapshots, real XLSX creation, metrics, missing IDs and no JSON writes on success or failure. No schema migration or new dependency.
+- The adapter is not wired into normal app startup yet: runner internals still call synchronous legacy stores, and integration/plan/execution live writes require current-state pointers and concurrency guarantees. Switch all project consumers together before enabling operational PostgreSQL; do not use dual writes or silent fallback.
+
 ## Next increments (not implemented)
 
 1. TypeScript internal adapters, response mappers and folder consolidation; add Swagger without exposing privileged routes. Retire historical compatibility only after parity.

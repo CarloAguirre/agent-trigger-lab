@@ -34,8 +34,14 @@ export async function createNestControl(options:Options={}){
  const general=createProjectRunner(stateRoot,runnerOptions);
  const compatibility=createControlHandler({...options,token:security.token,port,webOrigin,stateRoot,projectStore:store,integrationStore:integrations,plannerStore:planner,planningChannel:channel,legacyRunner:legacy,generalRunner:general,compatibilityOnly:true});
  const app=await NestFactory.create(AppModule.register({
-  list:()=>store.list(),get:id=>store.get(id),importWorkbook:data=>importProjectWorkbook(store,data)
- },integrations,{assertExists:id=>{store.get(id);}},{project:id=>store.get(id),config:id=>integrations.get(id),...planner,...channel},{project:id=>store.get(id),config:id=>integrations.get(id),plan:id=>planner.get(id),legacy,general},security),{bodyParser:false,logger:false,abortOnError:false});
+  list:async()=>store.list(),get:async id=>store.get(id),importWorkbook:data=>importProjectWorkbook(store,data)
+ },{
+  ...integrations,get:async id=>integrations.get(id),
+  configureChat:async(id,data)=>integrations.configureChat(id,data),
+  configurePstack:async(id,data)=>integrations.configurePstack(id,data),
+ },{assertExists:async id=>{store.get(id);}},{project:async id=>store.get(id),config:async id=>integrations.get(id),...planner,...channel,
+  get:async id=>planner.get(id),propose:async(p,c,data)=>planner.propose(p,c,data),approve:async(p,c,data)=>planner.approve(p,c,data)
+ },{project:async id=>store.get(id),config:async id=>integrations.get(id),plan:async id=>planner.get(id),legacy,general},security),{bodyParser:false,logger:false,abortOnError:false});
  try{
   app.useGlobalPipes(new ValidationPipe({
    whitelist:true,forbidNonWhitelisted:true,transform:true,

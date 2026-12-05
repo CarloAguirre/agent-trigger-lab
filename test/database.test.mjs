@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import ExcelJS from 'exceljs';
 import {randomUUID} from 'node:crypto';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -10,7 +11,9 @@ import {NestFactory} from '@nestjs/core';
 import {databaseOptions} from '../apps/api/dist/nest/database/database.options.js';
 import {DatabaseModule} from '../apps/api/dist/nest/database/database.module.js';
 import {ProjectSnapshotRepository} from '../apps/api/dist/nest/modules/projects/repositories/project-snapshot.repository.js';
-import {createProjects,parseEDT} from '../apps/api/src/project-workspace.mjs';
+import {PostgresProjectStore} from '../apps/api/dist/nest/modules/projects/repositories/postgres-project.store.js';
+import {ProjectsService} from '../apps/api/dist/nest/modules/projects/projects.service.js';
+import {createProjects,parseEDT,summarize} from '../apps/api/src/project-workspace.mjs';
 
 test('TypeORM options disable schema synchronization and destructive startup',()=>{
  const options=databaseOptions('postgresql://acc:fixture@127.0.0.1:5456/acc');
@@ -64,6 +67,34 @@ test('PostgreSQL migrations and Nest repository preserve immutable EDT snapshots
  assert.deepEqual(await repo.get(p.id),p);
  const rows=await db.query('SELECT count(*)::int AS count FROM "'+schema+'".acc_edt_activities');
  assert.equal(rows[0].count,4);
+ await t.test('async PostgreSQL project port serves existing snapshots and imports real XLSX without JSON writes',async()=>{
+  const pg=app.get(PostgresProjectStore),service=new ProjectsService(pg);
+  const listed=await service.list();
+  assert.deepEqual(new Map(listed.projects.map(p=>[p.id,p])),new Map([p,other].map(p=>[p.id,summarize(p)])));
+  assert.deepEqual(await service.get(p.id),p);
+  await assert.rejects(()=>service.get(randomUUID()),e=>e.getStatus()===400);
+  await assert.rejects(()=>service.get('invalid'),e=>e.getStatus()===400);
+  const wb=new ExcelJS.Workbook();
+  wb.addWorksheet('EDT_Detalle').addRows([
+   ['WBS','Tramo','Fase','Módulo','Submódulo','Actividad / entregable','Fuente','Perfil','Equipo Kora','Desarrollador Fullstack','HH base','Descripción específica'],
+   ['T01','A','Dev','M','S','Implementar','EDT','Desarrollador Fullstack','Desarrollo',5,5,'Demo']
+  ]);
+  const data={name:'PostgreSQL project',filename:'demo.xlsx',base64:Buffer.from(await wb.xlsx.writeBuffer()).toString('base64')};
+  await assert.rejects(()=>service.importWorkbook({...data,base64:'eA=='}),e=>e.getStatus()===400);
+  assert.equal((await service.list()).projects.length,2);
+  const created=await service.importWorkbook(data);
+  assert.equal(created.project.metrics.hours,5);
+  assert.equal((await service.get(created.project.id)).activities[0].wbs,'T01');
+  assert.equal((await service.list()).projects.length,3);
+  assert.equal(store.list().length,2);
+  // A failed DB write must be sanitized, not fall back to a file store.
+  const original=repo.saveSnapshot.bind(repo);
+  repo.saveSnapshot=async()=>{throw Error('private fixture SQL value');};
+  try{
+   await assert.rejects(()=>service.importWorkbook(data),e=>e.getStatus()===400&&!JSON.stringify(e.getResponse()).includes('private fixture'));
+  }finally{repo.saveSnapshot=original;}
+  assert.equal((await service.list()).projects.length,3);assert.equal(store.list().length,2);
+ });
  // Roll back only the random test schema, never the configured public schema.
  await db.undoLastMigration();await db.undoLastMigration();await db.undoLastMigration();assert.equal(await db.showMigrations(),true);
  assert.equal((await db.runMigrations()).length,3);

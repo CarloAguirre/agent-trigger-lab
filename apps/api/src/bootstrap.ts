@@ -10,7 +10,7 @@ import {createProjects} from './modules/projects/repositories/file-project.store
 import {importProjectWorkbook} from './modules/projects/services/project-import.service.js';
 import {createIntegrations} from './modules/integrations/repositories/file-integration.store.js';
 import {createPlanner} from './modules/planning/repositories/file-planner.store.js';
-import {createPlanningChannel} from '../src/planning-channel.mjs';
+import {createPlanningChannel} from './modules/planning/services/planning-channel.js';
 import {createRunner} from '../src/runner-v68.mjs';
 import {createProjectRunner} from '../src/project-runner.mjs';
 import {readActivation} from './database/storage-activation.js';

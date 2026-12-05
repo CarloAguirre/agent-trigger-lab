@@ -54,3 +54,20 @@ test('Planning domain, context and persistence use a single compiled implementat
  assert.equal(legacy.createPlanner,store.createPlanner);
  assert.throws(()=>domain.validatePlan({contextHash:'fixture',activities:[]},null),/Propuesta no coincide/);
 });
+
+test('Planning channel shares the compiled implementation and cancels a missing received proposal',async()=>{
+ const compiled=await import('../apps/api/dist/modules/planning/services/planning-channel.js');
+ const compat=await import('../apps/api/src/planning-channel.mjs');
+ assert.equal(compiled.createPlanningChannel,compat.createPlanningChannel);
+ assert.equal(compiled.callBridge,compat.callBridge);
+ const project={id:'12345678-1234-1234-1234-123456789abc',source:{sha256:'a'.repeat(64)},activities:[{id:'row5'}]};
+ const config={github:{repository:'Example/project',branch:'main',baseSha:'b'.repeat(40),workflow:{id:1,path:'.github/workflows/ci.yml'}}};
+ const state={phase:'CONTEXT_READY',context:{contextHash:'c'.repeat(64),activities:[{id:'row5'}]}};
+ const actions=[];
+ const channel=compiled.createPlanningChannel({get:async()=>state,propose:()=>assert.fail('Invalid proposal must not be persisted')},async request=>{
+  actions.push(request.action);
+  return request.action==='status'?{projectId:project.id,phase:'RECEIVED',contextHash:state.context.contextHash,expiresAt:Date.now()+60000}:null;
+ },{generic:true});
+ await assert.rejects(()=>channel.sync(project,config),/No se registró o confirmó la propuesta/);
+ assert.deepEqual(actions,['status','cancel']);
+});

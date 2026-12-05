@@ -162,3 +162,6 @@ Repository/ref/SHA and chat URL policies, GitHub read-only discovery, selection 
 
 ### Increment 22 — Planning domain and state
 Plan validation (including DAG and original JSON digest), context construction, state transitions and historical file storage now live in strict TypeScript under Planning. PostgreSQL repositories import the typed implementation directly; the MCP bridge still uses the same implementation through a forwarding module. Standalone MCP workspace launch builds the API first. The planning channel remains JavaScript for a separate increment. No changes to schema, approval semantics or methodology pin.
+
+### Increment 23 — Planning channel TypeScript
+The API-side MCP planning channel is compiled from strict TypeScript, with typed bridge requests, job responses and planner ports. Eligibility comes directly from the existing shared pilot and generic policies; the API no longer imports the MCP server module to obtain the pilot eligibility function. Existing dispatch, sync, cancel, validation-before-persistence and explicit plan approval semantics are retained. The HTTP endpoint and timeout are unchanged. The compatibility module only re-exports the compiled channel. No schema or runner authorization changes.

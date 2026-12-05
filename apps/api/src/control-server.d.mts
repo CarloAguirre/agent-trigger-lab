@@ -3,7 +3,7 @@ import type {ProjectStore} from './project-workspace.mjs';
 import type {IntegrationOptions,IntegrationStore} from './integrations.mjs';
 import type {PlannerStore} from './planner.mjs';
 import type {PlanningChannel,PlanningBridge} from './planning-channel.mjs';
-import type {LegacyRunnerEngine,GeneralRunnerEngine} from './runner-ports.mjs';
+import type {LegacyRunnerEngine,GeneralRunnerEngine} from './modules/orchestration/ports/runner-ports.js';
 export interface ControlOptions {
  token?:string;
  port?:number;

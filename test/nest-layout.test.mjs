@@ -71,3 +71,27 @@ test('Planning channel shares the compiled implementation and cancels a missing 
  await assert.rejects(()=>channel.sync(project,config),/No se registró o confirmó la propuesta/);
  assert.deepEqual(actions,['status','cancel']);
 });
+
+test('Runner infrastructure compiles once, drains actual promises and routes workspace details separately',async()=>{
+ const {createDrain}=await import('../apps/api/dist/modules/orchestration/infrastructure/runner-drain.js');
+ const legacyDrain=await import('../apps/api/src/runner-drain.mjs');
+ const {createFileRunnerStore}=await import('../apps/api/dist/modules/orchestration/repositories/file-runner.store.js');
+ const general=await import('../apps/api/src/project-runner.mjs');
+ assert.equal(createDrain,legacyDrain.createDrain);
+ assert.equal(createFileRunnerStore,general.createFileRunnerStore);
+ const drain=createDrain();let release,finished=false;
+ const pending=new Promise(resolve=>{release=resolve});
+ assert.equal(drain.track(pending),pending);
+ const waiting=drain.wait().then(()=>{finished=true});
+ await Promise.resolve();assert.equal(finished,false);
+ release();await waiting;assert.equal(finished,true);
+ const {createActivityBridge}=await import('../apps/api/dist/modules/orchestration/infrastructure/runner-transport.js');
+ const calls=[];
+ const bridge=createActivityBridge(async(url,init)=>{calls.push({url,method:init.method,data:JSON.parse(init.body)});return {ok:true,json:async()=>({phase:'NONE'})}});
+ assert.deepEqual(await bridge({action:'session-status',projectId:'fixture'}),{phase:'NONE'});
+ await bridge({action:'workspace-details',details:{projectId:'fixture'}});
+ assert.deepEqual(calls.map(x=>x.url),['http://127.0.0.1:8788/activity-v68','http://127.0.0.1:8788/workspace-details']);
+ assert.ok(calls.every(x=>x.method==='POST'));
+ const rejected=createActivityBridge(async()=>({ok:false}));
+ await assert.rejects(()=>rejected({action:'cancel',projectId:'fixture'}),/MCP no disponible/);
+});

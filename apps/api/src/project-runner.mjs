@@ -1,31 +1,17 @@
-import {execFile} from 'node:child_process';
-import {promisify,isDeepStrictEqual} from 'node:util';
+import {isDeepStrictEqual} from 'node:util';
 import {AsyncLocalStorage} from 'node:async_hooks';
-import {createDrain} from './runner-drain.mjs';
-import {mkdirSync,readFileSync,writeFileSync,renameSync} from 'node:fs';
-import {join} from 'node:path';
+import {createDrain} from '../dist/modules/orchestration/infrastructure/runner-drain.js';
+import {runGithubCli as ghDefault,createActivityBridge} from '../dist/modules/orchestration/infrastructure/runner-transport.js';
+import {createFileRunnerStore} from '../dist/modules/orchestration/repositories/file-runner.store.js';
+export {createFileRunnerStore};
 import {randomUUID} from 'node:crypto';
 import {projectEligible,isRepository,isProjectId,isSha,validPaths,genericChanges,selectGeneral} from '../../../packages/contracts/src/project-policy.mjs';
 import {validatePlan} from './planner.mjs';
 import {workspaceView} from '../../../packages/contracts/src/workspace-view.mjs';
 import {workspaceDetails,validWorkspaceDetails} from '../../../packages/contracts/src/workspace-details.mjs';
-const exec=promisify(execFile),fail=m=>{throw Error(m)},active=new Set(['PREPARING','WAITING_COMMIT','WAITING_CI']);
-const ghDefault=async a=>JSON.parse((await exec('gh',a,{timeout:20000,maxBuffer:4*1024*1024,windowsHide:true,env:{...process.env,GH_PROMPT_DISABLED:'1',GH_HOST:'github.com'}})).stdout);
-async function bridgeDefault(d){const r=await fetch('http://127.0.0.1:8788/'+(d.action==='workspace-details'?'workspace-details':'activity-v68'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d),signal:AbortSignal.timeout(5000)});if(!r.ok)fail('Canal MCP no disponible');return r.json()}
+const fail=m=>{throw Error(m)},active=new Set(['PREPARING','WAITING_COMMIT','WAITING_CI']);
+const bridgeDefault=createActivityBridge(fetch,'Canal MCP no disponible');
 const nextInfo=n=>n.task?{id:n.task.id,wbs:n.task.wbs,title:n.task.title,mode:n.task.mode,blockers:n.task.blockers}:null;
-// The file adapter is retained for the compatibility runtime only. The
-// engine uses the same asynchronous compare-and-swap port for both stores.
-export function createFileRunnerStore(root,engine=2){
- if(engine!==1&&engine!==2)fail('Motor inválido');
- const dir=join(root,engine===1?'runner-v68':'runner-v7');
- const path=id=>{if(!isProjectId(id))fail('Proyecto inválido');return join(dir,id+'.json')};
- function read(id){try{return JSON.parse(readFileSync(path(id),'utf8'))}catch(e){if(e.code==='ENOENT')return null;throw e}}
- return {read:async id=>read(id),write:async(previous,next)=>{
-  if(!isDeepStrictEqual(read(next.projectId),previous))fail('Estado de ejecución cambió');
-  mkdirSync(dir,{recursive:true,mode:0o700});const p=path(next.projectId),tmp=p+'.'+randomUUID()+'.tmp';
-  writeFileSync(tmp,JSON.stringify(next,null,2),{mode:0o600,flag:'wx'});renameSync(tmp,p);return next;
- }};
-}
 export function createProjectRunner(root,{planner,projects,integrations,storage=createFileRunnerStore(root),loadContext,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000}){
  const live=new Map(),timers=new Map(),tickets=new Map(),locks=new Set(),ticks=new Set(),generations=new Map(),queues=new Map(),stopping=new Set();
  const operation=new AsyncLocalStorage(),drain=createDrain();let closed=false,closing;

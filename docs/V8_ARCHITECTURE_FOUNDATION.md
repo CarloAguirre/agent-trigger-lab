@@ -165,3 +165,6 @@ Plan validation (including DAG and original JSON digest), context construction, 
 
 ### Increment 23 — Planning channel TypeScript
 The API-side MCP planning channel is compiled from strict TypeScript, with typed bridge requests, job responses and planner ports. Eligibility comes directly from the existing shared pilot and generic policies; the API no longer imports the MCP server module to obtain the pilot eligibility function. Existing dispatch, sync, cancel, validation-before-persistence and explicit plan approval semantics are retained. The HTTP endpoint and timeout are unchanged. The compatibility module only re-exports the compiled channel. No schema or runner authorization changes.
+
+### Increment 24 — Orchestration shared infrastructure
+Runner interfaces, promise drain, historical compare-and-swap file adapter, GitHub CLI transport and MCP activity transport are now strict TypeScript under Orchestration. Both unchanged JavaScript engine bodies consume these implementations; PostgreSQL runtime also uses the same transport. Fixed PostgreSQL runtime routing of optional workspace-details projections to the existing dedicated emitter endpoint instead of the activity endpoint. No new routes, permissions, migration, state-machine transitions or GitHub commands. Existing compatibility exports retain their identity.

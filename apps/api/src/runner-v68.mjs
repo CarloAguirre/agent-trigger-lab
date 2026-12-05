@@ -1,19 +1,18 @@
-import {execFile} from 'node:child_process';
-import {promisify,isDeepStrictEqual} from 'node:util';
+import {isDeepStrictEqual} from 'node:util';
 import {AsyncLocalStorage} from 'node:async_hooks';
-import {createDrain} from './runner-drain.mjs';
-import {createFileRunnerStore} from './project-runner.mjs';
+import {createDrain} from '../dist/modules/orchestration/infrastructure/runner-drain.js';
+import {runGithubCli as ghDefault,createActivityBridge} from '../dist/modules/orchestration/infrastructure/runner-transport.js';
+import {createFileRunnerStore} from '../dist/modules/orchestration/repositories/file-runner.store.js';
 import {randomUUID} from 'node:crypto';
 import ts from 'typescript';
 import {eligiblePilot,PILOT_EDT,pilotBase} from '../../../packages/contracts/src/pilot-targets.mjs';
 import {validatePlan} from './planner.mjs';
 import {stages,allowedChanges,nextTask,reviewableBlockers,validateDependencyReview} from '../../mcp/src/taskflow-scope.mjs';
-const exec=promisify(execFile),file='packages/contracts/src/index.ts';
+const file='packages/contracts/src/index.ts';
 const active=new Set(['PREPARING','WAITING_COMMIT','WAITING_CI']);
 const sha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x);
 const fail=m=>{throw Error(m)};
-const ghDefault=async args=>JSON.parse((await exec('gh',args,{timeout:20000,maxBuffer:4*1024*1024,windowsHide:true,env:{...process.env,GH_PROMPT_DISABLED:'1',GH_HOST:'github.com'}})).stdout);
-async function bridgeDefault(data){const r=await fetch('http://127.0.0.1:8788/activity-v68',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(5000)});if(!r.ok)fail('MCP no disponible');return r.json()}
+const bridgeDefault=createActivityBridge();
 export function verifyContracts(source){
  if(typeof source!=='string'||source.length>12000)return false;
  const f=ts.createSourceFile('index.ts',source,ts.ScriptTarget.ES2022,true);

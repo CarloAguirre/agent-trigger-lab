@@ -3,6 +3,7 @@ import {DataSource} from 'typeorm';
 import {DatabaseModule} from './database.module.js';
 import {assertActivated} from './storage-activation.js';
 import {RuntimeLease} from './runtime-lease.js';
+import {createActivityBridge} from '../modules/orchestration/infrastructure/runner-transport.js';
 import {PostgresProjectStore} from '../modules/projects/repositories/postgres-project.store.js';
 import {CurrentProjectStateRepository} from '../modules/projects/repositories/current-project-state.repository.js';
 import {CurrentExecutionStateRepository} from '../modules/orchestration/repositories/current-execution-state.repository.js';
@@ -15,10 +16,6 @@ import {createPlanningChannel,callBridge} from '../modules/planning/services/pla
 import type {ControlOptions} from '../../src/control-server.mjs';
 
 type Options=Pick<ControlOptions,'integrationOptions'|'runnerOptions'|'planningBridge'>&{url:string;schema?:string;requireActivation?:boolean;stateRoot:string;onOwnershipLost:()=>void};
-async function defaultActivityBridge(data:Record<string,unknown>){
- const res=await fetch('http://127.0.0.1:8788/activity-v68',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(5000)});
- if(!res.ok)throw Error('MCP no disponible');return res.json();
-}
 export async function createPostgresRuntime(options:Options){
  const context=await NestFactory.createApplicationContext(DatabaseModule.register(options.url,options.schema),{logger:false,abortOnError:false});
  const db=context.get(DataSource);
@@ -31,7 +28,7 @@ export async function createPostgresRuntime(options:Options){
   const projects=context.get(PostgresProjectStore),current=context.get(CurrentProjectStateRepository),executions=context.get(CurrentExecutionStateRepository);
   const integrations=new PostgresIntegrationStore(current,options.integrationOptions);
   const planner=new PostgresPlannerStore(current,{...options.integrationOptions,generic:true});
-  const rawActivity=options.runnerOptions?.bridge??defaultActivityBridge,rawPlanning=options.planningBridge??callBridge;
+  const rawActivity=options.runnerOptions?.bridge??createActivityBridge(),rawPlanning=options.planningBridge??callBridge;
   const owned=lease;
   const activityBridge=async (data:Record<string,unknown>)=>{
    if(data.action==='start'||data.action==='session-reset')owned.assertOwned();

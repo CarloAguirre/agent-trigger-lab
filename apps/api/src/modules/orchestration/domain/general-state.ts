@@ -6,7 +6,7 @@ export type ReviewedPlannerState=PlannerState&{plan:ValidatedPlan};
 function fail(message:string):never{throw Error(message)}
 export function verifyReviewedPlan(project:ProjectDetail,config:Integrations,p:PlannerState|null,s:GeneralRunnerState|null):ReviewedPlannerState{
  const g=config.github,c=p?.context;
- if(!g||!projectEligible(project,g)||!g.permissions?.push||c?.schema!==2||p.phase!=='PLAN_REVIEWED'||!p.plan||c.projectId!==project.id||c.edtSha!==project.source.sha256||c.repository.name!==g.repository||c.repository.branch!==g.branch||c.repository.sha!==g.baseSha||c.repository.workflow.id!==g.workflow.id||c.repository.workflow.path!==g.workflow.path||p.pstackRef!==config.pstack?.ref||c.methodology.repository!==config.pstack?.repository)fail('Plan no revisado, permisos insuficientes o configuración modificada');
+ if(!p||!g||!projectEligible(project,g)||!g.permissions?.push||c?.schema!==2||p.phase!=='PLAN_REVIEWED'||!p.plan||c.projectId!==project.id||c.edtSha!==project.source.sha256||c.repository.name!==g.repository||c.repository.branch!==g.branch||c.repository.sha!==g.baseSha||c.repository.workflow.id!==g.workflow.id||c.repository.workflow.path!==g.workflow.path||p.pstackRef!==config.pstack?.ref||c.methodology.repository!==config.pstack?.repository)fail('Plan no revisado, permisos insuficientes o configuración modificada');
  validatePlan(c,{contextHash:c.contextHash,activities:p.plan.activities});
  if(s&&(s.repository!==g.repository||s.baseBranch!==g.branch||s.base!==g.baseSha||s.workflowId!==g.workflow.id||s.workflowPath!==g.workflow.path||s.branch!=='experiment/project-'+project.id||s.proposalHash!==p.plan.proposalHash))fail('Configuración o plan cambió; no se reanudará');
  return p as ReviewedPlannerState;

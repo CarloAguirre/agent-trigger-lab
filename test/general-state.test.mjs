@@ -13,6 +13,7 @@ test('General durable state preserves schema and audit; reviewed plan binding re
  const s=initialGeneralState(project,github,hash,id,now);
  assert.equal(s.schema,2);assert.equal(s.branch,'experiment/project-'+id);
  assert.equal(verifyReviewedPlan(project,config,p,s),p);
+ assert.throws(()=>verifyReviewedPlan(project,config,null,s),/Plan no revisado/);
  assert.throws(()=>verifyReviewedPlan(project,config,{...p,phase:'AWAITING_REVIEW'},s),/Plan no revisado/);
  assert.throws(()=>verifyReviewedPlan(project,config,p,{...s,proposalHash:'wrong'}),/Configuración o plan cambió/);
  const next=transitionGeneral(s,'HUMAN_REQUIRED',{message:'Review'},now);

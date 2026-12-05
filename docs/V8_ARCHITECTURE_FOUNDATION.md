@@ -35,9 +35,16 @@ Base: v7.4, stabilized before refactoring. Work only on the isolated architectur
 - Raw shape checks retain the existing body limit and reject additional keys, including nested review keys, before DTO transformation. No extra lock blocks Stop, no new authorizations or automatic retries.
 - HTTP regression uses real runner and in-process bridge with fake GitHub responses and synthetic projects only. Includes no unapproved general run, ticket gating, CI failure/repair, human checkpoint, and legacy selection compatibility.
 
+## Increment 6: native NestJS HTTP and security
+
+- Normal startup now listens through Nest's own HTTP server (loopback only), with local security middleware for every request, global injected session guard for controller routes, and a global sanitized exception filter. Host/Origin, timing-safe bearer checks, same-origin POST, security headers, exact route matching and raw payload limits stay in force. No public CORS or proxy trust.
+- Extracted the previous server's handler/lifecycle; the normal Nest listener uses it solely for the legacy shell, assets, historical task API and invalid-route/method responses. Its compatibility-only mode rejects migrated project actions instead of falling back to old business handlers. The historical direct entrypoint remains available with its original protections.
+- One instance per runner, planner and integration store; shutdown closes both engines. No new ports or authorization permissions. Existing raw parsers and JSON adapters remain pending consolidation.
+- Regression tests verify Nest owns the listener, middleware/guard and legacy security, exact paths and methods, headers, error sanitization, and confirmed historical task delegation using a fake runner.
+
 ## Next increments (not implemented)
 
-1. Migrate remaining NestJS modules, DTOs and response mappers; move local security boundary into Nest and add Swagger without exposing privileged routes. Retire compatibility only after parity.
+1. TypeScript internal adapters, response mappers and folder consolidation; add Swagger without exposing privileged routes. Retire historical compatibility only after parity.
 2. TypeORM/PostgreSQL via Docker Compose; versioned migrations, synchronize false, persistence interfaces and a tested idempotent JSON importer with backup/reconciliation. Preserve existing plan hashes and execution history. Do not persist live tickets/credentials as plaintext.
 3. Incremental React TSX migration with full strict typecheck and shared Desktop bundle; preserve legacy fallback and verify the actual host separately.
 4. Remaining MCP/contract TypeScript migration and architecture boundary checks, then resume handoff roadmap (hierarchical planning, secure Workspace approval/Play, handoff, multi-agent).

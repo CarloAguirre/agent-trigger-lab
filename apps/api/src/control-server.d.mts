@@ -18,6 +18,10 @@ export interface ControlOptions {
  legacyRunner?:LegacyRunnerEngine;
  generalRunner?:GeneralRunnerEngine;
  runnerOptions?:{bridge?:(data:Record<string,unknown>)=>Promise<unknown>;interval?:number};
+ compatibilityOnly?:boolean;
+ runner?:(args:string[])=>Promise<unknown>;
  projectRoutes?:(req:IncomingMessage,res:ServerResponse)=>boolean;
 }
 export function createControl(options?:ControlOptions):{server:Server;token:string;origin:string};
+
+export function createControlHandler(options?:ControlOptions):{handle:(req:IncomingMessage,res:ServerResponse)=>Promise<unknown>;close:()=>void;token:string;origin:string};

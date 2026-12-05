@@ -23,7 +23,7 @@ const same=(a,b)=>typeof a==='string'&&Buffer.byteLength(a)===Buffer.byteLength(
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
 function readState(path){const b=readFileSync(path);if(b.length>1048576)throw Error('State too large');return JSON.parse(b.toString('utf8'));}
-export function createControl({token=randomBytes(32).toString('hex'),port=8790,webOrigin=null,stateRoot=join(homedir(),'.agent-trigger-lab'),integrationOptions={},integrationStore,projectStore,plannerStore,planningChannel,legacyRunner,generalRunner,projectRoutes,runner=async(args)=>exec(process.execPath,[join(root,'scripts/repair-v62.mjs'),...args],{cwd:root,timeout:150000,maxBuffer:1024*1024,windowsHide:true,env:{...process.env,GH_PROMPT_DISABLED:'1'}})}={}){
+export function createControlHandler({token=randomBytes(32).toString('hex'),port=8790,webOrigin=null,stateRoot=join(homedir(),'.agent-trigger-lab'),integrationOptions={},integrationStore,projectStore,plannerStore,planningChannel,legacyRunner,generalRunner,projectRoutes,compatibilityOnly=false,runner=async(args)=>exec(process.execPath,[join(root,'scripts/repair-v62.mjs'),...args],{cwd:root,timeout:150000,maxBuffer:1024*1024,windowsHide:true,env:{...process.env,GH_PROMPT_DISABLED:'1'}})}={}){
  if(!hash(token)||!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid control configuration');
  if(webOrigin!==null&&webOrigin!==WEB_ORIGIN)throw Error('Invalid web origin');
  const origin='http://127.0.0.1:'+port,host='127.0.0.1:'+port,busy=new Set();const allowed=new Set([origin,...(webOrigin?[webOrigin]:[])]);
@@ -39,7 +39,7 @@ export function createControl({token=randomBytes(32).toString('hex'),port=8790,w
  }
  async function body(req){if(req.headers['content-type']!=='application/json')throw Error('Expected JSON');let n=0,parts=[];for await(const c of req){n+=c.length;if(n>150000)throw Error('Payload too large');parts.push(c)}return JSON.parse(Buffer.concat(parts).toString('utf8'))}
  function send(res,status,value){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(value))}
- const server=http.createServer(async(req,res)=>{
+ const handle=async(req,res)=>{
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');
  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
  if(req.headers.host!==host||(req.headers.origin&&!allowed.has(req.headers.origin)))return send(res,403,{error:'Local origin required'});
@@ -56,6 +56,12 @@ export function createControl({token=randomBytes(32).toString('hex'),port=8790,w
  if(req.method==='POST'&&!allowed.has(req.headers.origin))return send(res,403,{error:'Same-origin action required'});
  try{
  if(projectRoutes?.(req,res))return;
+ if(compatibilityOnly&&req.url.startsWith('/api/projects')){
+ const integration=/^\/api\/projects\/[a-f0-9-]{36}\/integrations(?:\/(github|chat|pstack|health|repositories|options))?$/;
+ const protectedRoute=/^\/api\/projects\/[a-f0-9-]{36}\/(?:runner(?:\/(start|stop|resume|review-dependencies|resolve-human|repair))?|planner(?:\/(context|proposal|approve))?|planning-channel\/(dispatch|sync|cancel))$/;
+ if(integration.test(req.url)||protectedRoute.test(req.url))return send(res,405,{error:integration.test(req.url)?'Operación de integración no admitida':'Operación no admitida'});
+ return send(res,404,{error:'Unknown route'});
+ }
  const executionMatch=req.url.match(/^\/api\/projects\/([a-f0-9-]{36})\/runner(?:\/(start|stop|resume|review-dependencies|resolve-human|repair))?$/);
  if(executionMatch){
  const [,id,action]=executionMatch;const project=projects.get(id);const engine=general.get(id)||(!execution.get(id)&&planner.get(id)?.context?.schema===2)?general:execution;
@@ -130,10 +136,17 @@ export function createControl({token=randomBytes(32).toString('hex'),port=8790,w
  catch(e){console.error('[CONTROL] operation stopped:',id,action);return send(res,409,{error:'Operation stopped. Refresh state; inspect the local CLI before retrying. Do not repeat ambiguous publication.'})}
  finally{busy.delete(id);if(temp)rmSync(temp,{recursive:true,force:true})}
  }catch(e){return send(res,400,{error:'Invalid request or local state unavailable'})}
- });
- server.on('close',()=>{execution.close();general.close()});
+ };
+ let closed=false;
+ function close(){if(closed)return;closed=true;execution.close();general.close()}
+ return {handle,close,token,origin};
+}
+export function createControl(options={}){
+ const control=createControlHandler(options);
+ const server=http.createServer(control.handle);
+ server.once('close',control.close);
  server.requestTimeout=150000;
- return {server,token,origin};
+ return {server,token:control.token,origin:control.origin};
 }
 export function startControl({port=8790,webOrigin=null}={}){
  const {server,token,origin}=createControl({port,webOrigin});

@@ -113,6 +113,12 @@ test('Nest runner retains legacy record selection without general authorization 
  const {server}=await createNestControl({stateRoot,token:'a'.repeat(64),integrationOptions:{gh:async()=>{throw Error('No live reads');}},runnerOptions:{bridge:async()=>{throw Error('No live bridge');}}});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  t.after(async()=>{await new Promise(r=>server.close(r));rmSync(stateRoot,{recursive:true,force:true});});
- const r=await fetch('http://127.0.0.1:'+server.address().port+'/api/projects/'+project.id+'/runner',{headers:{Host:'127.0.0.1:3000',Authorization:'Bearer '+'a'.repeat(64)}});
- assert.equal(r.status,200);const data=await r.json();assert.deepEqual(data.runner,record);assert.equal(data.session,'NONE');assert.equal(data.ticket,undefined);
+ // Node fetch may replace Host with the ephemeral listener port. Use the
+ // same explicit Host HTTP client as the other local-boundary tests.
+ const {status,data}=await new Promise((resolve,reject)=>{
+  const req=http.request({hostname:'127.0.0.1',port:server.address().port,path:'/api/projects/'+project.id+'/runner',headers:{Host:'127.0.0.1:3000',Authorization:'Bearer '+'a'.repeat(64)}},res=>{
+   let raw='';res.on('data',c=>raw+=c);res.on('end',()=>resolve({status:res.statusCode,data:JSON.parse(raw)}));
+  });req.on('error',reject);req.end();
+ });
+ assert.equal(status,200);assert.deepEqual(data.runner,record);assert.equal(data.session,'NONE');assert.equal(data.ticket,undefined);
 });

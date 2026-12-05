@@ -8,7 +8,7 @@ import {PORTS,WEB_ORIGIN} from '@agent/contracts';
 import {createControlHandler,type ControlOptions} from '../src/control-server.mjs';
 import {createProjects} from './modules/projects/repositories/file-project.store.js';
 import {importProjectWorkbook} from './modules/projects/services/project-import.service.js';
-import {createIntegrations} from '../src/integrations.mjs';
+import {createIntegrations} from './modules/integrations/repositories/file-integration.store.js';
 import {createPlanner} from '../src/planner.mjs';
 import {createPlanningChannel} from '../src/planning-channel.mjs';
 import {createRunner} from '../src/runner-v68.mjs';

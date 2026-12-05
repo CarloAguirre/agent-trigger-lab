@@ -31,3 +31,15 @@ test('XLSX import runs the compiled TypeScript worker and parser without changin
  assert.match(source,/--max-old-space-size=256/);
  await assert.rejects(()=>compiled.readEDTSheets(Buffer.from('not an xlsx')),/XLSX inválido/);
 });
+
+test('Integrations uses typed shared policy, operations and the legacy adapter re-exports',async()=>{
+ const policy=await import('../apps/api/dist/modules/integrations/domain/integration-policy.js');
+ const operations=await import('../apps/api/dist/modules/integrations/services/integration-operations.js');
+ const adapter=await import('../apps/api/dist/modules/integrations/repositories/file-integration.store.js');
+ const legacy=await import('../apps/api/src/integrations.mjs');
+ assert.equal(legacy.chatUrl,policy.chatUrl);
+ assert.equal(legacy.createIntegrationOperations,operations.createIntegrationOperations);
+ assert.equal(legacy.createIntegrations,adapter.createIntegrations);
+ const broken=operations.createIntegrationOperations({gh:async args=>args[1]==='user'?{login:'fixture'}:[{full_name:'Example/project'}]});
+ await assert.rejects(()=>broken.repositories(),/Respuesta GitHub inesperada/);
+});

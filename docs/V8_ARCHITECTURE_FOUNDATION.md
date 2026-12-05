@@ -156,3 +156,6 @@ EDT normalization, snapshot creation and project metrics are implemented in stri
 
 ### Increment 20 — XLSX infrastructure in strict TypeScript
 The XML parser and isolated worker are now under Projects/infrastructure, and the import service invokes the compiled worker directly. Original compatibility paths forward to the compiled implementation. Namespace-aware parsing, DTD rejection, allowed relationships, compressed/decompressed size caps, depth/row/column limits, formula cached-value requirements and subprocess memory/time limits remain in effect. No database or authorization changes.
+
+### Increment 21 — Integrations TypeScript domain
+Repository/ref/SHA and chat URL policies, GitHub read-only discovery, selection resolution, local health checks and the historical file adapter are now strict TypeScript. Both PostgreSQL and compatibility adapters consume one implementation. Unknown external JSON is narrowed before projection; malformed repository metadata and active workflow metadata fail closed instead of creating incomplete configuration. No new GitHub write commands, network destinations, session permissions, migrations or schema changes.

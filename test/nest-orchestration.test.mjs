@@ -122,3 +122,21 @@ test('Nest runner retains legacy record selection without general authorization 
  });
  assert.equal(status,200);assert.deepEqual(data.runner,record);assert.equal(data.session,'NONE');assert.equal(data.ticket,undefined);
 });
+
+test('async orchestration port does not require a planner lookup to stop a recorded execution',async()=>{
+ const {OrchestrationService}=await import('../apps/api/dist/nest/modules/orchestration/orchestration.service.js');
+ for(const generalRecord of [true,false]){
+  const id='fixture',record={projectId:id,phase:'WAITING_COMMIT'},stopped={...record,phase:'STOPPED'};
+  let stopCalls=0;
+  const existing={get:()=>record,stopConfirmed:async()=>{stopCalls++;return stopped;}};
+  const absent={get:()=>null};
+  const service=new OrchestrationService({
+   project:async()=>({id}),
+   config:async()=>{throw Error('Stop must not load integration configuration');},
+   plan:async()=>{throw Error('Existing execution must not require planner lookup');},
+   general:generalRecord?existing:absent,legacy:generalRecord?absent:existing,
+  });
+  assert.deepEqual(await service.stop(id),{runner:stopped});
+  assert.equal(stopCalls,1);
+ }
+});

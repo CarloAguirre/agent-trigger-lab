@@ -11,8 +11,7 @@ export class OrchestrationService {
    const project=await this.port.project(id);
    const {general,legacy}=this.port;
    // Preserve the existing engine selection and historical records.
-   const plan=await this.port.plan(id);
-   const engine=general.get(id)||(!legacy.get(id)&&plan?.context?.schema===2)?general:legacy;
+   const engine=general.get(id)||(!legacy.get(id)&&(await this.port.plan(id))?.context?.schema===2)?general:legacy;
    return {project,engine};
   }catch{throw new BadRequestException({error:'Invalid request or local state unavailable'});}
  }

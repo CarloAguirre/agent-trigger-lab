@@ -1,2 +1,2 @@
-import type {RunnerOptions,LegacyRunnerEngine} from './runner-ports.mjs';
-export function createRunner(root:string,options:RunnerOptions):LegacyRunnerEngine;
+import type {RunnerOptions,GeneralRunnerOptions,LegacyRunnerEngine} from './runner-ports.mjs';
+export function createRunner(root:string,options:RunnerOptions|GeneralRunnerOptions):LegacyRunnerEngine;

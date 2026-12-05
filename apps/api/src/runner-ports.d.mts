@@ -30,8 +30,11 @@ export interface GeneralRunnerEngine extends Omit<RunnerEngine,'get'|'getTicket'
  repair(project:ProjectDetail,config:Integrations):Promise<RunnerActionResponse>;
  resolveHuman(project:ProjectDetail,config:Integrations,data:ResolveHumanRequest):Promise<RunnerState>;
 }
-export interface LegacyRunnerEngine extends RunnerEngine {
- reviewDependencies(project:ProjectDetail,config:Integrations,data:ReviewDependenciesRequest):RunnerState;
+export interface LegacyRunnerEngine extends Omit<RunnerEngine,'get'|'getTicket'|'close'> {
+ get(id:string):Promise<RunnerState|null>;
+ getTicket(id:string):Promise<string|undefined>;
+ close():Promise<void>;
+ reviewDependencies(project:ProjectDetail,config:Integrations,data:ReviewDependenciesRequest):Promise<RunnerState>;
 }
 
 export interface RunnerFence {version:number;revisionHash:string}

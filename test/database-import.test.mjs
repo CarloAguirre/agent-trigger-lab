@@ -13,7 +13,9 @@ import {inspectHistoricalSource} from '../apps/api/dist/nest/database/historical
 import {ProjectSnapshotRepository} from '../apps/api/dist/nest/modules/projects/repositories/project-snapshot.repository.js';
 import {createProjectRunner} from '../apps/api/src/project-runner.mjs';
 import {createActivityBridge} from '../apps/mcp/src/activity-bridge.mjs';
-import {PostgresRunnerStore} from '../apps/api/dist/nest/modules/orchestration/repositories/postgres-runner.store.js';
+import {createRunner} from '../apps/api/src/runner-v68.mjs';
+import {PILOT_EDT,PILOT_SHA} from '../packages/contracts/src/pilot-targets.mjs';
+import {PostgresRunnerStore,PostgresPilotRunnerStore} from '../apps/api/dist/nest/modules/orchestration/repositories/postgres-runner.store.js';
 import {CurrentExecutionStateRepository} from '../apps/api/dist/nest/modules/orchestration/repositories/current-execution-state.repository.js';
 import {CurrentProjectStateRepository} from '../apps/api/dist/nest/modules/projects/repositories/current-project-state.repository.js';
 import {PostgresIntegrationStore} from '../apps/api/dist/nest/modules/integrations/repositories/postgres-integration.store.js';
@@ -76,6 +78,52 @@ test('historical import diagnostic rolls back, explicit digest backs up and comm
  assert.equal(await projects.get(second.project.id),null);
  assert.deepEqual(await projects.get(id),f.project);
  assert.equal(inspectHistoricalSource(root).digest,conflicting.digest);
+ await t.test('pilot runner persists its fixed scope and CI in PostgreSQL without touching legacy JSON',async()=>{
+  const separate=mkdtempSync(join(tmpdir(),'acc-pg-pilot-'));let runner;
+  try{
+   const rows=['T01.001','T02.001','T02.002','T02.003','T03.001','T03.002'];
+   const parsed=parseEDT({EDT_Detalle:[
+    ['WBS','Tramo','Fase','Módulo','Submódulo','Actividad / entregable','Fuente','Perfil','Equipo Kora','Dev','QA','HH base','Descripción específica'],
+    ...rows.map(wbs=>[wbs,'A','Dev','M','S',wbs,'EDT','Dev','Desarrollo',5,0,5,'Código'])
+   ]},PILOT_EDT);
+   const project=createProjects(separate).save({name:'Synthetic pilot',filename:'pilot.xlsx',digest:PILOT_EDT,parsed});
+   const id=project.id,at=new Date().toISOString(),repository='CarloAguirre/agent_test_app',workflow={id:123,name:'CI',path:'.github/workflows/ci.yml'};
+   const config={github:{repository,branch:'main',baseSha:PILOT_SHA,branchProtected:false,workflow,permissions:{pull:true,push:true,admin:false},login:'fixture',checkedAt:at},chat:{url:'https://chatgpt.com/c/12345678-abcd',configuredAt:at},pstack:{repository:methodology.repository,ref:methodology.commit,configuredAt:at}};
+   const ctx={schema:1,projectId:id,projectName:project.name,edtSha:PILOT_EDT,repository:{name:repository,branch:'main',sha:PILOT_SHA,workflow,paths:['packages/contracts/src/index.ts']},methodology,activities:project.activities.map(({id,wbs,row,title,role,scope,stage,description})=>({id,wbs,row,title,role,scope,stage,description})),assumptions:project.assumptions,stages:project.stages};
+   ctx.contextHash=hash(ctx);
+   const plan=validatePlan(ctx,{contextHash:ctx.contextHash,activities:project.activities.map((a,i)=>({id:a.id,mode:i?'HUMAN':'AGENT',objective:'Implement',dependencies:i?[project.activities[i-1].id]:[],acceptance:['CI passes'],validation:'CI',blockers:[],principles:['prove-it-works']}))});
+   const planner={phase:'AWAITING_REVIEW',context:ctx,plan,pstackRef:config.pstack.ref,chatUrl:config.chat.url,createdAt:at};
+   for(const [dir,value] of [['integrations-v65',config],['planner-v66',planner]]){mkdirSync(join(separate,dir));writeFileSync(join(separate,dir,id+'.json'),JSON.stringify(value));}
+   const inventory=inspectHistoricalSource(separate);await service.run(separate,inventory.digest);
+   const adapter=app.get(PostgresPilotRunnerStore),current=app.get(CurrentProjectStateRepository),runs=app.get(CurrentExecutionStateRepository),b=createActivityBridge(),calls=[];
+   const branch='experiment/taskflow-'+id,head='b'.repeat(40),blob='c'.repeat(40),file='packages/contracts/src/index.ts';let remote=PILOT_SHA;
+   const source="export interface HealthResponse {status:'ok'}\nexport interface Task {id:string;title:string;completed:boolean}\n/** title after trim, max 120 */\nexport interface CreateTaskDto {title:string}";
+   const gh=async args=>{calls.push(args);const p=args[1];
+    if(p.endsWith('/branches/main'))return {commit:{sha:PILOT_SHA}};
+    if(p.endsWith('/actions/workflows/123'))return {...workflow,state:'active'};
+    if(p.endsWith('/git/refs'))return {ref:'refs/heads/'+branch,object:{sha:PILOT_SHA}};
+    if(p.includes('/branches/'))return {commit:{sha:remote}};
+    if(p.endsWith('/commits/'+head))return {sha:head,parents:[{sha:PILOT_SHA}],files:[{filename:file,status:'modified',sha:blob}]};
+    if(p.includes('/contents/'))return {encoding:'base64',content:Buffer.from(source).toString('base64'),sha:blob};
+    if(p.includes('/runs?'))return {workflow_runs:[{id:123,head_sha:head,head_branch:branch,workflow_id:123,event:'push',run_attempt:1,status:'completed',conclusion:'success'}]};
+    if(p.includes('/jobs?'))return {jobs:[{head_sha:head,conclusion:'success',name:'validate',steps:['Install','Build workspaces','Test'].map(name=>({name,conclusion:'success'}))}]};
+    throw Error('Unexpected simulated call');
+   };
+   const options={storage:adapter,loadContext:id=>adapter.loadContext(id),projects:{get:async()=>project},integrations:{get:async id=>(await current.get(id)).integrations},planner:{get:async id=>(await current.get(id)).planner},gh,bridge:async d=>b.admin(d),interval:15,sequence:true};
+   runner=createRunner(separate,options);
+   const started=await runner.start(project,config);assert.equal(started.runner.phase,'WAITING_COMMIT');
+   assert.equal((await runs.get(id,1)).state.phase,'WAITING_COMMIT');assert.equal(await runs.get(id,2),null);
+   await runner.stopConfirmed(id);assert.equal(await runner.getTicket(id),undefined);assert.throws(()=>b.claim(started.ticket));
+   await runner.close();runner=createRunner(separate,options);
+   const retry=await runner.resume(project,config);assert.notEqual(retry.ticket,started.ticket);
+   assert.equal(b.claim(retry.ticket).branch,branch);remote=head;
+   let final;for(let i=0;i<200;i++){final=await runner.get(id);if(final.phase==='HUMAN_REQUIRED')break;if(final.phase==='BLOCKED')throw Error(final.message);await new Promise(r=>setTimeout(r,15));}
+   assert.equal(final.phase,'HUMAN_REQUIRED');assert.equal(final.history[0].commit,head);assert.equal(final.history[0].contractVerified,true);
+   assert.equal(calls.filter(a=>a.includes('POST')).length,1);assert.equal(await runner.getTicket(id),undefined);
+   assert.equal(inspectHistoricalSource(separate).digest,inventory.digest);assert.equal(existsSync(join(separate,'runner-v68')),false);
+   assert.equal(Object.hasOwn((await runs.get(id,1)).state,'reviewCandidates'),false);
+  }finally{if(runner)await runner.close();rmSync(separate,{recursive:true,force:true});}
+ });
  await t.test('general runner consumes asynchronous PostgreSQL state without restoring sessions or writing JSON',async()=>{
   // Use a separate imported fixture, so the existing pointer regression keeps
   // its original version-zero assumptions.

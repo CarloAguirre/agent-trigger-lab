@@ -33,18 +33,18 @@ function harness(t,{failure=false,wrongPath=false,wrongRun=false}={}){
  if(p.includes('/jobs?'))return {jobs:[{head_sha:head,conclusion:'success',name:'validate',steps:['Install','Build workspaces','Test'].map(name=>({name,conclusion:'success'}))}]};
  throw Error('Unexpected path '+p)};
  const r=createRunner(root,{planner:{get:()=>state},projects:{get:()=>project},integrations:{get:()=>config},gh,bridge:async d=>bridge.admin(d),interval:5});
- t.after(()=>{r.close();rmSync(root,{recursive:true,force:true})});
+ t.after(async()=>{await r.close();rmSync(root,{recursive:true,force:true})});
  return {r,calls,bridge,push:()=>remote=head};
 }
-async function terminal(r){for(let n=0;n<100;n++){const s=r.get(id);if(s&&!['WAITING_COMMIT','WAITING_CI','PREPARING'].includes(s.phase))return s;await new Promise(x=>setTimeout(x,10))}throw Error('Runner did not terminate')}
+async function terminal(r){for(let n=0;n<100;n++){const s=await r.get(id);if(s&&!['WAITING_COMMIT','WAITING_CI','PREPARING'].includes(s.phase))return s;await new Promise(x=>setTimeout(x,10))}throw Error('Runner did not terminate')}
 test('v6.8 creates one scoped branch, claims context once and observes matched commit and CI',async t=>{
  const h=harness(t),start=await h.r.start(project,config);
- assert.equal(start.runner.phase,'WAITING_COMMIT');assert.equal(h.bridge.claim(start.ticket).branch,branch);assert.throws(()=>h.bridge.claim(start.ticket));assert.equal(h.r.get(id).ticket,undefined);
+ assert.equal(start.runner.phase,'WAITING_COMMIT');assert.equal(h.bridge.claim(start.ticket).branch,branch);assert.throws(()=>h.bridge.claim(start.ticket));assert.equal((await h.r.get(id)).ticket,undefined);
  h.push();const done=await terminal(h.r);assert.equal(done.phase,'COMPLETED');assert.equal(done.commit,head);assert.equal(done.runId,'123');assert.equal(done.contractVerified,true);assert.equal(h.calls.filter(a=>a.includes('POST')).length,1);await assert.rejects(()=>h.r.start(project,config));
 });
 test('v6.8 blocks unexpected paths and reruns; CI failure does not trigger another commit',async t=>{
  for(const [options,phase] of [[{wrongPath:true},'BLOCKED'],[{wrongRun:true},'BLOCKED'],[{failure:true},'CI_FAILED']]){const h=harness(t,options);await h.r.start(project,config);h.push();assert.equal((await terminal(h.r)).phase,phase);assert.equal(h.calls.filter(a=>a.includes('POST')).length,1)}
 });
 test('v6.8 stop cancels observation and invalidates unused ticket',async t=>{
- const h=harness(t),start=await h.r.start(project,config);assert.equal(h.r.stop(id).phase,'STOPPED');assert.throws(()=>h.bridge.claim(start.ticket));h.push();await new Promise(r=>setTimeout(r,20));assert.equal(h.r.get(id).phase,'STOPPED');
+ const h=harness(t),start=await h.r.start(project,config);assert.equal((await h.r.stop(id)).phase,'STOPPED');assert.throws(()=>h.bridge.claim(start.ticket));h.push();await new Promise(r=>setTimeout(r,20));assert.equal((await h.r.get(id)).phase,'STOPPED');
 });

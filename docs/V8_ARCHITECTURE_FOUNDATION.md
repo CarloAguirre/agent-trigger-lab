@@ -112,6 +112,12 @@ The project and activity IDs are preserved rather than regenerated. This increme
 - Local persistence writes are serialized without holding a lock over remote requests. Operation generations invalidate late responses on Stop; tickets remain in memory. Shutdown marks durable active records interrupted, without restoring permissions. The PostgreSQL adapter is exercised through the real engine and simulated GitHub/MCP.
 - Normal app still selects the file adapter. The legacy pilot engine, exclusive runtime ownership and coordinated PostgreSQL cutover remain pending. No live GitHub writes or real MCP sessions are initiated by the new test.
 
+## Increment 15: asynchronous pilot runner
+
+- The fixed schema-1 pilot engine now consumes the same async compare-and-swap port as the general engine. File adapter selects the original versioned store; PostgreSQL adapter binds engine 1 independently of engine 2. Original pilot repository/base allowlist, AST checks, required paths and CI verification are retained.
+- Explicit action reservation, generation invalidation on Stop, serialized persistence and in-memory tickets prevent pending writes from issuing a subsequent request after cancellation. Read-only dependency candidates are projected from the plan and are never stored as permissions. Existing schema-1 review semantics are retained, not extended to general projects.
+- Real PostgreSQL regression exercises the actual pilot engine with simulated external calls, stop, restart, rearm on unchanged branch and CI evidence. No changes to historical files or external repositories. Normal startup still uses JSON; runtime ownership and coordinated cutover remain pending.
+
 ## Next increments (not implemented)
 
 1. TypeScript internal adapters, response mappers and folder consolidation; add Swagger without exposing privileged routes. Retire historical compatibility only after parity.

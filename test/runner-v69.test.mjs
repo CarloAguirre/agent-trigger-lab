@@ -38,13 +38,13 @@ test('v6.10.1 sequential runner isolates '+target+' and halts at human QA',async
  if(x.includes('/jobs?'))return {jobs:[{head_sha:remote,conclusion:'success',name:'validate',steps:['Install','Build workspaces','Test'].map(name=>({name,conclusion:'success'}))}]};
  throw Error('Unexpected '+x)};
  const r=createRunner(root,{planner:{get:()=>plan},projects:{get:()=>p},integrations:{get:()=>config},gh,bridge:async d=>b.admin(d),interval:5,sequence:true});
- t.after(()=>{r.close();rmSync(root,{recursive:true,force:true})});
- async function until(predicate){for(let i=0;i<200;i++){const x=r.get(id);if(predicate(x))return x;if(['BLOCKED','CI_FAILED'].includes(x?.phase))throw Error(x.message);await new Promise(r=>setTimeout(r,5))}throw Error('Timeout')}
+ t.after(async()=>{await r.close();rmSync(root,{recursive:true,force:true})});
+ async function until(predicate){for(let i=0;i<200;i++){const x=await r.get(id);if(predicate(x))return x;if(['BLOCKED','CI_FAILED'].includes(x?.phase))throw Error(x.message);await new Promise(r=>setTimeout(r,5))}throw Error('Timeout')}
  const start=await r.start(p,config);assert.equal(b.claim(start.ticket).repository,target);remote=head;
  const next=await until(s=>s?.phase==='WAITING_COMMIT'&&s.wbs==='T02.001');
- assert.equal(next.history[0].commit,head);assert.equal(next.activityBase,head);assert.equal(b.claim(r.getTicket(id)).base,head);
+ assert.equal(next.history[0].commit,head);assert.equal(next.activityBase,head);assert.equal(b.claim(await r.getTicket(id)).base,head);
  remote=second;const done=await until(s=>s?.phase==='HUMAN_REQUIRED');
- assert.equal(done.history.length,2);assert.equal(done.next.wbs,'T03.002');assert.equal(r.getTicket(id),undefined);
+ assert.equal(done.history.length,2);assert.equal(done.next.wbs,'T03.002');assert.equal(await r.getTicket(id),undefined);
  assert.equal(calls.filter(a=>a.includes('POST')).length,1);await assert.rejects(()=>r.start(p,config));
 });
 
@@ -53,7 +53,7 @@ test('v6.10.2 resumes the untouched first activity in '+target+' without creatin
  let remote=baseSha;
  const gh=async a=>{calls.push(a);assert.ok(a[1].startsWith('repos/'+target+'/'));if(a[1].endsWith('/actions/workflows/1'))return {path:'.github/workflows/ci.yml',state:'active'};if(a[1].endsWith('/git/refs'))return {ref:'refs/heads/'+branch,object:{sha:baseSha}};if(a[1].endsWith('/branches/main'))return {commit:{sha:baseSha}};if(a[1].includes('/branches/'))return {commit:{sha:remote}};throw Error('Unexpected '+a[1])};
  const r=createRunner(root,{planner:{get:()=>state},projects:{get:()=>project},integrations:{get:()=>config},gh,bridge:async d=>bridge.admin(d),interval:600000,sequence:true});
- t.after(()=>{r.close();rmSync(root,{recursive:true,force:true})});
+ t.after(async()=>{await r.close();rmSync(root,{recursive:true,force:true})});
  const first=await r.start(project,config);assert.equal(bridge.claim(first.ticket).repository,target);await r.stopConfirmed(id);
  remote='f'.repeat(40);await assert.rejects(()=>r.resume(project,config),/Rama o CI cambió/);
  remote=baseSha;const retry=await r.resume(project,config);

@@ -14,8 +14,9 @@ async function bridgeDefault(d){const r=await fetch('http://127.0.0.1:8788/'+(d.
 const nextInfo=n=>n.task?{id:n.task.id,wbs:n.task.wbs,title:n.task.title,mode:n.task.mode,blockers:n.task.blockers}:null;
 // The file adapter is retained for the compatibility runtime only. The
 // engine uses the same asynchronous compare-and-swap port for both stores.
-export function createFileRunnerStore(root){
- const dir=join(root,'runner-v7');
+export function createFileRunnerStore(root,engine=2){
+ if(engine!==1&&engine!==2)fail('Motor inválido');
+ const dir=join(root,engine===1?'runner-v68':'runner-v7');
  const path=id=>{if(!isProjectId(id))fail('Proyecto inválido');return join(dir,id+'.json')};
  function read(id){try{return JSON.parse(readFileSync(path(id),'utf8'))}catch(e){if(e.code==='ENOENT')return null;throw e}}
  return {read:async id=>read(id),write:async(previous,next)=>{

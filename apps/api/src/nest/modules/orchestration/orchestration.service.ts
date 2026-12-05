@@ -11,7 +11,7 @@ export class OrchestrationService {
    const project=await this.port.project(id);
    const {general,legacy}=this.port;
    // Preserve the existing engine selection and historical records.
-   const engine=(await general.get(id))||(!legacy.get(id)&&(await this.port.plan(id))?.context?.schema===2)?general:legacy;
+   const engine=(await general.get(id))||(!(await legacy.get(id))&&(await this.port.plan(id))?.context?.schema===2)?general:legacy;
    return {project,engine};
   }catch{throw new BadRequestException({error:'Invalid request or local state unavailable'});}
  }
@@ -38,7 +38,7 @@ export class OrchestrationService {
    if(action==='stop')return {runner:await engine.stopConfirmed(id)};
    if(action==='repair'&&engine===this.port.general)return await this.port.general.repair(project,await this.port.config(id));
    if(action==='resolve-human'&&engine===this.port.general&&data&&'evidence' in data)return {runner:await this.port.general.resolveHuman(project,await this.port.config(id),data)};
-   if(action==='review-dependencies'&&engine===this.port.legacy&&data&&'selections' in data)return {runner:this.port.legacy.reviewDependencies(project,await this.port.config(id),data)};
+   if(action==='review-dependencies'&&engine===this.port.legacy&&data&&'selections' in data)return {runner:await this.port.legacy.reviewDependencies(project,await this.port.config(id),data)};
    throw Error('Operación inválida');
   }catch(error:unknown){
    const message=error instanceof Error

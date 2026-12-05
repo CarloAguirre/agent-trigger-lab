@@ -1,5 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
-import {AsyncLocalStorage} from 'node:async_hooks';
+import {createRunnerConcurrency} from '../dist/modules/orchestration/infrastructure/runner-concurrency.js';
 import {createDrain} from '../dist/modules/orchestration/infrastructure/runner-drain.js';
 import {runGithubCli as ghDefault,createActivityBridge} from '../dist/modules/orchestration/infrastructure/runner-transport.js';
 import {createFileRunnerStore} from '../dist/modules/orchestration/repositories/file-runner.store.js';
@@ -38,16 +38,10 @@ export function selectActivity(project,config,state){
  return {...a,wbs:original.wbs,title:original.title,description:original.description};
 }
 export function createRunner(root,{planner,projects,integrations,storage=createFileRunnerStore(root,1),loadContext,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000,sequence=false}){
- const timers=new Map(),locks=new Set(),live=new Map(),tickets=new Map(),ticks=new Set(),stopping=new Set(),generations=new Map(),queues=new Map();
- const operation=new AsyncLocalStorage(),drain=createDrain();let closed=false,closing;
- const generation=id=>generations.get(id)||0;
- const allowed=id=>{const op=operation.getStore();return !closed&&op?.id===id&&op.generation===generation(id)};
- const requireAllowed=id=>{if(!allowed(id))fail('Operación detenida')};
+ const timers=new Map(),locks=new Set(),live=new Map(),tickets=new Map(),ticks=new Set(),stopping=new Set();
+ const drain=createDrain();let closed=false,closing;
+ const {operation,generation,invalidate,allowed,requireAllowed,serialize,queuedIds}=createRunnerConcurrency(()=>closed);
  const read=id=>storage.read(id);
- function serialize(id,fn){
-  const pending=(queues.get(id)||Promise.resolve()).then(fn),tail=pending.catch(()=>{});
-  queues.set(id,tail);void tail.then(()=>{if(queues.get(id)===tail)queues.delete(id)});return pending;
- }
  function save(previous,next,{terminal=false}={}){
   const id=next.projectId,op=operation.getStore();
   return serialize(id,async()=>{requireAllowed(id);return storage.write(previous,next,terminal?undefined:op?.fence)});
@@ -271,7 +265,7 @@ export function createRunner(root,{planner,projects,integrations,storage=createF
  }
  function stopConfirmed(id){return drain.track(stopInternal(id))}
  async function stopInternal(id){
-  generations.set(id,generation(id)+1);stopping.add(id);detach(id);
+  invalidate(id);stopping.add(id);detach(id);
   const revoked=(async()=>{const a=await endSession(id),b=await revoke(id);return a&&b})();
   try{
    let result;
@@ -285,7 +279,7 @@ export function createRunner(root,{planner,projects,integrations,storage=createF
  function close(){
   if(closing)return closing;
   closed=true;
-  const ids=[...new Set([...live.keys(),...locks,...ticks,...queues.keys(),...stopping])];
+  const ids=[...new Set([...live.keys(),...locks,...ticks,...queuedIds(),...stopping])];
   closing=(async()=>{
    const results=await Promise.allSettled(ids.map(id=>stopInternal(id)));
    await drain.wait();

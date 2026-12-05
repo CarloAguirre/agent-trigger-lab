@@ -1,5 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
-import {AsyncLocalStorage} from 'node:async_hooks';
+import {createRunnerConcurrency} from '../dist/modules/orchestration/infrastructure/runner-concurrency.js';
 import {createDrain} from '../dist/modules/orchestration/infrastructure/runner-drain.js';
 import {runGithubCli as ghDefault,createActivityBridge} from '../dist/modules/orchestration/infrastructure/runner-transport.js';
 import {createFileRunnerStore} from '../dist/modules/orchestration/repositories/file-runner.store.js';
@@ -13,21 +13,10 @@ const fail=m=>{throw Error(m)},active=new Set(['PREPARING','WAITING_COMMIT','WAI
 const bridgeDefault=createActivityBridge(fetch,'Canal MCP no disponible');
 const nextInfo=n=>n.task?{id:n.task.id,wbs:n.task.wbs,title:n.task.title,mode:n.task.mode,blockers:n.task.blockers}:null;
 export function createProjectRunner(root,{planner,projects,integrations,storage=createFileRunnerStore(root),loadContext,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000}){
- const live=new Map(),timers=new Map(),tickets=new Map(),locks=new Set(),ticks=new Set(),generations=new Map(),queues=new Map(),stopping=new Set();
- const operation=new AsyncLocalStorage(),drain=createDrain();let closed=false,closing;
- const generation=id=>generations.get(id)||0;
- const allowed=id=>{const op=operation.getStore();return !closed&&op?.id===id&&op.generation===generation(id)};
- const requireAllowed=id=>{if(!allowed(id))fail('Operación detenida')};
+ const live=new Map(),timers=new Map(),tickets=new Map(),locks=new Set(),ticks=new Set(),stopping=new Set();
+ const drain=createDrain();let closed=false,closing;
+ const {operation,generation,invalidate,allowed,requireAllowed,serialize,queuedIds}=createRunnerConcurrency(()=>closed);
  const read=id=>storage.read(id);
- // Only local persistence is serialized; never hold this queue over a GitHub
- // request, MCP round trip or CI observation. Stop can invalidate the operation
- // immediately, then commit against the actual latest durable record.
- function serialize(id,fn){
-  const pending=(queues.get(id)||Promise.resolve()).then(fn);
-  const tail=pending.catch(()=>{});
-  queues.set(id,tail);void tail.then(()=>{if(queues.get(id)===tail)queues.delete(id)});
-  return pending;
- }
  async function save(previous,next,{unguarded=false}={}){
   const id=next.projectId,op=operation.getStore();
   return serialize(id,async()=>{
@@ -194,7 +183,7 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
  }
  function stopConfirmed(id){return drain.track(stopInternal(id))}
  async function stopInternal(id){
-  generations.set(id,generation(id)+1);stopping.add(id);detach(id);
+  invalidate(id);stopping.add(id);detach(id);
   try{
    // Revoke immediately, even if a DB write or external call is still in flight.
    const revoked=revoke(id);
@@ -224,9 +213,9 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
  function close(){
   if(closing)return closing;
   closed=true;
-  const ids=new Set([...live.keys(),...locks,...ticks,...queues.keys(),...stopping]);
+  const ids=new Set([...live.keys(),...locks,...ticks,...queuedIds(),...stopping]);
   const initial=[...ids].map(async id=>{
-   generations.set(id,generation(id)+1);detach(id);
+   invalidate(id);detach(id);
    try{await serialize(id,async()=>{
     const s=await read(id);if(s&&active.has(s.phase))await storage.write(s,{...s,phase:'INTERRUPTED',message:'Backend detenido. Reanuda para reconciliar.',audit:[...s.audit,{phase:'INTERRUPTED',at:new Date(now()).toISOString()}]});
    })}finally{await revoke(id)}

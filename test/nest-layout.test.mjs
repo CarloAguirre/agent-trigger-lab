@@ -95,3 +95,26 @@ test('Runner infrastructure compiles once, drains actual promises and routes wor
  const rejected=createActivityBridge(async()=>({ok:false}));
  await assert.rejects(()=>rejected({action:'cancel',projectId:'fixture'}),/MCP no disponible/);
 });
+
+test('Runner concurrency serializes writes per project, rejects stale operations and drains rejected queue entries',async()=>{
+ const {createRunnerConcurrency}=await import('../apps/api/dist/modules/orchestration/infrastructure/runner-concurrency.js');
+ let closed=false;const c=createRunnerConcurrency(()=>closed),other=createRunnerConcurrency(()=>false);
+ const id='fixture';let release;const events=[];
+ const first=c.serialize(id,async()=>{events.push('first');await new Promise(r=>{release=r});throw Error('fixture rejection')});
+ const second=c.serialize(id,()=>{events.push('second');return 42});
+ const rejected=assert.rejects(first,/fixture rejection/);
+ await c.serialize('other',()=>events.push('other'));
+ assert.deepEqual(events,['first','other']);
+ release();await rejected;assert.equal(await second,42);
+ assert.deepEqual(events,['first','other','second']);
+ await Promise.resolve();assert.deepEqual([...c.queuedIds()],[]);
+ await c.operation.run({id,generation:c.generation(id)},async()=>{
+  assert.equal(c.allowed(id),true);
+  assert.equal(c.allowed('other'),false);
+  assert.equal(other.allowed(id),false);
+  c.invalidate(id);assert.throws(()=>c.requireAllowed(id),/Operación detenida/);
+ });
+ await c.operation.run({id,generation:c.generation(id)},async()=>{
+  assert.equal(c.allowed(id),true);closed=true;assert.equal(c.allowed(id),false);
+ });
+});

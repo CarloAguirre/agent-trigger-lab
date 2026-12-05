@@ -168,3 +168,6 @@ The API-side MCP planning channel is compiled from strict TypeScript, with typed
 
 ### Increment 24 — Orchestration shared infrastructure
 Runner interfaces, promise drain, historical compare-and-swap file adapter, GitHub CLI transport and MCP activity transport are now strict TypeScript under Orchestration. Both unchanged JavaScript engine bodies consume these implementations; PostgreSQL runtime also uses the same transport. Fixed PostgreSQL runtime routing of optional workspace-details projections to the existing dedicated emitter endpoint instead of the activity endpoint. No new routes, permissions, migration, state-machine transitions or GitHub commands. Existing compatibility exports retain their identity.
+
+### Increment 25 — Typed runner concurrency coordinator
+Both engines now consume a shared strict TypeScript concurrency implementation, instantiated separately for each engine. AsyncLocalStorage operation identity, generation invalidation, local per-project persistence queues and cleanup are extracted without changing the engines' state transitions, stop ordering, remote calls or lock scope. A behavioral regression verifies independent queues, rejection recovery, stale generations and shutdown invalidation. Existing runner cancellation and shutdown integration tests remain unchanged.

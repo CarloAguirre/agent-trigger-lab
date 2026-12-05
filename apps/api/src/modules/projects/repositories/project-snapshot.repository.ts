@@ -3,7 +3,7 @@ import {InjectDataSource} from '@nestjs/typeorm';
 import {isDeepStrictEqual} from 'node:util';
 import {DataSource,EntityManager} from 'typeorm';
 import {ActivityScope,EdtImportStatus,type ProjectDetail,type ProjectSummary,type Activity,type Stage} from '@agent/contracts';
-import {summarize} from '../../../../src/project-workspace.mjs';
+import {summarize} from '../domain/project-snapshot.js';
 import {ProjectEntity} from '../entities/project.entity.js';
 import {EdtImportEntity} from '../entities/edt-import.entity.js';
 import {EdtStageEntity} from '../entities/edt-stage.entity.js';

@@ -150,3 +150,6 @@ The project and activity IDs are preserved rather than regenerated. This increme
 4. Remaining MCP/contract TypeScript migration and architecture boundary checks, then resume handoff roadmap (hierarchical planning, secure Workspace approval/Play, handoff, multi-agent).
 
 Keep the existing regression suite; require green CI per increment, and separate Desktop acceptance from simulated MCP tests. No new autonomous execution permissions.
+
+### Increment 19 — Projects TypeScript domain
+EDT normalization, snapshot creation and project metrics are implemented in strict TypeScript under Projects/domain; workbook subprocess orchestration lives in Projects/services; historical file storage is separated into its own adapter. Existing JS import paths are forwarding modules, not duplicate implementations. The XLSX XML parser and worker stay unchanged for now. The activation marker, database schema and engine authorization are unchanged.

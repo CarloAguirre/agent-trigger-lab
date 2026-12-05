@@ -10,3 +10,13 @@ test('Nest uses the conventional source and output roots without stale nested en
  const pkg=JSON.parse(readFileSync(new URL('../../package.json',api),'utf8'));
  for(const k of ['db:migrate','db:import','db:activate'])assert.match(pkg.scripts[k],/apps\/api\/dist\/database\//);
 });
+
+test('Projects domain and import service compile from strict TypeScript; compatibility modules only re-export',async()=>{
+ const domain=await import('../apps/api/dist/modules/projects/domain/project-snapshot.js');
+ const compat=await import('../apps/api/src/project-workspace.mjs');
+ const service=await import('../apps/api/dist/modules/projects/services/project-import.service.js');
+ const compatImport=await import('../apps/api/src/project-import.mjs');
+ assert.equal(domain.parseEDT,compat.parseEDT);assert.equal(domain.buildProjectSnapshot,compat.buildProjectSnapshot);
+ assert.equal(service.readProjectWorkbook,compatImport.readProjectWorkbook);
+ for(const p of ['src/modules/projects/domain/project-snapshot.ts','src/modules/projects/services/project-import.service.ts','src/modules/projects/repositories/file-project.store.ts'])assert.ok(exists(p),p);
+});

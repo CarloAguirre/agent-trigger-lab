@@ -8,3 +8,4 @@ reports/
 /apps/web/dist/
 /apps/web/dist-compat/
 /packages/contracts/dist/
+/apps/api/dist/

@@ -1,0 +1,51 @@
+import 'reflect-metadata';
+import {BadRequestException,ValidationPipe} from '@nestjs/common';
+import {NestFactory} from '@nestjs/core';
+import {homedir} from 'node:os';
+import {join} from 'node:path';
+import type {IncomingMessage,ServerResponse} from 'node:http';
+import {PORTS,WEB_ORIGIN} from '@agent/contracts';
+import {createControl,type ControlOptions} from '../../src/control-server.mjs';
+import {createProjects} from '../../src/project-workspace.mjs';
+import {importProjectWorkbook} from '../../src/project-import.mjs';
+import {AppModule} from './app.module.js';
+import {createProjectRoutes} from './project-http.js';
+
+type Options=Pick<ControlOptions,'token'|'port'|'webOrigin'|'stateRoot'>;
+type ExpressHandler=((req:IncomingMessage,res:ServerResponse)=>void)&{disable(name:string):void};
+
+export async function createNestControl(options:Options={}){
+ const port=options.port??PORTS.api;
+ const webOrigin=options.webOrigin===undefined?WEB_ORIGIN:options.webOrigin;
+ const stateRoot=options.stateRoot??join(homedir(),'.agent-trigger-lab');
+ const store=createProjects(stateRoot);
+ const app=await NestFactory.create(AppModule.register({
+  list:()=>store.list(),get:id=>store.get(id),importWorkbook:data=>importProjectWorkbook(store,data)
+ }),{bodyParser:false,logger:false,abortOnError:false});
+ try{
+  app.useGlobalPipes(new ValidationPipe({
+   whitelist:true,forbidNonWhitelisted:true,transform:true,
+   exceptionFactory:()=>new BadRequestException({error:'Importación rechazada: Solicitud de importación inválida'})
+  }));
+  const handler=app.getHttpAdapter().getInstance<ExpressHandler>();
+  handler.disable('x-powered-by');
+  handler.disable('etag');
+  await app.init();
+  // No Nest listener: migrated endpoints are reachable only after the existing local
+  // Host/Origin/bearer checks on the single compatibility HTTP server.
+  const control=createControl({...options,port,webOrigin,stateRoot,projectStore:store,projectRoutes:createProjectRoutes(handler)});
+  control.server.once('close',()=>{void app.close().catch(()=>{});});
+  return {...control,app};
+ }catch(error){await app.close();throw error;}
+}
+
+export async function startNestControl(){
+ const {server,token,origin}=await createNestControl();
+ await new Promise<void>((resolve,reject)=>{
+  server.once('error',reject);
+  server.listen(PORTS.api,'127.0.0.1',()=>{server.removeListener('error',reject);resolve();});
+ });
+ console.log('API local (NestJS + compatibility): '+origin+'\nFrontend: '+WEB_ORIGIN+'\nCódigo de sesión local: '+token+'\nNo compartas este código ni expongas la API.');
+ for(const signal of ['SIGINT','SIGTERM'] as const)process.once(signal,()=>server.close());
+ return server;
+}

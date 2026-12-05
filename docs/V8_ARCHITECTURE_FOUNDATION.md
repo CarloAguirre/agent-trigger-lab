@@ -9,9 +9,16 @@ Base: v7.4, stabilized before refactoring. Work only on the isolated architectur
 - Preserve existing enum wire values, limits, validation semantics, schema versions, and request/response names. Enums and constraints are shared; raw TypeScript types alone do not validate input.
 - Leave remaining direct-import legacy contract modules in place pending migration. Do not change HTTP or MCP behavior.
 
+## Increment 2: NestJS project module
+
+- The normal dev entrypoint now starts NestJS for the three exact project list/detail/import routes. Existing local HTTP server is a temporary security and compatibility boundary; it checks Host, Origin, bearer and same-origin POST before invoking Nest. Nest has no separate listener.
+- AppModule, ProjectsModule, ProjectsController, ProjectsService and an injectable persistence port; file store remains the single source of truth. The XLSX worker and import service are shared with the old entrypoint. DTO implements shared contract; strict global ValidationPipe plus exact raw shape and payload limits.
+- Existing runner, planner, integrations and historical routes stay on the compatibility handler until individually migrated. No DB, Swagger, or package-manager migration in this slice. Build API before startup; direct old compatibility entrypoint remains available. TS source changes require rebuilding the API during this transition.
+- New Nest HTTP regression exercises the actual migrated routes, a synthetic XLSX, legacy routing and authorization.
+
 ## Next increments (not implemented)
 
-1. NestJS bootstrap with equivalent local bearer authentication, host/origin checks, payload limits and existing endpoint behavior; introduce decorated DTO classes implementing shared requests, global validation and explicit response mappers.
+1. Migrate remaining NestJS modules, DTOs and response mappers; move local security boundary into Nest and add Swagger without exposing privileged routes. Retire compatibility only after parity.
 2. TypeORM/PostgreSQL via Docker Compose; versioned migrations, synchronize false, persistence interfaces and a tested idempotent JSON importer with backup/reconciliation. Preserve existing plan hashes and execution history. Do not persist live tickets/credentials as plaintext.
 3. Incremental React TSX migration with full strict typecheck and shared Desktop bundle; preserve legacy fallback and verify the actual host separately.
 4. Remaining MCP/contract TypeScript migration and architecture boundary checks, then resume handoff roadmap (hierarchical planning, secure Workspace approval/Play, handoff, multi-agent).

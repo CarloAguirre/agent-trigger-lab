@@ -1,3 +1,2 @@
-import {PORTS,WEB_ORIGIN} from '@agent/contracts';
-import {startControl} from './control-server.mjs';
-startControl({port:PORTS.api,webOrigin:WEB_ORIGIN});
+// Keep the existing dev launcher path while NestJS is compiled to dist.
+await import('../dist/nest/main.js');

@@ -131,7 +131,8 @@ export async function readEDTSheets(buffer:Buffer):Promise<EdtSheets>{
  async function read(name:string,max=16*1024*1024){
  const entry=zip.file(name);if(!entry||entry.unsafeOriginalName&&entry.unsafeOriginalName!==name)fail('Parte XLSX no encontrada o inválida: '+name);
  const chunks:Buffer[]=[];let size=0;
- const stream=Readable.wrap(entry.nodeStream());
+ // Use the typed instance API for JSZip's legacy Node stream.
+ const stream=new Readable().wrap(entry.nodeStream());
  try{for await(const raw of stream){const chunk:Buffer=Buffer.isBuffer(raw)?raw:Buffer.from(raw);size+=chunk.length;total+=chunk.length;if(size>max||total>32*1024*1024)fail('XML XLSX supera límite descomprimido');chunks.push(chunk)}}
  finally{stream.destroy()}
  return new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks));

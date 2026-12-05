@@ -4,39 +4,15 @@ import {createDrain} from '../dist/modules/orchestration/infrastructure/runner-d
 import {runGithubCli as ghDefault,createActivityBridge} from '../dist/modules/orchestration/infrastructure/runner-transport.js';
 import {createFileRunnerStore} from '../dist/modules/orchestration/repositories/file-runner.store.js';
 import {randomUUID} from 'node:crypto';
-import ts from 'typescript';
-import {eligiblePilot,PILOT_EDT,pilotBase} from '../../../packages/contracts/src/pilot-targets.mjs';
-import {validatePlan} from './planner.mjs';
-import {stages,allowedChanges,nextTask,reviewableBlockers,validateDependencyReview} from '../../mcp/src/taskflow-scope.mjs';
+import {PILOT_EDT,pilotBase} from '../../../packages/contracts/src/pilot-targets.mjs';
+import {stages,allowedChanges,nextTask,reviewableBlockers,validateDependencyReview} from '@agent/contracts';
 const file='packages/contracts/src/index.ts';
 const active=new Set(['PREPARING','WAITING_COMMIT','WAITING_CI']);
 const sha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x);
 const fail=m=>{throw Error(m)};
 const bridgeDefault=createActivityBridge();
-export function verifyContracts(source){
- if(typeof source!=='string'||source.length>12000)return false;
- const f=ts.createSourceFile('index.ts',source,ts.ScriptTarget.ES2022,true);
- if(f.parseDiagnostics.length||f.statements.length!==3)return false;
- const expected={HealthResponse:{status:"'ok'"},Task:{id:'string',title:'string',completed:'boolean'},CreateTaskDto:{title:'string'}};
- const seen=new Set();
- for(const n of f.statements){
- if(!ts.isInterfaceDeclaration(n)||n.typeParameters||n.heritageClauses||n.modifiers?.length!==1||n.modifiers[0].kind!==ts.SyntaxKind.ExportKeyword)return false;
- const name=n.name.text,want=expected[name];if(!Object.hasOwn(expected,name)||seen.has(name)||n.members.length!==Object.keys(want).length)return false;
- seen.add(name);const fields=new Set();
- for(const m of n.members){if(!ts.isPropertySignature(m)||!ts.isIdentifier(m.name)||m.questionToken||m.modifiers?.length||!m.type||fields.has(m.name.text)||!Object.hasOwn(want,m.name.text))return false;fields.add(m.name.text);const type=m.type.getText(f).replace(/"/g,"'");if(type!==want[m.name.text])return false}
- }
- const comments=source.match(/\/\*\*[\s\S]*?\*\/|\/\/[^\r\n]*/g)||[];
- return comments.some(c=>/120/.test(c)&&/trim/i.test(c));
-}
-export function selectActivity(project,config,state){
- if(!eligiblePilot(project,config.github)||!config.github.permissions?.push||config.github.workflow?.path!=='.github/workflows/ci.yml'||!Number.isSafeInteger(config.github.workflow?.id))fail('Piloto limitado a TaskFlow y su CI original con permiso de escritura.');
- const c=state?.context,g=config.github;
- if(!state?.plan||!['AWAITING_REVIEW','PLAN_REVIEWED'].includes(state.phase)||c?.projectId!==project.id||c.edtSha!==PILOT_EDT||c.repository.name!==g.repository||c.repository.sha!==g.baseSha||c.repository.branch!=='main'||c.repository.workflow.id!==g.workflow.id||c.methodology.repository!==config.pstack?.repository||state.pstackRef!==config.pstack?.ref||state.chatUrl!==config.chat?.url)fail('Plan no disponible o configuración modificada');
- const checked=validatePlan(c,{contextHash:c.contextHash,activities:state.plan.activities});
- const a=checked.activities[0],original=project.activities.find(x=>x.id===a.id);
- if(original?.wbs!=='T01.001'||original.scope!=='DEVELOPMENT'||a.mode!=='AGENT'||a.dependencies.length||a.blockers.length)fail('Primera actividad no elegible; requiere revisión.');
- return {...a,wbs:original.wbs,title:original.title,description:original.description};
-}
+import {verifyContracts,selectActivity} from '../dist/modules/orchestration/domain/pilot-verification.js';
+export {verifyContracts,selectActivity};
 export function createRunner(root,{planner,projects,integrations,storage=createFileRunnerStore(root,1),loadContext,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000,sequence=false}){
  const timers=new Map(),locks=new Set(),live=new Map(),tickets=new Map(),ticks=new Set(),stopping=new Set();
  const drain=createDrain();let closed=false,closing;

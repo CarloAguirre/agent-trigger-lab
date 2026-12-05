@@ -127,3 +127,16 @@ test('General engine uses the compiled TypeScript implementation and rejects a c
  await assert.rejects(()=>runner.get('fixture'),/Estado de ejecución general inválido/);
  await runner.close();
 });
+
+test('Historical pilot uses the same compiled scope policy in API and MCP and rejects malformed source',async()=>{
+ const shared=await import('../packages/contracts/dist/index.mjs');
+ const mcp=await import('../apps/mcp/src/taskflow-scope.mjs');
+ const domain=await import('../apps/api/dist/modules/orchestration/domain/pilot-verification.js');
+ const runner=await import('../apps/api/src/runner-v68.mjs');
+ assert.equal(mcp.nextTask,shared.nextTask);assert.equal(mcp.allowedChanges,shared.allowedChanges);
+ assert.equal(mcp.validateDependencyReview,shared.validateDependencyReview);
+ assert.equal(runner.verifyContracts,domain.verifyContracts);assert.equal(runner.selectActivity,domain.selectActivity);
+ assert.equal(domain.verifyContracts(null),false);
+ assert.equal(domain.verifyContracts("export interface HealthResponse {status:'ok'}\nexport interface Task {id:string;title:string;completed:boolean}\n/** trim 120 */\nexport interface CreateTaskDto {title:string"),false);
+ assert.equal(shared.allowedChanges('T01.001',[null]),false);
+});

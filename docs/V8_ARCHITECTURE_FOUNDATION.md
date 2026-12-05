@@ -153,3 +153,6 @@ Keep the existing regression suite; require green CI per increment, and separate
 
 ### Increment 19 — Projects TypeScript domain
 EDT normalization, snapshot creation and project metrics are implemented in strict TypeScript under Projects/domain; workbook subprocess orchestration lives in Projects/services; historical file storage is separated into its own adapter. Existing JS import paths are forwarding modules, not duplicate implementations. The XLSX XML parser and worker stay unchanged for now. The activation marker, database schema and engine authorization are unchanged.
+
+### Increment 20 — XLSX infrastructure in strict TypeScript
+The XML parser and isolated worker are now under Projects/infrastructure, and the import service invokes the compiled worker directly. Original compatibility paths forward to the compiled implementation. Namespace-aware parsing, DTD rejection, allowed relationships, compressed/decompressed size caps, depth/row/column limits, formula cached-value requirements and subprocess memory/time limits remain in effect. No database or authorization changes.

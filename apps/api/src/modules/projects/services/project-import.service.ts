@@ -16,7 +16,7 @@ export async function readProjectWorkbook(data:ProjectImportRequest):Promise<Pro
  const temp=mkdtempSync(join(tmpdir(),'agent-edt-'));
  try{
   const target=join(temp,'import.xlsx');writeFileSync(target,file);
-  const result=await exec(process.execPath,['--max-old-space-size=256',join(root,'apps/api/src/edt-worker.mjs'),target],{cwd:root,timeout:30000,maxBuffer:32*1024*1024,windowsHide:true});
+  const result=await exec(process.execPath,['--max-old-space-size=256',fileURLToPath(new URL('../infrastructure/edt-worker.js',import.meta.url)),target],{cwd:root,timeout:30000,maxBuffer:32*1024*1024,windowsHide:true});
   return {name:data.name,filename:data.filename,...JSON.parse(result.stdout) as Pick<ProjectSnapshotInput,'digest'|'parsed'>};
  }finally{rmSync(temp,{recursive:true,force:true})}
 }

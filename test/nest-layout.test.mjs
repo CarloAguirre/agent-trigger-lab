@@ -20,3 +20,14 @@ test('Projects domain and import service compile from strict TypeScript; compati
  assert.equal(service.readProjectWorkbook,compatImport.readProjectWorkbook);
  for(const p of ['src/modules/projects/domain/project-snapshot.ts','src/modules/projects/services/project-import.service.ts','src/modules/projects/repositories/file-project.store.ts'])assert.ok(exists(p),p);
 });
+
+test('XLSX import runs the compiled TypeScript worker and parser without changing compatibility identity',async()=>{
+ const compiled=await import('../apps/api/dist/modules/projects/infrastructure/edt-ooxml.js');
+ const legacy=await import('../apps/api/src/edt-ooxml.mjs');
+ assert.equal(compiled.readEDTSheets,legacy.readEDTSheets);
+ assert.ok(exists('dist/modules/projects/infrastructure/edt-worker.js'));
+ const source=readFileSync(new URL('src/modules/projects/services/project-import.service.ts',api),'utf8');
+ assert.match(source,/\.\.\/infrastructure\/edt-worker\.js/);
+ assert.match(source,/--max-old-space-size=256/);
+ await assert.rejects(()=>compiled.readEDTSheets(Buffer.from('not an xlsx')),/XLSX inválido/);
+});

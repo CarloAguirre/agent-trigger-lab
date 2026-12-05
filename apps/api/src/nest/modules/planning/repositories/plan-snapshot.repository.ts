@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {DataSource,EntityManager} from 'typeorm';
 import {ExecutionMode,PlanningPhase,type PlannerState,type PlannedActivity,type ScopedPlannedActivity} from '@agent/contracts';
-import {validatePlan} from '../../../../planner.mjs';
+import {validatePlan} from '../../../../../src/planner.mjs';
 import {EdtImportEntity} from '../../projects/entities/edt-import.entity.js';
 import {EdtActivityEntity} from '../../projects/entities/edt-activity.entity.js';
 import {PlanRevisionEntity} from '../entities/plan-revision.entity.js';

@@ -4,7 +4,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {DataSource,EntityManager} from 'typeorm';
 import type {Integrations} from '@agent/contracts';
 import {ProjectIntegrationEntity} from '../entities/project-integration.entity.js';
-import {chatUrl} from '../../../../integrations.mjs';
+import {chatUrl} from '../../../../../src/integrations.mjs';
 
 type Dict=Record<string,unknown>;
 const object=(v:unknown):v is Dict=>v!==null&&typeof v==='object'&&!Array.isArray(v);

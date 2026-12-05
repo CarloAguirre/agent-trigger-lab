@@ -28,6 +28,13 @@ Base: v7.4, stabilized before refactoring. Work only on the isolated architectur
 - Shared contracts describe context, state, scoped proposals, responses and channel jobs. Decorated nested DTOs validate inputs; the original proposal is passed unchanged to the domain validator so the existing JSON-based hash and ordering are retained.
 - Tests exercise real HTTP requests with synthetic projects and fake read-only GitHub, actual in-process planning bridge, DAG rejection, explicit hash approval, concurrent operations, stale config, one-use tickets and persisted state. No execution or new permissions.
 
+## Increment 5: NestJS orchestration
+
+- Seven exact runner routes now use a NestJS controller, service and typed DTOs. Existing general and pilot engines are injected once and shared with the compatibility handler; existing engine selection, lifecycle, concurrency, ticket visibility and Stop semantics are retained.
+- Existing domain implementations, CI correlation and branch/path policies are not rewritten. Shared runner phases, session phases and human evidence/review contracts are added; the read model remains transitional pending internal TypeScript/persistence migration.
+- Raw shape checks retain the existing body limit and reject additional keys, including nested review keys, before DTO transformation. No extra lock blocks Stop, no new authorizations or automatic retries.
+- HTTP regression uses real runner and in-process bridge with fake GitHub responses and synthetic projects only. Includes no unapproved general run, ticket gating, CI failure/repair, human checkpoint, and legacy selection compatibility.
+
 ## Next increments (not implemented)
 
 1. Migrate remaining NestJS modules, DTOs and response mappers; move local security boundary into Nest and add Swagger without exposing privileged routes. Retire compatibility only after parity.

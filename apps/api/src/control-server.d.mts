@@ -3,6 +3,7 @@ import type {ProjectStore} from './project-workspace.mjs';
 import type {IntegrationOptions,IntegrationStore} from './integrations.mjs';
 import type {PlannerStore} from './planner.mjs';
 import type {PlanningChannel,PlanningBridge} from './planning-channel.mjs';
+import type {LegacyRunnerEngine,GeneralRunnerEngine} from './runner-ports.mjs';
 export interface ControlOptions {
  token?:string;
  port?:number;
@@ -14,6 +15,9 @@ export interface ControlOptions {
  plannerStore?:PlannerStore;
  planningChannel?:PlanningChannel;
  planningBridge?:PlanningBridge;
+ legacyRunner?:LegacyRunnerEngine;
+ generalRunner?:GeneralRunnerEngine;
+ runnerOptions?:{bridge?:(data:Record<string,unknown>)=>Promise<unknown>;interval?:number};
  projectRoutes?:(req:IncomingMessage,res:ServerResponse)=>boolean;
 }
 export function createControl(options?:ControlOptions):{server:Server;token:string;origin:string};

@@ -5,9 +5,13 @@ import type { PlanProposal, PlanReview } from './dtos/planning.mjs';
 export * from './dtos/projects.mjs';
 export * from './dtos/integrations.mjs';
 export * from './dtos/planning.mjs';
+export * from './dtos/runner.mjs';
+export * from './enums/runner.mjs';
 export * from './enums/project.mjs';
 export * from './constraints/project-import.mjs';
 export * from './validation.mjs';
 
+import type { ResolveHumanRequest, ReviewDependenciesRequest } from './dtos/runner.mjs';
+
 export interface ApiError {error:string}
-export type ApiRequest=ProjectImportRequest|GithubConfigRequest|ChatConfigRequest|PstackConfigRequest|RepositoryOptionsRequest|PlanProposal|PlanReview|Record<string,never>;
+export type ApiRequest=ProjectImportRequest|GithubConfigRequest|ChatConfigRequest|PstackConfigRequest|RepositoryOptionsRequest|PlanProposal|PlanReview|ResolveHumanRequest|ReviewDependenciesRequest|Record<string,never>;

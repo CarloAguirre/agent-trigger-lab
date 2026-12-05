@@ -13,10 +13,13 @@ import {createIntegrationRoutes} from './integration-http.js';
 import {createPlanner} from '../../src/planner.mjs';
 import {createPlanningChannel} from '../../src/planning-channel.mjs';
 import {createPlanningRoutes} from './planning-http.js';
+import {createRunner} from '../../src/runner-v68.mjs';
+import {createProjectRunner} from '../../src/project-runner.mjs';
+import {createOrchestrationRoutes} from './orchestration-http.js';
 import {AppModule} from './app.module.js';
 import {createProjectRoutes} from './project-http.js';
 
-type Options=Pick<ControlOptions,'token'|'port'|'webOrigin'|'stateRoot'|'integrationOptions'|'planningBridge'>;
+type Options=Pick<ControlOptions,'token'|'port'|'webOrigin'|'stateRoot'|'integrationOptions'|'planningBridge'|'runnerOptions'>;
 type ExpressHandler=((req:IncomingMessage,res:ServerResponse)=>void)&{disable(name:string):void};
 
 export async function createNestControl(options:Options={}){
@@ -27,9 +30,12 @@ export async function createNestControl(options:Options={}){
  const integrations=createIntegrations(stateRoot,options.integrationOptions);
  const planner=createPlanner(stateRoot,{...options.integrationOptions,generic:true});
  const channel=createPlanningChannel(planner,options.planningBridge,{generic:true});
+ const runnerOptions={planner,projects:store,integrations,...options.integrationOptions,...options.runnerOptions};
+ const legacy=createRunner(stateRoot,{...runnerOptions,sequence:true});
+ const general=createProjectRunner(stateRoot,runnerOptions);
  const app=await NestFactory.create(AppModule.register({
   list:()=>store.list(),get:id=>store.get(id),importWorkbook:data=>importProjectWorkbook(store,data)
- },integrations,{assertExists:id=>{store.get(id);}},{project:id=>store.get(id),config:id=>integrations.get(id),...planner,...channel}),{bodyParser:false,logger:false,abortOnError:false});
+ },integrations,{assertExists:id=>{store.get(id);}},{project:id=>store.get(id),config:id=>integrations.get(id),...planner,...channel},{project:id=>store.get(id),config:id=>integrations.get(id),plan:id=>planner.get(id),legacy,general}),{bodyParser:false,logger:false,abortOnError:false});
  try{
   app.useGlobalPipes(new ValidationPipe({
    whitelist:true,forbidNonWhitelisted:true,transform:true,
@@ -41,11 +47,11 @@ export async function createNestControl(options:Options={}){
   await app.init();
   // No Nest listener: migrated endpoints are reachable only after the existing local
   // Host/Origin/bearer checks on the single compatibility HTTP server.
-  const projectsRoute=createProjectRoutes(handler),integrationRoute=createIntegrationRoutes(handler),planningRoute=createPlanningRoutes(handler);
-  const control=createControl({...options,port,webOrigin,stateRoot,projectStore:store,integrationStore:integrations,plannerStore:planner,planningChannel:channel,projectRoutes:(req,res)=>projectsRoute(req,res)||integrationRoute(req,res)||planningRoute(req,res)});
+  const projectsRoute=createProjectRoutes(handler),integrationRoute=createIntegrationRoutes(handler),planningRoute=createPlanningRoutes(handler),orchestrationRoute=createOrchestrationRoutes(handler);
+  const control=createControl({...options,port,webOrigin,stateRoot,projectStore:store,integrationStore:integrations,plannerStore:planner,planningChannel:channel,legacyRunner:legacy,generalRunner:general,projectRoutes:(req,res)=>projectsRoute(req,res)||integrationRoute(req,res)||planningRoute(req,res)||orchestrationRoute(req,res)});
   control.server.once('close',()=>{void app.close().catch(()=>{});});
   return {...control,app};
- }catch(error){await app.close();throw error;}
+ }catch(error){legacy.close();general.close();await app.close();throw error;}
 }
 
 export async function startNestControl(){

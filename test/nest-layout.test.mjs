@@ -140,3 +140,12 @@ test('Historical pilot uses the same compiled scope policy in API and MCP and re
  assert.equal(domain.verifyContracts("export interface HealthResponse {status:'ok'}\nexport interface Task {id:string;title:string;completed:boolean}\n/** trim 120 */\nexport interface CreateTaskDto {title:string"),false);
  assert.equal(shared.allowedChanges('T01.001',[null]),false);
 });
+
+test('Pilot engine uses the compiled TypeScript implementation and rejects cross-engine durable records',async()=>{
+ const {createRunner}=await import('../apps/api/dist/modules/orchestration/services/pilot-runner.js');
+ const compat=await import('../apps/api/src/runner-v68.mjs');
+ assert.equal(createRunner,compat.createRunner);
+ const runner=createRunner('',{storage:{read:async()=>({schema:2,projectId:'fixture',phase:'STOPPED'}),write:async()=>assert.fail('must not write cross-engine state')},planner:{get:async()=>null},projects:{get:async()=>assert.fail('must not load project')},integrations:{get:async()=>assert.fail('must not load integrations')},bridge:async()=>assert.fail('must not call MCP')});
+ await assert.rejects(()=>runner.get('fixture'),/Estado de ejecución piloto inválido/);
+ await runner.close();
+});

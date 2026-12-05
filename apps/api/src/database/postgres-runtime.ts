@@ -10,7 +10,7 @@ import {CurrentExecutionStateRepository} from '../modules/orchestration/reposito
 import {PostgresIntegrationStore} from '../modules/integrations/repositories/postgres-integration.store.js';
 import {PostgresPlannerStore} from '../modules/planning/repositories/postgres-planner.store.js';
 import {PostgresRunnerStore,PostgresPilotRunnerStore} from '../modules/orchestration/repositories/postgres-runner.store.js';
-import {createRunner} from '../../src/runner-v68.mjs';
+import {createRunner} from '../modules/orchestration/services/pilot-runner.js';
 import {createProjectRunner} from '../modules/orchestration/services/general-runner.js';
 import {createPlanningChannel,callBridge} from '../modules/planning/services/planning-channel.js';
 import type {ControlOptions} from '../../src/control-server.mjs';

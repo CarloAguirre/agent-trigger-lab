@@ -62,3 +62,27 @@ export type GeneralSelection=
  | {phase:'NEXT_READY';task:GeneralSelectedTask&{paths:string[]};message?:undefined}
  | {phase:'HUMAN_REQUIRED'|'BLOCKED';task?:GeneralSelectedTask;message:string}
  | {phase:'PROJECT_COMPLETED';task?:undefined;message?:undefined};
+
+/** Historical schema-1 runner: no schema discriminator is serialized. */
+export interface PilotCompletedActivity {activityId:string;commit?:string|null;runId?:string|null;conclusion?:string|null;contractVerified?:boolean;
+ wbs:string;title:string;base:string;
+}
+export interface PilotRunnerState extends RunnerState {
+ schema?:undefined;
+ activityId:string;
+ wbs:string;
+ title:string;
+ workflowId:number;
+ audit:RunnerAuditEvent[];
+ history?:PilotCompletedActivity[];
+ activityBase?:string;
+ commit?:string|null;
+ runId?:string|null;
+ conclusion?:string|null;
+ expiresAt?:number;
+ contractVerified?:boolean;
+ next?:{id:string;wbs:string;title:string}|null;
+ message?:string|null;
+ resolvedBlockers?:import('../policies/taskflow-scope.mjs').PilotResolvedBlocker[];
+ dependencyReview?:{proposalHash:string;selections:import('../policies/taskflow-scope.mjs').PilotDependencyDecision[];reviewedAt:string};
+}

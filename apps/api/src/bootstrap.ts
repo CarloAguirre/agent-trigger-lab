@@ -11,7 +11,7 @@ import {importProjectWorkbook} from './modules/projects/services/project-import.
 import {createIntegrations} from './modules/integrations/repositories/file-integration.store.js';
 import {createPlanner} from './modules/planning/repositories/file-planner.store.js';
 import {createPlanningChannel} from './modules/planning/services/planning-channel.js';
-import {createRunner} from '../src/runner-v68.mjs';
+import {createRunner} from './modules/orchestration/services/pilot-runner.js';
 import {createProjectRunner} from './modules/orchestration/services/general-runner.js';
 import {readActivation} from './database/storage-activation.js';
 import {createPostgresRuntime} from './database/postgres-runtime.js';

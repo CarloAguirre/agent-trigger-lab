@@ -73,7 +73,7 @@ export class PlanSnapshotRepository {
    const rows=await manager.find(EdtActivityEntity,{where:{projectId},order:{position:'ASC'}});
    const original=rows.map(a=>({id:a.id,wbs:a.wbs,row:a.row,title:a.title,role:a.role,scope:a.scope,stage:a.stage,description:a.description}));
    if(!isDeepStrictEqual(original,state.context.activities))throw Error('Plan source activities mismatch');
-   const existing=await this.read(manager,projectId,revisionHash);
+   const existing=await this.readInTransaction(manager,projectId,revisionHash);
    if(existing)return {revisionHash,outcome:'unchanged'};
    await manager.insert(PlanRevisionEntity,{projectId,revisionHash,contextHash:state.context.contextHash,proposalHash:state.plan?.proposalHash??null,
     phase:state.phase as PlanningPhase,createdAt:new Date(state.createdAt),reviewedAt:state.reviewedAt?new Date(state.reviewedAt):null,stateJson});
@@ -83,7 +83,7 @@ export class PlanSnapshotRepository {
    const dependencies=activities.flatMap(a=>a.dependencies.map((dependsOnId,position)=>({projectId,revisionHash,activityId:a.id,dependsOnId,position})));
    if(planned.length)await manager.insert(PlannedActivityEntity,planned);
    for(let i=0;i<dependencies.length;i+=250)await manager.insert(ActivityDependencyEntity,dependencies.slice(i,i+250));
-   const saved=await this.read(manager,projectId,revisionHash);
+   const saved=await this.readInTransaction(manager,projectId,revisionHash);
    if(JSON.stringify(saved)!==stateJson)throw Error('Planner round-trip mismatch');
    return {revisionHash,outcome:'inserted'};
  }

@@ -162,3 +162,23 @@ test('Historical stopped pilot remains readable without granting execution or sy
  await assert.rejects(()=>runner.start({id:'fixture'},{}),/Estado de ejecución piloto inválido/);
  await runner.close();
 });
+
+test('MCP and API share a Node-only planning policy without importing backend implementation',async()=>{
+ const common=await import('@agent/contracts');
+ const policy=await import('@agent/contracts/planning');
+ const apiPolicy=await import('../apps/api/dist/modules/planning/domain/plan-validation.js');
+ const legacy=await import('../packages/contracts/src/project-policy.mjs');
+ assert.equal(apiPolicy.validatePlan,policy.validatePlan);
+ assert.equal(apiPolicy.methodology,policy.methodology);
+ assert.equal(legacy.selectGeneral,common.selectGeneral);
+ assert.equal(common.validatePlan,undefined);
+ assert.equal(common.genericChanges(['src/a.ts'],[null]),false);
+ assert.equal(common.validGeneralContext(null),false);
+ assert.equal(common.projectEligible(null,null),false);
+ const bridge=readFileSync(new URL('../apps/mcp/src/planning-bridge.mjs',import.meta.url),'utf8');
+ assert.match(bridge,/@agent\/contracts\/planning/);
+ assert.doesNotMatch(bridge,/api\/src/);
+ const mcp=JSON.parse(readFileSync(new URL('../apps/mcp/package.json',import.meta.url),'utf8'));
+ assert.doesNotMatch(mcp.scripts.predev,/build:api/);
+ assert.doesNotMatch(mcp.scripts.prestart,/build:api/);
+});

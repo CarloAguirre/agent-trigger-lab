@@ -9,6 +9,10 @@
       "types": "./dist/index.d.mts",
       "import": "./dist/index.mjs",
       "default": "./dist/index.mjs"
+    },
+    "./planning": {
+      "types": "./dist/policies/plan-validation.d.mts",
+      "node": "./dist/policies/plan-validation.mjs"
     }
   },
   "scripts": {

@@ -19,7 +19,7 @@ function stat(path:string,optional=false){
   throw new HistoricalImportError('Unable to read historical source');
  }
 }
-export function inspectHistoricalSource(root:string):HistoricalInventory{
+export function inspectHistoricalSource(root:string,allowEmpty=false):HistoricalInventory{
  root=resolve(root);
  const rootStat=stat(root);
  if(!rootStat?.isDirectory()||rootStat.isSymbolicLink())throw new HistoricalImportError('Invalid historical source directory');
@@ -63,12 +63,12 @@ export function inspectHistoricalSource(root:string):HistoricalInventory{
    group.runners.push(r);
   }
  }
- if(!groups.size)throw new HistoricalImportError('No project snapshots found');
+ if(!groups.size&&!allowEmpty)throw new HistoricalImportError('No project snapshots found');
  const manifest=files.map(({store,id,sha256,bytes})=>({store,id,sha256,size:bytes.length}));
  return {root,digest:hash(JSON.stringify(manifest)),files,projects:[...groups.values()]};
 }
-export function assertUnchanged(inventory:HistoricalInventory){
- if(inspectHistoricalSource(inventory.root).digest!==inventory.digest)throw new HistoricalImportError('Historical source changed; repeat diagnostic');
+export function assertUnchanged(inventory:HistoricalInventory,allowEmpty=false){
+ if(inspectHistoricalSource(inventory.root,allowEmpty).digest!==inventory.digest)throw new HistoricalImportError('Historical source changed; repeat diagnostic');
 }
 export function backupHistoricalSource(inventory:HistoricalInventory):string{
  // Keep backups under the local state directory, not the repository. Never copy

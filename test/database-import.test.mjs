@@ -281,3 +281,34 @@ test('historical import diagnostic rolls back, explicit digest backs up and comm
   }finally{if(runtime)await runtime.app.close();rmSync(separate,{recursive:true,force:true});}
  });
 });
+
+test('explicit PostgreSQL activation requires exact imported inventory and matching durable markers; no JSON fallback',{skip:!url&&!process.env.ACC_REQUIRE_DB_TESTS},async t=>{
+ assert.ok(url,'ACC_TEST_DATABASE_URL is required');
+ const root=mkdtempSync(join(tmpdir(),'acc-activate-')),schema='acc_test_'+randomUUID().replaceAll('-',''),admin=new DataSource({type:'postgres',url,synchronize:false});
+ await admin.initialize();let app,runtime;
+ t.after(async()=>{try{if(runtime)await runtime.app.close();if(app)await app.close();}finally{try{await admin.query('DROP SCHEMA IF EXISTS "'+schema+'" CASCADE');}finally{await admin.destroy();rmSync(root,{recursive:true,force:true});}}});
+ await admin.query('CREATE SCHEMA "'+schema+'"');
+ app=await NestFactory.createApplicationContext(DatabaseModule.register(url,schema),{logger:false,abortOnError:false});
+ const db=app.get(DataSource),service=app.get(HistoricalImportService);
+ await db.runMigrations();
+ const f=fixture(root),inventory=inspectHistoricalSource(root),marker=join(root,'postgres-activation.json'),calls=[];
+ const options={stateRoot:root,database:{url,schema,requireActivation:true},runnerOptions:{bridge:async d=>{calls.push(d);return {phase:'NONE',cancelled:true};}},planningBridge:async d=>{calls.push(d);return null;}};
+ await assert.rejects(()=>createNestControl(options),/activation missing/);
+ await assert.rejects(()=>service.run(root,inventory.digest,true),/Historical records missing/);
+ assert.equal(existsSync(marker),false);
+ await service.run(root,inventory.digest);
+ const diag=await service.run(root,undefined,true);assert.equal(diag.mode,'activation-diagnostic');assert.equal(existsSync(marker),false);
+ await assert.rejects(()=>service.run(root,'f'.repeat(64),true),/Source digest differs/);
+ const activated=await service.run(root,inventory.digest,true);assert.equal(activated.mode,'activate');
+ const saved=readFileSync(marker,'utf8');assert.deepEqual(JSON.parse(saved),activated.activation);
+ assert.equal((await service.run(root,inventory.digest,true)).activation.activationId,activated.activation.activationId);
+ await assert.rejects(()=>service.run(root),/already activated/);
+ await assert.rejects(()=>createNestControl({stateRoot:root}),/JSON runtime disabled/);
+ writeFileSync(marker,JSON.stringify({...activated.activation,activationId:randomUUID()}));
+ await assert.rejects(()=>createNestControl(options),/activation missing or does not match/);
+ writeFileSync(marker,saved);
+ runtime=await createNestControl(options);assert.equal(calls.some(d=>d.action==='start'),false);
+ await runtime.app.close();runtime=undefined;
+ assert.equal(inspectHistoricalSource(root).digest,inventory.digest);
+ await assert.rejects(()=>db.undoLastMigration(),/cannot be rolled back/);
+});

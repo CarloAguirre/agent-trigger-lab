@@ -1,3 +1,4 @@
+import {existsSync} from 'node:fs';
 import http from 'node:http';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {readFileSync,readdirSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
@@ -24,6 +25,7 @@ const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
 function readState(path){const b=readFileSync(path);if(b.length>1048576)throw Error('State too large');return JSON.parse(b.toString('utf8'));}
 export function createControlHandler({token=randomBytes(32).toString('hex'),port=8790,webOrigin=null,stateRoot=join(homedir(),'.agent-trigger-lab'),integrationOptions={},integrationStore,projectStore,plannerStore,planningChannel,legacyRunner,generalRunner,projectRoutes,compatibilityOnly=false,runner=async(args)=>exec(process.execPath,[join(root,'scripts/repair-v62.mjs'),...args],{cwd:root,timeout:150000,maxBuffer:1024*1024,windowsHide:true,env:{...process.env,GH_PROMPT_DISABLED:'1'}})}={}){
+ if(!compatibilityOnly&&existsSync(join(stateRoot,'postgres-activation.json')))throw Error('PostgreSQL already activated; JSON runtime disabled');
  if(!hash(token)||!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid control configuration');
  if(webOrigin!==null&&webOrigin!==WEB_ORIGIN)throw Error('Invalid web origin');
  const origin='http://127.0.0.1:'+port,host='127.0.0.1:'+port,busy=new Set();const allowed=new Set([origin,...(webOrigin?[webOrigin]:[])]);
@@ -148,9 +150,7 @@ export function createControl(options={}){
  server.requestTimeout=150000;
  return {server,token:control.token,origin:control.origin};
 }
-export function startControl({port=8790,webOrigin=null}={}){
- const {server,token,origin}=createControl({port,webOrigin});
- server.listen(port,'127.0.0.1',()=>{if(webOrigin){console.log('API local: '+origin+'\nFrontend: '+webOrigin+'\nCódigo de sesión local: '+token+'\nNo compartas este código ni expongas la API.')}else{console.log('Agent Control Center: '+origin+'/#'+token+'\nModo compatible local; no compartas la URL.')}});
- return server;
+export function startControl(){
+ throw Error('Legacy JSON server disabled. Use npm run dev and the NestJS /legacy route.');
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)startControl({port:PORTS.api,webOrigin:WEB_ORIGIN});

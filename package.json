@@ -13,7 +13,7 @@
     "ci:watch": "node scripts/watch-ci.mjs",
     "repair:v61": "node scripts/repair-v61.mjs",
     "repair:v62": "node scripts/repair-v62.mjs",
-    "control": "npm run build:ui && node src/control-server.mjs",
+    "control": "npm run dev",
     "build:ui": "npm run build -w @agent/web && npm run build:compat -w @agent/web",
     "dev:web": "npm run dev -w @agent/web",
     "dev:api": "npm run dev -w @agent/api",
@@ -39,7 +39,9 @@
     "db:test": "node --env-file-if-exists=.env --test test/database.test.mjs test/database-planning.test.mjs test/database-import.test.mjs",
     "predb:test": "npm run build:contracts && npm run build:api",
     "db:import": "node --env-file-if-exists=.env apps/api/dist/nest/database/import-history.js",
-    "predb:import": "npm run build:contracts && npm run build:api"
+    "predb:import": "npm run build:contracts && npm run build:api",
+    "db:activate": "node --env-file-if-exists=.env apps/api/dist/nest/database/import-history.js --activate",
+    "predb:activate": "npm run build:contracts && npm run build:api"
   },
   "dependencies": {
     "exceljs": "4.4.0",

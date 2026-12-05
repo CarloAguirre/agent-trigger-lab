@@ -129,6 +129,13 @@ The project and activity IDs are preserved rather than regenerated. This increme
 
 - Native Nest lifecycle provider (beforeApplicationShutdown/onApplicationShutdown) now owns coordinated cleanup; do not monkey-patch the NestFactory application proxy. Both raw listener close and Nest close share an idempotent cleanup promise, and Nest awaits runtime revocation, advisory unlock and context disposal. Regression retains the real lock reacquisition assertion and verifies revocation and a second complete runtime lifecycle. No forced exit in the normal test command.
 
+## Increment 17: explicit PostgreSQL cutover
+
+- Sixth migration stores a singleton activation identity and source digest. Offline `npm run db:activate` checks exact previously imported records; `npm run db:activate -- --apply <digest>` commits the identity and writes a matching local marker, with a verified historical backup. Missing, stale or extra records reject activation. Empty fresh inventories are supported only with an empty database. A failed local marker write leaves startup disabled; repeat offline before operating. Historical imports are refused after activation; schema rollback cannot delete the activation table.
+- Normal Nest launcher requires the matching local and DB markers and local PostgreSQL URL; no JSON fallback or legacy standalone HTTP launcher. Legacy task history stays accessible in the compatibility surface, not migrated project operations. Programmatic JSON adapters remain for regression tests only before activation. Root .env remains temporary pending per-app configuration.
+- Developer launcher waits for MCP and emitter readiness before API startup and requests orderly API shutdown via IPC before stopping other children. Hard termination still requires startup revocation/reconciliation. Lease loss rejects new HTTP operations and initiates shutdown; outgoing activity/plan authorization checks ownership. This remains local cooperative ownership, not a distributed fencing guarantee.
+- New integration regression verifies missing import, diagnostic, exact digest, marker mismatch, import refusal, no JSON fallback, successful activated runtime and rollback protection.
+
 ## Next increments (not implemented)
 
 1. TypeScript internal adapters, response mappers and folder consolidation; add Swagger without exposing privileged routes. Retire historical compatibility only after parity.

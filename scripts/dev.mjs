@@ -10,7 +10,7 @@ const require=createRequire(join(web,'package.json'));
 const vite=join(dirname(require.resolve('vite/package.json')),'bin/vite.js');
 const children=[];
 const state={WEB:false,API:false,MCP:false,EMITTER:false,NGROK:false};
-let stopping=false,sessionCode='',summaryShown=false,timer=null;
+let apiChild=null,apiStarted=false,stopping=false,sessionCode='',summaryShown=false,timer=null;
 const skipNgrok=process.argv.includes('--no-ngrok');
 const domain=process.env.AGENT_NGROK_DOMAIN||'corruptively-nonadapting-deedee.ngrok-free.dev';
 if(!/^[a-z0-9][a-z0-9.-]*\.(?:ngrok-free\.dev|ngrok-free\.app|ngrok\.app)$/i.test(domain))throw Error('Dominio ngrok inválido');
@@ -43,11 +43,13 @@ function maybeReady(){
 function stop(code=0){
  if(stopping)return;stopping=true;process.exitCode=code;
  if(timer)clearTimeout(timer);
- for(const c of children)c.kill();
+ const finish=()=>{for(const c of children)if(c!==apiChild&&c.exitCode===null&&c.signalCode===null)c.kill();};
+ if(apiChild?.connected&&apiChild.exitCode===null&&apiChild.signalCode===null){apiChild.once('exit',finish);apiChild.send('acc-shutdown',err=>{if(err){apiChild.kill();finish();}});}
+ else finish();
 }
 function launch(name,command,args,cwd){
- const child=spawn(command,args,{cwd,stdio:['ignore','pipe','pipe'],windowsHide:true,env:{...process.env,NO_COLOR:'1',FORCE_COLOR:'0'}});
- children.push(child);
+ const child=spawn(command,args,{cwd,stdio:name==='API'?['ignore','pipe','pipe','ipc']:['ignore','pipe','pipe'],windowsHide:true,env:{...process.env,NO_COLOR:'1',FORCE_COLOR:'0'}});
+ children.push(child);if(name==='API')apiChild=child;
  for(const [stream,isError] of [[child.stdout,false],[child.stderr,true]]){
  const reader=createInterface({input:stream,crlfDelay:Infinity});
  reader.on('line',raw=>{
@@ -60,6 +62,7 @@ function launch(name,command,args,cwd){
  if(name==='WEB'&&/VITE .*ready in/i.test(line))state.WEB=true;
  if(name==='MCP'&&line==='MCP http://127.0.0.1:8787/mcp')state.MCP=true;
  if(name==='MCP'&&line==='Local emitter http://127.0.0.1:8788')state.EMITTER=true;
+ if(!stopping&&!apiStarted&&state.MCP&&state.EMITTER){apiStarted=true;launch('API',process.execPath,[join(root,'apps/api/src/main.mjs')],root);}
  log(name,(isError?'stderr: ':'')+line);
  maybeReady();
  });
@@ -76,7 +79,6 @@ if(!skipNgrok){
 process.on('SIGINT',()=>stop());
 process.on('SIGTERM',()=>stop());
 log('DEV','Iniciando servicios locales...');
-launch('API',process.execPath,[join(root,'apps/api/src/main.mjs')],root);
 launch('MCP',process.execPath,[join(root,'apps/mcp/src/server.mjs')],root);
 launch('WEB',process.execPath,[vite,'--clearScreen','false'],web);
 if(!skipNgrok&&!existing){

@@ -171,3 +171,6 @@ Runner interfaces, promise drain, historical compare-and-swap file adapter, GitH
 
 ### Increment 25 — Typed runner concurrency coordinator
 Both engines now consume a shared strict TypeScript concurrency implementation, instantiated separately for each engine. AsyncLocalStorage operation identity, generation invalidation, local per-project persistence queues and cleanup are extracted without changing the engines' state transitions, stop ordering, remote calls or lock scope. A behavioral regression verifies independent queues, rejection recovery, stale generations and shutdown invalidation. Existing runner cancellation and shutdown integration tests remain unchanged.
+
+### Increment 26 — General runner verification domain
+Extracted exact branch/workflow binding, commit parent and reviewed-path verification, first-attempt CI correlation, job evidence and explicit repair eligibility from the general engine into a strict TypeScript domain module. The engine keeps its original async flow, state transitions and existing guard ordering; it now calls these typed evidence functions. External malformed responses are rejected, including invalid provided job counts. New pure behavioral tests complement existing end-to-end runner tests. No new permissions, schema or migrations. The rest of the general engine remains JavaScript pending migration.

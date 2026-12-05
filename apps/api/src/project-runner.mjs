@@ -5,7 +5,8 @@ import {runGithubCli as ghDefault,createActivityBridge} from '../dist/modules/or
 import {createFileRunnerStore} from '../dist/modules/orchestration/repositories/file-runner.store.js';
 export {createFileRunnerStore};
 import {randomUUID} from 'node:crypto';
-import {projectEligible,isRepository,isProjectId,isSha,validPaths,genericChanges,selectGeneral} from '../../../packages/contracts/src/project-policy.mjs';
+import {verifyRefs,verifyInitialRefs,verifyScopedCommit,selectCiRun,verifyCiJobs,verifyRepairRun} from '../dist/modules/orchestration/domain/general-verification.js';
+import {projectEligible,isRepository,isProjectId,isSha,validPaths,selectGeneral} from '../../../packages/contracts/src/project-policy.mjs';
 import {validatePlan} from './planner.mjs';
 import {workspaceView} from '../../../packages/contracts/src/workspace-view.mjs';
 import {workspaceDetails,validWorkspaceDetails} from '../../../packages/contracts/src/workspace-details.mjs';
@@ -75,7 +76,7 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
  function schedule(id){cancelTimer(id);if(!closed&&live.has(id)){const op=operation.getStore();const t=setTimeout(()=>{timers.delete(id);ticks.add(id);void drain.track(operation.run(op,async()=>{try{await tick(id)}catch{detach(id);await revoke(id)}finally{ticks.delete(id)}}))},interval);t.unref?.();timers.set(id,t)}}
  function remainingPlan(s,p){return {...p.plan,activities:p.plan.activities.map(a=>({...a,blockers:a.blockers.filter((_,i)=>!s.resolutions?.some(r=>r.activityId===a.id&&r.index===i&&r.text===a.blockers[i]))}))}}
  async function choose(s,p){return selectGeneral(await projects.get(s.projectId),remainingPlan(s,p),s.history)}
- async function checkRefs(s,expected){const [base,work,w]=await Promise.all([ref(s,s.baseBranch),ref(s,s.branch),api(s.repository,'actions/workflows/'+s.workflowId)]);if(base.commit?.sha!==s.base||!isSha(work.commit?.sha)||w.path!==s.workflowPath||w.state!=='active'||expected&&work.commit.sha!==expected)fail('Rama base, rama de trabajo o workflow cambió');return work.commit.sha}
+ async function checkRefs(s,expected){const [base,work,w]=await Promise.all([ref(s,s.baseBranch),ref(s,s.branch),api(s.repository,'actions/workflows/'+s.workflowId)]);return verifyRefs(s,base,work,w,expected)}
  async function arm(s,a,p){
   const id=s.projectId;
   if(!await current(s)||!validPaths(a.paths))fail('Actividad fuera del alcance revisado');
@@ -115,20 +116,18 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
    }
    if(s.commit&&head!==s.commit)fail('La rama cambió durante CI');
    const c=await api(s.repository,'commits/'+head);if(!await current(s))return;
-   if(c.sha!==head||c.parents?.length!==1||c.parents[0].sha!==s.activityBase||!genericChanges(s.paths,c.files))fail('Commit fuera del alcance revisado o padre incorrecto');
+   verifyScopedCommit(s,head,c);
    tickets.delete(id);const waiting=s.commit?s:await move(s,'WAITING_CI',{commit:head,message:'Commit localizado; verificando CI.'});
    await publishView(waiting,p);if(!await current(s))return;
-   const runs=(await api(s.repository,'actions/workflows/'+s.workflowId+'/runs?event=push&head_sha='+head+'&branch='+encodeURIComponent(s.branch)+'&per_page=100')).workflow_runs;
+   const runs=await api(s.repository,'actions/workflows/'+s.workflowId+'/runs?event=push&head_sha='+head+'&branch='+encodeURIComponent(s.branch)+'&per_page=100');
    if(!await current(s))return;
-   const matching=(runs||[]).filter(r=>r.head_sha===head&&r.head_branch===s.branch&&r.workflow_id===s.workflowId&&r.event==='push');
-   if(matching.length>1||matching.some(r=>r.run_attempt!==1)||waiting.runId&&matching.length&&String(matching[0].id)!==waiting.runId)fail('CI ambiguo o reejecutado; requiere revisión');
-   const r=matching[0];
+   const r=selectCiRun(s,head,runs,waiting.runId);
    if(!r||r.status!=='completed'){if(now()>=s.expiresAt){await finish(waiting,'EXPIRED',{message:'Commit conservado; CI no terminó a tiempo. Reanuda para reconciliar, sin nuevo commit.'});return}schedule(id);return}
    const runId=String(r.id);if(!/^\d+$/.test(runId))fail('ID de CI inválido');
    const observed=await move(waiting,'WAITING_CI',{runId});await publishView(observed,p);if(!await current(s))return;
    if(r.conclusion!=='success'){await finish(observed,'CI_FAILED',{conclusion:r.conclusion,message:'CI falló. Requiere diagnóstico; no se reintenta ni debilitan pruebas automáticamente.'});return}
    const j=await api(s.repository,'actions/runs/'+runId+'/jobs?filter=latest&per_page=100');if(!await current(s))return;
-   if(!Array.isArray(j.jobs)||j.total_count>j.jobs.length||!j.jobs.some(x=>x.head_sha===head&&x.conclusion==='success')||j.jobs.some(x=>x.head_sha!==head||!['success','skipped'].includes(x.conclusion)))fail('Evidencia CI incompleta');
+   verifyCiJobs(head,j);
    await checkRefs(s,head);if(!await current(s))return;await checked(s);
    const evidence={activityId:s.activityId,wbs:s.wbs,title:s.title,base:s.activityBase,commit:head,runId,conclusion:'success',scopeVerified:true,...(s.repairEvidence?{repairOf:s.repairEvidence}: {})};
    const done=await move(observed,'COMPLETED',{lastCommit:head,repairBase:null,repairEvidence:null,commit:head,conclusion:'success',history:[...s.history,evidence],message:'Alcance y CI verificados; no equivale a aceptación funcional.'});
@@ -144,7 +143,7 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
    const branch='experiment/project-'+id;
    if(g.branch===branch)fail('La rama de trabajo coincide con la base');
    const [base,workflow]=await Promise.all([api(g.repository,'branches/'+encodeURIComponent(g.branch)),api(g.repository,'actions/workflows/'+g.workflow.id)]);
-   if(base.commit?.sha!==g.baseSha||workflow.path!==g.workflow.path||workflow.state!=='active')fail('Rama base o CI cambió');
+   verifyInitialRefs({base:g.baseSha,workflowPath:g.workflow.path},base,workflow);
    let s=await save(null,{schema:2,projectId:id,executionId:randomUUID(),repository:g.repository,baseBranch:g.branch,base:g.baseSha,branch,workflowId:g.workflow.id,workflowPath:g.workflow.path,proposalHash:p.plan.proposalHash,phase:'PREPARING',history:[],resolutions:[],audit:[{phase:'PREPARING',at:new Date(now()).toISOString()}]});
    requireAllowed(id);live.set(id,s.executionId);
    try{
@@ -172,7 +171,7 @@ export function createProjectRunner(root,{planner,projects,integrations,storage=
    const p=await check(project,config,s),n=await choose(s,p);if(n.phase!=='NEXT_READY'||n.task.id!==s.activityId)fail('Actividad fuera del plan');
    const session=await bridge({action:'session-status',projectId:id});if(session.busy)fail('Existe otra sesión MCP activa');
    const [head,run]=await Promise.all([checkRefs(s,s.commit),api(s.repository,'actions/runs/'+s.runId)]);
-   if(head!==s.commit||run.head_sha!==head||run.head_branch!==s.branch||run.workflow_id!==s.workflowId||run.event!=='push'||run.run_attempt!==1||run.status!=='completed'||run.conclusion!=='failure')fail('CI no corresponde a un fallo confirmado y reparable');
+   verifyRepairRun(s,head,s.commit,run);
    if((await read(id))?.phase!=='CI_FAILED'||closed)fail('Estado cambió');
    if(!await revoke(id))fail('No se confirmó revocación MCP');requireAllowed(id);await bridge({action:'session-reset',projectId:id});
    if((await read(id))?.phase!=='CI_FAILED'||closed)fail('Estado cambió');

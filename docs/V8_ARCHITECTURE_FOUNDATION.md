@@ -22,6 +22,12 @@ Base: v7.4, stabilized before refactoring. Work only on the isolated architectur
 - Both migrated and legacy code use the same integration store and project existence check. GitHub CLI reads, repository/branch/workflow validation, ChatGPT URL association, Pstack configuration and local health remain in the tested legacy adapter until its TypeScript/persistence migration. No credentials or external authorization changes.
 - Added HTTP and DTO regressions with fake GitHub and health responses; no live GitHub writes or MCP session dispatch from tests.
 
+## Increment 4: NestJS planning and channel
+
+- Seven existing planner and planning-channel routes migrate together to a typed controller/service. Both use one per-project mutation lock and the same injected planner/channel instances as the remaining runner. Exact raw JSON keys, 150000-byte limit, authorization, explicit HTTP 200, and schema-specific graph validation are preserved.
+- Shared contracts describe context, state, scoped proposals, responses and channel jobs. Decorated nested DTOs validate inputs; the original proposal is passed unchanged to the domain validator so the existing JSON-based hash and ordering are retained.
+- Tests exercise real HTTP requests with synthetic projects and fake read-only GitHub, actual in-process planning bridge, DAG rejection, explicit hash approval, concurrent operations, stale config, one-use tickets and persisted state. No execution or new permissions.
+
 ## Next increments (not implemented)
 
 1. Migrate remaining NestJS modules, DTOs and response mappers; move local security boundary into Nest and add Swagger without exposing privileged routes. Retire compatibility only after parity.

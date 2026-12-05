@@ -4,24 +4,24 @@ import {DataSource} from 'typeorm';
 import {ProjectSnapshotRepository} from '../modules/projects/repositories/project-snapshot.repository.js';
 import {IntegrationSnapshotRepository} from '../modules/integrations/repositories/integration-snapshot.repository.js';
 import {PlanSnapshotRepository} from '../modules/planning/repositories/plan-snapshot.repository.js';
-import {ExecutionSnapshotRepository} from '../modules/orchestration/repositories/execution-snapshot.repository.js';
+import {CurrentExecutionStateRepository} from '../modules/orchestration/repositories/current-execution-state.repository.js';
 import {CurrentProjectStateRepository} from '../modules/projects/repositories/current-project-state.repository.js';
 import {inspectHistoricalSource,assertUnchanged,backupHistoricalSource,HistoricalImportError} from './historical-source.js';
 
 type Counter={inserted:number;unchanged:number};
-type Report={mode:'diagnostic'|'apply';digest:string;projects:number;files:number;currentStates:Counter;backup?:string;records:Record<'project'|'integration'|'plan'|'execution',Counter>};
+type Report={mode:'diagnostic'|'apply';digest:string;projects:number;files:number;currentStates:Counter;executionStates:Counter;backup?:string;records:Record<'project'|'integration'|'plan'|'execution',Counter>};
 const counter=():Counter=>({inserted:0,unchanged:0});
-const migrationNames=['CreateProjectEdt1796428800000','CreateIntegrationsPlanning1796428800001','CreateExecutionEvidence1796428800002','CreateCurrentProjectState1796428800003'];
+const migrationNames=['CreateProjectEdt1796428800000','CreateIntegrationsPlanning1796428800001','CreateExecutionEvidence1796428800002','CreateCurrentProjectState1796428800003','CreateCurrentExecutionState1796428800004'];
 
 @Injectable()
 export class HistoricalImportService{
  constructor(@InjectDataSource() private readonly db:DataSource,
   private readonly projects:ProjectSnapshotRepository,private readonly integrations:IntegrationSnapshotRepository,
-  private readonly plans:PlanSnapshotRepository,private readonly executions:ExecutionSnapshotRepository,private readonly current:CurrentProjectStateRepository){}
+  private readonly plans:PlanSnapshotRepository,private readonly executions:CurrentExecutionStateRepository,private readonly current:CurrentProjectStateRepository){}
  async run(root:string,expectedDigest?:string):Promise<Report>{
   const inventory=inspectHistoricalSource(root),mode=expectedDigest===undefined?'diagnostic':'apply';
   if(mode==='apply'&&expectedDigest!==inventory.digest)throw new HistoricalImportError('Source digest differs; repeat diagnostic');
-  const report:Report={mode,digest:inventory.digest,projects:inventory.projects.length,files:inventory.files.length,currentStates:counter(),records:{project:counter(),integration:counter(),plan:counter(),execution:counter()}};
+  const report:Report={mode,digest:inventory.digest,projects:inventory.projects.length,files:inventory.files.length,currentStates:counter(),executionStates:counter(),records:{project:counter(),integration:counter(),plan:counter(),execution:counter()}};
   const rollback=new Error('Diagnostic rollback');
   let stage='database preflight',id='';
   try{
@@ -52,14 +52,15 @@ export class HistoricalImportService{
       const p=await this.plans.saveSnapshotInTransaction(manager,id,group.planner);
       revisionHash=p.revisionHash;report.records.plan[p.outcome]++;
      }
+     stage='current state';
+     report.currentStates[await this.current.initializeInTransaction(manager,id,group.integrations??{},revisionHash??null)]++;
      for(const runner of group.runners){
       stage='execution';
       if(!revisionHash)throw new HistoricalImportError('Missing historical plan: '+id);
-      const e=await this.executions.saveSnapshotInTransaction(manager,revisionHash,runner);
-      report.records.execution[e.outcome]++;
+      const e=await this.executions.initializeInTransaction(manager,revisionHash,runner);
+      report.records.execution[e.snapshotOutcome]++;
+      report.executionStates[e.pointerOutcome]++;
      }
-     stage='current state';
-     report.currentStates[await this.current.initializeInTransaction(manager,id,group.integrations??{},revisionHash??null)]++;
     }
     id='';stage='source recheck';assertUnchanged(inventory);
     if(mode==='diagnostic')throw rollback;

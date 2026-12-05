@@ -99,6 +99,13 @@ The project and activity IDs are preserved rather than regenerated. This increme
 - PostgreSQL integration and planner adapters reuse existing GitHub lookup and domain validation functions; async planning channel accepts either adapter. Prepare performs external reads before a version-checked commit; proposal and approval reuse the original hash and review rules. Configuration changes invalidate stale writes; historical snapshots remain available.
 - Normal API continues to use JSON until execution persistence and cutover are ready. This increment does not create live execution pointers or restore sessions. Avoid modifying the application between offline import and later cutover; repeat reconciliation if source changes.
 
+## Increment 13: current execution persistence boundary
+
+- Fifth additive migration introduces one current execution pointer per project/engine, with a composite FK to the matching immutable snapshot and a monotonic version. Legacy and general engine records are not merged or selected by timestamp. Historical import initializes the exact pointers from the offline inventory, reports executionStates, and refuses conflicting existing pointers.
+- CurrentExecutionStateRepository appends immutable snapshots and advances the pointer atomically with optimistic version checks and the project-state advisory lock. Active writes require the expected project version and exact plan revision. Terminal writes do not require fresh integration configuration. Audit, successful history, resolutions and repair arrays cannot be rewritten. A recovery helper marks an active record interrupted with no restored ticket or emitted turn.
+- This is the runner storage boundary, not a replacement for the engine's authorization/state machine. Normal startup still uses JSON. The recovery helper must only be used by a future exclusive runtime owner; actual MCP revocation/reconciliation and async engine conversion are still required before cutover.
+- PostgreSQL regression exercises historical pointer initialization, competing updates, stale version rejection, immutable history, recovery and engine-specific foreign keys. No external GitHub/MCP operations are performed by the repository.
+
 ## Next increments (not implemented)
 
 1. TypeScript internal adapters, response mappers and folder consolidation; add Swagger without exposing privileged routes. Retire historical compatibility only after parity.

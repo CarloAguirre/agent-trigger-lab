@@ -18,7 +18,7 @@ import {createProjects,parseEDT,summarize} from '../apps/api/src/project-workspa
 test('TypeORM options disable schema synchronization and destructive startup',()=>{
  const options=databaseOptions('postgresql://acc:fixture@127.0.0.1:5456/acc');
  assert.equal(options.synchronize,false);assert.equal(options.dropSchema,false);assert.equal(options.migrationsRun,false);
- assert.equal(options.entities.length,14);assert.equal(options.migrations.length,4);
+ assert.equal(options.entities.length,15);assert.equal(options.migrations.length,5);
  for(const url of [undefined,'https://example.com/db','postgresql://localhost','not a URL'])assert.throws(()=>databaseOptions(url));
  assert.throws(()=>databaseOptions(options.url,'invalid"; DROP TABLE x;--'));
 });
@@ -39,7 +39,7 @@ test('PostgreSQL migrations and Nest repository preserve immutable EDT snapshots
  app=await NestFactory.createApplicationContext(DatabaseModule.register(url,schema),{logger:false,abortOnError:false});
  const db=app.get(DataSource),repo=app.get(ProjectSnapshotRepository);
  assert.equal(await db.showMigrations(),true);
- assert.equal((await db.runMigrations()).length,4);assert.equal(await db.showMigrations(),false);
+ assert.equal((await db.runMigrations()).length,5);assert.equal(await db.showMigrations(),false);
  assert.equal((await db.runMigrations()).length,0);
  root=mkdtempSync(join(tmpdir(),'acc-db-'));
  const digest='a'.repeat(64);
@@ -96,7 +96,7 @@ test('PostgreSQL migrations and Nest repository preserve immutable EDT snapshots
   assert.equal((await service.list()).projects.length,3);assert.equal(store.list().length,2);
  });
  // Roll back only the random test schema, never the configured public schema.
- await db.undoLastMigration();await db.undoLastMigration();await db.undoLastMigration();await db.undoLastMigration();assert.equal(await db.showMigrations(),true);
- assert.equal((await db.runMigrations()).length,4);
+ await db.undoLastMigration();await db.undoLastMigration();await db.undoLastMigration();await db.undoLastMigration();await db.undoLastMigration();assert.equal(await db.showMigrations(),true);
+ assert.equal((await db.runMigrations()).length,5);
  assert.equal(await repo.get(p.id),null);
 });

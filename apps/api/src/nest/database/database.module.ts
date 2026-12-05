@@ -16,7 +16,10 @@ import {CurrentProjectStateRepository} from '../modules/projects/repositories/cu
 import {PostgresIntegrationStore} from '../modules/integrations/repositories/postgres-integration.store.js';
 import {PostgresPlannerStore} from '../modules/planning/repositories/postgres-planner.store.js';
 
+import {CurrentExecutionStateRepository} from '../modules/orchestration/repositories/current-execution-state.repository.js';
+
 const operationalProviders=[
+ CurrentExecutionStateRepository,
  CurrentProjectStateRepository,
  {provide:PostgresIntegrationStore,inject:[CurrentProjectStateRepository],useFactory:(current:CurrentProjectStateRepository)=>new PostgresIntegrationStore(current)},
  {provide:PostgresPlannerStore,inject:[CurrentProjectStateRepository],useFactory:(current:CurrentProjectStateRepository)=>new PostgresPlannerStore(current)},
@@ -26,6 +29,6 @@ export class DatabaseModule {
  static register(url:string|undefined,schema='public'):DynamicModule{
   return {module:DatabaseModule,
    imports:[TypeOrmModule.forRoot({...databaseOptions(url,schema),retryAttempts:1}),TypeOrmModule.forFeature(databaseEntities)],
-   providers:[...operationalProviders,ProjectSnapshotRepository,PostgresProjectStore,IntegrationSnapshotRepository,PlanSnapshotRepository,ExecutionSnapshotRepository,HistoricalImportService],exports:[CurrentProjectStateRepository,PostgresIntegrationStore,PostgresPlannerStore,ProjectSnapshotRepository,PostgresProjectStore,IntegrationSnapshotRepository,PlanSnapshotRepository,ExecutionSnapshotRepository,HistoricalImportService,TypeOrmModule]};
+   providers:[...operationalProviders,ProjectSnapshotRepository,PostgresProjectStore,IntegrationSnapshotRepository,PlanSnapshotRepository,ExecutionSnapshotRepository,HistoricalImportService],exports:[CurrentExecutionStateRepository,CurrentProjectStateRepository,PostgresIntegrationStore,PostgresPlannerStore,ProjectSnapshotRepository,PostgresProjectStore,IntegrationSnapshotRepository,PlanSnapshotRepository,ExecutionSnapshotRepository,HistoricalImportService,TypeOrmModule]};
  }
 }

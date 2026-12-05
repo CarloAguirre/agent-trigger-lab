@@ -11,6 +11,7 @@ import {DatabaseModule} from '../apps/api/dist/nest/database/database.module.js'
 import {HistoricalImportService} from '../apps/api/dist/nest/database/historical-import.service.js';
 import {inspectHistoricalSource} from '../apps/api/dist/nest/database/historical-source.js';
 import {ProjectSnapshotRepository} from '../apps/api/dist/nest/modules/projects/repositories/project-snapshot.repository.js';
+import {CurrentExecutionStateRepository} from '../apps/api/dist/nest/modules/orchestration/repositories/current-execution-state.repository.js';
 import {CurrentProjectStateRepository} from '../apps/api/dist/nest/modules/projects/repositories/current-project-state.repository.js';
 import {PostgresIntegrationStore} from '../apps/api/dist/nest/modules/integrations/repositories/postgres-integration.store.js';
 import {PostgresPlannerStore} from '../apps/api/dist/nest/modules/planning/repositories/postgres-planner.store.js';
@@ -57,12 +58,12 @@ test('historical import diagnostic rolls back, explicit digest backs up and comm
  const db=app.get(DataSource),service=app.get(HistoricalImportService),projects=app.get(ProjectSnapshotRepository);
  await db.runMigrations();
  const f=fixture(root),before=inspectHistoricalSource(root),id=f.project.id;
- const dry=await service.run(root);assert.equal(dry.mode,'diagnostic');assert.equal(dry.digest,before.digest);assert.equal(dry.records.execution.inserted,1);assert.equal(dry.currentStates.inserted,1);assert.equal(await projects.get(id),null);assert.equal(existsSync(join(root,'migration-backups')),false);
+ const dry=await service.run(root);assert.equal(dry.mode,'diagnostic');assert.equal(dry.digest,before.digest);assert.equal(dry.records.execution.inserted,1);assert.equal(dry.currentStates.inserted,1);assert.equal(dry.executionStates.inserted,1);assert.equal(await projects.get(id),null);assert.equal(existsSync(join(root,'migration-backups')),false);
  await assert.rejects(()=>service.run(root,'f'.repeat(64)),/Source digest differs/);
  const imported=await service.run(root,dry.digest);assert.equal(imported.mode,'apply');assert.deepEqual(await projects.get(id),f.project);
  for(const source of before.files)assert.deepEqual(readFileSync(join(imported.backup,source.store,source.id+'.json')),source.bytes);
  assert.equal(inspectHistoricalSource(root).digest,before.digest);
- const again=await service.run(root,dry.digest);for(const r of Object.values(again.records))assert.deepEqual(r,{inserted:0,unchanged:1});assert.deepEqual(again.currentStates,{inserted:0,unchanged:1});
+ const again=await service.run(root,dry.digest);for(const r of Object.values(again.records))assert.deepEqual(r,{inserted:0,unchanged:1});assert.deepEqual(again.currentStates,{inserted:0,unchanged:1});assert.deepEqual(again.executionStates,{inserted:0,unchanged:1});
  // Another project plus a conflicting existing integration: all staged inserts
  // must roll back, independent of UUID ordering.
  const second=fixture(root);
@@ -72,6 +73,33 @@ test('historical import diagnostic rolls back, explicit digest backs up and comm
  assert.equal(await projects.get(second.project.id),null);
  assert.deepEqual(await projects.get(id),f.project);
  assert.equal(inspectHistoricalSource(root).digest,conflicting.digest);
+ await t.test('execution pointer preserves historical plan and rejects stale writes; recovery never restores a session',async()=>{
+  const runs=app.get(CurrentExecutionStateRepository),current=app.get(CurrentProjectStateRepository);
+  const projectState=await current.get(id),initial=await runs.get(id,2);
+  assert.equal(initial.version,0);assert.deepEqual(initial.state,f.runner);assert.equal(await runs.get(id,1),null);
+  assert.equal(initial.revisionHash,projectState.planRevisionHash);
+  const at=new Date().toISOString();
+  const preparing={...initial.state,executionId:randomUUID(),phase:'PREPARING',audit:[...initial.state.audit,{phase:'PREPARING',at}]};
+  await assert.rejects(()=>runs.append(initial.revisionHash,preparing,0,999),/Project state changed/);
+  assert.deepEqual(await runs.get(id,2),initial);
+  const active=await runs.append(initial.revisionHash,preparing,0,projectState.version);
+  assert.equal(active.version,1);assert.equal(active.state.phase,'PREPARING');
+  const waiting={...preparing,phase:'WAITING_COMMIT',audit:[...preparing.audit,{phase:'WAITING_COMMIT',at}]};
+  const stopped={...preparing,phase:'STOPPED',audit:[...preparing.audit,{phase:'STOPPED',at}]};
+  // Both writes start at version 1; exactly one may commit.
+  const raced=await Promise.allSettled([runs.append(initial.revisionHash,waiting,1,projectState.version),runs.append(initial.revisionHash,stopped,1)]);
+  assert.equal(raced.filter(r=>r.status==='fulfilled').length,1);assert.equal(raced.filter(r=>r.status==='rejected').length,1);
+  const head=await runs.get(id,2);assert.equal(head.version,2);
+  await assert.rejects(()=>runs.append(initial.revisionHash,waiting,1,projectState.version),/Execution state changed/);
+  const restored=await runs.markInterrupted(id,2,head.version,new Date(at));
+  assert.equal(restored.state.phase,head.state.phase==='WAITING_COMMIT'?'INTERRUPTED':'STOPPED');
+  assert.equal(restored.state.ticket,undefined);
+  await assert.rejects(()=>runs.append(initial.revisionHash,{...restored.state,audit:[]},restored.version),/history cannot be rewritten/);
+  await assert.rejects(()=>runs.append('f'.repeat(64),restored.state,restored.version),/plan revision cannot change/);
+  const sql='"'+schema+'"';
+  await assert.rejects(()=>db.query('INSERT INTO '+sql+'.acc_execution_current_state(project_id,engine_schema,version,snapshot_hash) VALUES($1,1,0,$2)',[id,initial.snapshotHash]),e=>e.code==='23503');
+  const previous=await db.query('SELECT phase FROM '+sql+'.acc_execution_snapshots WHERE project_id=$1 AND snapshot_hash=$2',[id,initial.snapshotHash]);assert.equal(previous[0].phase,'STOPPED');
+ });
  await t.test('current state uses explicit imported pointers and rejects stale configuration or approval writes',async()=>{
   const current=app.get(CurrentProjectStateRepository);
   const initial=await current.get(id);assert.deepEqual(initial.integrations,f.config);assert.deepEqual(initial.planner,f.state);assert.equal(initial.version,0);

@@ -89,7 +89,7 @@ export class ExecutionSnapshotRepository{
   if(digest(row.stateJson)!==revisionHash)throw Error('Plan revision digest mismatch');
   return JSON.parse(row.stateJson) as PlannerState;
  }
- private async read(manager:EntityManager,projectId:string,snapshotHash:string):Promise<{revisionHash:string;state:RunnerState}|null>{
+ async readInTransaction(manager:EntityManager,projectId:string,snapshotHash:string):Promise<{revisionHash:string;state:RunnerState}|null>{
   const row=await manager.findOneBy(ExecutionSnapshotEntity,{projectId,snapshotHash});
   if(!row)return null;
   if(digest(row.stateJson)!==snapshotHash)throw Error('Execution snapshot digest mismatch');
@@ -105,7 +105,7 @@ export class ExecutionSnapshotRepository{
   if(!isDeepStrictEqual(sortV(v),sortV(p.verification))||!isDeepStrictEqual(sortH(h),sortH(p.human))||!isDeepStrictEqual(a,p.audit))throw Error('Execution evidence projection mismatch');
   return {revisionHash:row.revisionHash,state};
  }
- get(projectId:string,snapshotHash:string){return this.db.transaction('REPEATABLE READ',m=>this.read(m,projectId,snapshotHash));}
+ get(projectId:string,snapshotHash:string){return this.db.transaction('REPEATABLE READ',m=>this.readInTransaction(m,projectId,snapshotHash));}
  saveSnapshot(revisionHash:string,state:RunnerState):Promise<{snapshotHash:string;outcome:'inserted'|'unchanged'}>{
   return this.db.transaction(m=>this.saveSnapshotInTransaction(m,revisionHash,state));
  }
@@ -116,14 +116,14 @@ export class ExecutionSnapshotRepository{
   if(Buffer.byteLength(stateJson)>8388608)throw Error('Execution snapshot too large');
    await m.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['acc-execution:'+projectId]);
    const p=projectState(state,await this.plan(m,projectId,revisionHash));
-   const previous=await this.read(m,projectId,snapshotHash);
+   const previous=await this.readInTransaction(m,projectId,snapshotHash);
    if(previous){if(previous.revisionHash!==revisionHash)throw Error('Snapshot associated with different revision');return {snapshotHash,outcome:'unchanged'};}
    await m.insert(ExecutionSnapshotEntity,{projectId,snapshotHash,revisionHash,executionId:state.executionId,engineSchema:p.engine,phase:state.phase as RunnerPhase,repository:state.repository,branch:state.branch,base:state.base,workflowId:String(state.workflowId),proposalHash:state.proposalHash,stateJson});
    const scope={projectId,snapshotHash};
    for(const [entity,entries] of [[VerificationRunEntity,p.verification],[HumanCheckpointEntity,p.human],[AuditEventEntity,p.audit]] as const){
     for(let i=0;i<entries.length;i+=250)await m.insert(entity,entries.slice(i,i+250).map(entry=>({...scope,...entry})));
    }
-   const restored=await this.read(m,projectId,snapshotHash);
+   const restored=await this.readInTransaction(m,projectId,snapshotHash);
    if(JSON.stringify(restored?.state)!==stateJson)throw Error('Execution round-trip mismatch');
    return {snapshotHash,outcome:'inserted'};
  }

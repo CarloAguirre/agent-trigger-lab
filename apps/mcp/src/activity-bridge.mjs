@@ -2,6 +2,7 @@ import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
 import {PILOT_EDT,pilotBase} from '../../../packages/contracts/src/pilot-targets.mjs';
 import {stages} from './taskflow-scope.mjs';
 import {contextWarningThreshold,observePayload,contextObservation} from '../../../packages/contracts/src/context-observation.mjs';
+import {validWorkspaceView} from '../../../packages/contracts/src/workspace-view.mjs';
 import {isRepository,isSha,validPaths} from '../../../packages/contracts/src/project-policy.mjs';
 const hash=s=>createHash('sha256').update(s).digest();
 const hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
@@ -10,11 +11,19 @@ const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).len
 export function createActivityBridge({now=Date.now,warningThreshold=contextWarningThreshold(process.env.AGENT_CONTEXT_WARNING_TOKENS)}={}){
  const threshold=contextWarningThreshold(warningThreshold);
  let job=null,session=null;
- const stopSession=(phase,reason=phase)=>{if(session){session.phase=phase;session.reason=reason;delete session.key;if(job?.context.projectId===session.projectId)job=null}};
+ const viewMatches=(v,c)=>v&&c&&v.projectId===c.projectId&&v.proposalHash===c.proposalHash&&v.repository===c.repository;
+ const display=()=>session?.protocol===2&&session.view?{workspace:structuredClone(session.view),contextObservation:contextObservation(session,threshold)}:{};
+ const stopSession=(phase,reason=phase)=>{if(session){session.phase=phase;session.reason=reason;if(session.protocol===2&&session.key&&session.view)session.finalKey=session.key;delete session.key;if(job?.context.projectId===session.projectId)job=null}};
  function checkSession(){if(session?.phase==='ACTIVE'&&(now()>=session.deadline||now()-session.lastSeen>180000))stopSession('EXPIRED',now()>=session.deadline?'SESSION_DEADLINE':'HEARTBEAT_TIMEOUT')}
  function sessionStatus(projectId){checkSession();const busy=!!job&&job.context.projectId!==projectId||session?.phase==='ACTIVE'&&session.projectId!==projectId;const authorizationPending=job?.context.projectId===projectId&&job.context.schema===2&&!job.dispatched&&session?.phase!=='ACTIVE';return session?.projectId===projectId?{phase:session.phase,reason:session.reason,lastSeen:session.lastSeen,deadline:session.deadline,delivered:session.sent.length,busy,...(session.protocol===2?{contextObservation:contextObservation(session,threshold),authorizationPending}: {})}: {phase:'NONE',busy,...(job?.context.schema===2&&job.context.projectId===projectId?{authorizationPending}:{})}}
  function expire(){if(job&&now()>=job.expiresAt)job=null}
  function admin(d){expire();checkSession();
+ if(exact(d,['action','view'])&&d.action==='workspace-view'){
+  const v=d.view;if(!validWorkspaceView(v))throw Error('Invalid workspace view');
+  let matched=false;if(job?.context.schema===2&&viewMatches(v,job.context)){job.view=structuredClone(v);matched=true}
+  if(session?.phase==='ACTIVE'&&session.protocol===2&&viewMatches(v,session)){session.view=structuredClone(v);matched=true}
+  return {published:matched};
+ }
  if(exact(d,['action','projectId'])&&id(d.projectId)&&d.action==='session-status')return sessionStatus(d.projectId);
  if(exact(d,['action','projectId'])&&id(d.projectId)&&d.action==='session-stop'){if(session?.projectId===d.projectId)stopSession('STOPPED');return sessionStatus(d.projectId)}
  if(exact(d,['action','projectId'])&&id(d.projectId)&&d.action==='session-reset'){if(session?.projectId===d.projectId&&session.phase!=='ACTIVE')session=null;return sessionStatus(d.projectId)}
@@ -34,18 +43,19 @@ export function createActivityBridge({now=Date.now,warningThreshold=contextWarni
  if(exact(d,['action','code'])&&d.action==='arm'){
   if(!job||(job.context.schema===2?2:1)!==protocol||job.dispatched||!hex(d.code)||!timingSafeEqual(hash(d.code),job.key)||session?.phase==='ACTIVE')throw Error('Unavailable');
   const token=randomBytes(32).toString('hex');
-  session={projectId:job.context.projectId,repository:job.context.repository,protocol,proposalHash:job.context.proposalHash,maxActivities:protocol===2?job.context.maxActivities:5,key:hash(token),phase:'ACTIVE',deadline:now()+3000000,lastSeen:now(),startedAt:now(),sent:[],bytes:0,estimatedTokens:0,claimed:0};
-  return {phase:'ACTIVE',token,repository:session.repository,maxActivities:session.maxActivities,deadline:session.deadline};
+  session={projectId:job.context.projectId,repository:job.context.repository,protocol,proposalHash:job.context.proposalHash,maxActivities:protocol===2?job.context.maxActivities:5,key:hash(token),phase:'ACTIVE',deadline:now()+3000000,lastSeen:now(),startedAt:now(),sent:[],bytes:0,estimatedTokens:0,claimed:0,...(protocol===2&&job.view?{view:structuredClone(job.view)}:{})};
+  return {phase:'ACTIVE',token,repository:session.repository,maxActivities:session.maxActivities,deadline:session.deadline,...display()};
  }
+ if(protocol===2&&exact(d,['action','code'])&&d.action==='poll'&&hex(d.code)&&session?.protocol===2&&session.phase!=='ACTIVE'&&session.finalKey&&now()<session.deadline&&timingSafeEqual(hash(d.code),session.finalKey)){delete session.finalKey;return {phase:'STOPPED',...display()}}
  if(!exact(d,['action','code'])||!hex(d.code)||session?.phase!=='ACTIVE'||session.protocol!==protocol||!session.key||!timingSafeEqual(hash(d.code),session.key))return {phase:'STOPPED'};
  if(d.action==='stop'){stopSession('STOPPED');return {phase:'STOPPED'}}
  if(d.action!=='poll')throw Error('Invalid action');
  session.lastSeen=now();
- if(!job||job.context.projectId!==session.projectId||job.dispatched)return {phase:'WAITING'};
+ if(!job||job.context.projectId!==session.projectId||job.dispatched)return {phase:'WAITING',...display()};
  const activityKey=protocol===2?job.context.activityId:job.context.wbs;
  if(session.sent.length>=session.maxActivities||session.sent.includes(activityKey)){stopSession('STOPPED');return {phase:'STOPPED'}}
  job.dispatched=true;session.sent.push(activityKey);
- return {phase:'READY',repository:session.repository,wbs:job.context.wbs,activityId:activityKey,ticket:job.ticket,expiresAt:job.expiresAt,deadline:session.deadline};
+ return {phase:'READY',repository:session.repository,wbs:job.context.wbs,activityId:activityKey,ticket:job.ticket,expiresAt:job.expiresAt,deadline:session.deadline,...display()};
  }
  return {admin,claim,sessionCall};
 }

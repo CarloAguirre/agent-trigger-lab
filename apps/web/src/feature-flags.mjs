@@ -10,5 +10,5 @@ function localFeatures(){
 export const clientFeatures=localFeatures();
 export function chatLaunchHelp({generic=true,web=false}={}){
  if(!generic)return {tool:'open_taskflow_runner_v6102',desktop:false,webFallback:false};
- return {tool:'open_project_conversation_panel_v72',desktop:true,webFallback:web===true};
+ return {tool:'open_project_workspace_v73',desktop:true,webFallback:web===true};
 }

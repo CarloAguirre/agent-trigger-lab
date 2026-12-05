@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+:root{color-scheme:light dark;--bg:#fafafa;--surface:#fff;--raised:#f4f5f7;--border:#e0e2e6;--ink:#24262c;--muted:#626773;--green:#197447;--red:#b83232;--amber:#986410;--blue:#275bac;--accent:#22252b;--accent-ink:#fff;font:14px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+@media(prefers-color-scheme:dark){:root{--bg:#101113;--surface:#191b1f;--raised:#202227;--border:#303238;--ink:#e9e9ed;--muted:#9c9fa9;--green:#70c69a;--red:#f08e8e;--amber:#e2b875;--blue:#91b6f4;--accent:#e5e7eb;--accent-ink:#17181b}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink)}h1,h2,p{margin:0}button,input{font:inherit}button{cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:3px}a{color:var(--blue)}small,.muted{color:var(--muted)}[hidden]{display:none!important}.header{border-bottom:1px solid var(--border);background:var(--surface);padding:16px 24px;display:flex;align-items:center;justify-content:space-between;gap:12px}.brand{display:flex;align-items:center;gap:11px;font-weight:650;line-height:1.2}.mark{background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;width:36px;height:36px;border-radius:9px;font-size:21px;font-weight:750}.brand small{display:block;font-weight:400;margin-top:4px}.version{font-size:11px;color:var(--muted)}main{max-width:1120px;margin:auto;padding:24px;display:grid;gap:18px}.eyebrow{font-size:10px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted);font-weight:650}h1{font-size:26px;letter-spacing:-.7px;overflow-wrap:anywhere}h2{font-size:15px;font-weight:650}.heading{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}.repo{font-size:12px;color:var(--muted);overflow-wrap:anywhere}.badge{padding:4px 9px;border:1px solid var(--border);border-radius:20px;font-size:11px;background:var(--surface);max-width:100%}.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:18px}.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.metric small{display:block;font-size:11px}.metric strong{display:block;font-size:24px;font-weight:650;letter-spacing:-.8px;margin:5px 0}.progress{height:5px;background:var(--raised);border-radius:10px;overflow:hidden;margin-top:10px}.progress div{height:100%;background:var(--green);width:0}.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.primary,.secondary{border:1px solid var(--border);border-radius:7px;padding:9px 14px;font-size:12px;font-weight:600;background:var(--surface);color:var(--ink)}.primary{background:var(--accent);color:var(--accent-ink)}.connection{display:grid;gap:11px}.connection input{width:100%;padding:10px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--ink)}.connection label{font-size:12px;font-weight:600}.connection p,.notice p{font-size:12px;color:var(--muted)}#status{font-weight:600;font-size:13px;overflow-wrap:anywhere}.notice{display:grid;gap:6px}.roadmap{padding:0;overflow:hidden}.panel-head{padding:16px 18px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:10px;align-items:center}.task{display:grid;grid-template-columns:17px minmax(0,1fr) auto;gap:10px;align-items:center;padding:13px 18px;border-bottom:1px solid var(--border)}.task:last-child{border:0}.task-title{font-weight:600;font-size:13px;overflow-wrap:anywhere}.task-meta{font-size:11px;color:var(--muted);overflow-wrap:anywhere}.task-state{font-size:11px;color:var(--muted);text-align:right}.task[data-phase=VERIFIED] .task-state,.task[data-phase=ACCEPTED] .task-state{color:var(--green)}.task[data-phase=WAITING_CI] .task-state,.task[data-phase=HUMAN_REQUIRED] .task-state{color:var(--amber)}.task[data-phase=CI_FAILED] .task-state,.task[data-phase=BLOCKED] .task-state{color:var(--red)}.empty{padding:25px 18px;color:var(--muted);font-size:13px}.branch{overflow-wrap:anywhere;font-size:12px}footer{font-size:11px;color:var(--muted);text-align:center} @media(max-width:540px){main{padding:16px}.header{padding:12px 16px}.metrics{grid-template-columns:1fr 1fr}.metrics .metric:last-child{grid-column:1/-1}.metric{padding:12px}.task{padding:12px}.task-state{max-width:100px}.heading h1{font-size:22px}}
+</style></head><body>
+<header class="header"><div class="brand"><span class="mark">A.</span><div>Agent Control Center<small>Workspace Desktop</small></div></div><span class="version">v7.3 · MCP</span></header>
+<main>
+<section class="heading"><div><div class="eyebrow">Proyecto / ejecución</div><h1 id="project-name">Vincular proyecto</h1><p class="repo" id="repo">Conversation Panel</p></div><span class="badge" id="phase">Sin sesión autorizada</span></section>
+<section class="metrics" aria-label="Métricas">
+<div class="card metric"><small>Desarrollo · CI aprobado</small><strong id="completed">—</strong><div class="progress" role="progressbar" aria-label="Actividades verificadas" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress"></div></div></div>
+<div class="card metric"><small>Contexto MCP estimado</small><strong id="context">—</strong><small id="context-caption">No mide el contexto total</small></div>
+<div class="card metric"><small>Intervención humana</small><strong id="human">—</strong><small>QA y actividades externas</small></div>
+</section>
+<section class="card connection" id="connection">
+<h2>Conectar sesión de trabajo</h2><p>En Agent Control Center, aprueba el plan y presiona Play. Introduce el código de esa solicitud una sola vez para autorizar las actividades restantes.</p>
+<label for="code">Código temporal de sesión</label><input id="code" type="password" autocomplete="off" spellcheck="false">
+<div class="actions"><button class="primary" id="arm" disabled>Vincular e iniciar</button></div>
+</section>
+<section class="card notice"><div class="heading"><h2>Estado de ejecución</h2><button class="secondary" id="stop" disabled>■ Stop</button></div><p id="status" role="status">Inicializando…</p><p>Una entrega por actividad. CI aprobado antes de continuar. Stop revoca nuevas solicitudes, no un turno o commit iniciado.</p><p class="branch" id="branch" hidden></p></section>
+<section class="card roadmap"><div class="panel-head"><h2>Roadmap</h2><small id="roadmap-count">Sin proyecto vinculado</small></div><div id="roadmap"><p class="empty">Las actividades reales del plan revisado aparecerán al conectar una sesión. No se muestran proyectos ni datos privados sin autorización.</p></div></section>
+<footer>Agent Control Center · Metodología Pstack · GitHub Actions</footer>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const labels={WAITING_COMMIT:'En desarrollo',WAITING_CI:'Verificando CI',PREPARING:'Preparando',VERIFIED:'CI aprobado',ACCEPTED:'Aceptado',HUMAN_REQUIRED:'Requiere QA humano',PROJECT_COMPLETED:'Proyecto completado',PENDING:'Pendiente',CI_FAILED:'CI fallido',BLOCKED:'Bloqueado',STOPPED:'Detenido',EXPIRED:'Sesión vencida',INTERRUPTED:'Interrumpido',NEXT_READY:'Siguiente actividad',COMPLETED:'Actividad verificada'};
+const text=(id,value)=>{$(id).textContent=value};
+const format=n=>Number(n).toLocaleString('es-CL');
+window.renderProjectWorkspace=(v,obs)=>{
+ if(v?.schema!==1||!Array.isArray(v.activities))return;
+ const dev=v.activities.filter(a=>a.mode==='AGENT'),verified=dev.filter(a=>a.phase==='VERIFIED').length;
+ const percent=dev.length?Math.round(verified/dev.length*100):0;
+ text('project-name',v.name||'Proyecto autorizado');text('repo',v.repository);text('phase',labels[v.phase]||v.phase);
+ text('completed',verified+' / '+dev.length);$('progress').style.width=percent+'%';$('progress').parentElement.setAttribute('aria-valuenow',String(percent));
+ text('human',v.activities.filter(a=>a.mode!=='AGENT'&&a.phase!=='ACCEPTED').length);
+ if(obs){text('context',format(obs.estimatedTokens));text('context-caption',obs.warning?'Revisar handoff · estimación parcial':'Estimación parcial de datos MCP')}
+ $('connection').hidden=true;$('branch').hidden=false;text('branch',v.branch);text('roadmap-count',v.activities.length+' actividades');
+ const rows=v.activities.map(a=>{
+  const row=document.createElement('div');row.className='task';row.dataset.phase=a.phase;
+  const mark=document.createElement('span');mark.setAttribute('aria-hidden','true');mark.textContent=['VERIFIED','ACCEPTED'].includes(a.phase)?'✓':a.phase==='HUMAN_REQUIRED'?'◇':a.phase==='WAITING_COMMIT'||a.phase==='WAITING_CI'?'◉':'○';
+  const body=document.createElement('div'),title=document.createElement('div'),meta=document.createElement('div'),state=document.createElement('div');
+  title.className='task-title';title.textContent=a.title;meta.className='task-meta';meta.textContent=a.wbs+' · '+(a.mode==='AGENT'?'Agente':'Humano / externo')+(a.commit?' · '+a.commit.slice(0,7):'')+(a.runId?' · CI '+a.runId:'');
+  state.className='task-state';state.textContent=labels[a.phase]||a.phase;body.append(title,meta);row.append(mark,body,state);return row;
+ });
+ $('roadmap').replaceChildren(...rows);
+};
+})();
+</script>
+<script>/* RUNNER_SCRIPT */</script></body></html>

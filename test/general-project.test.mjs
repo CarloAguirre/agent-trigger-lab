@@ -115,3 +115,21 @@ test('v7 schema 2 planning and execution require no conversation URL; optional l
  assert.equal(h.b.sessionCall({action:'poll',code:token},2).activityId,'beta');
  await h.r.stopConfirmed(id);
 });
+
+test('workspace view stays scoped to authorized session and shows verified progress and terminal QA',async t=>{
+ const h=harness(t),start=await h.r.start(project,config);
+ const {token,workspace}=h.b.sessionCall({action:'arm',code:start.ticket},2);
+ assert.equal(workspace.name,project.name);assert.equal(workspace.activities.length,3);assert.equal(workspace.activities[0].phase,'WAITING_COMMIT');
+ assert.deepEqual(h.b.sessionCall({action:'poll',code:'0'.repeat(64)},2),{phase:'STOPPED'});
+ assert.equal(h.b.admin({action:'workspace-view',view:{...workspace,projectId:'22345678-1234-1234-1234-123456789abc',branch:'experiment/project-22345678-1234-1234-1234-123456789abc'}}).published,false);
+ const a=h.b.sessionCall({action:'poll',code:token},2);h.b.claim(a.ticket,2);h.setHead(h.head);
+ await h.until(x=>x?.phase==='WAITING_COMMIT'&&x.activityId==='beta');
+ // Publishing is asynchronous; wait for the actual authorized delivery without consuming twice.
+ let ready;for(let i=0;i<100;i++){const v=h.b.sessionCall({action:'poll',code:token},2);if(v.phase==='READY'){ready=v;break}await new Promise(r=>setTimeout(r,5))}
+ assert.equal(ready.workspace.activities[0].phase,'VERIFIED');assert.equal(ready.workspace.activities[0].commit,head);
+ h.b.claim(ready.ticket,2);h.setHead(h.second);await h.until(x=>x?.phase==='HUMAN_REQUIRED');
+ let final;for(let i=0;i<100;i++){const v=h.b.sessionCall({action:'poll',code:token},2);if(v.phase==='STOPPED'){final=v;break}await new Promise(r=>setTimeout(r,5))}
+ assert.equal(final.workspace.activities[1].phase,'VERIFIED');assert.equal(final.workspace.activities[2].phase,'HUMAN_REQUIRED');
+ assert.deepEqual(h.b.sessionCall({action:'poll',code:token},2),{phase:'STOPPED'});
+ assert.ok(!JSON.stringify(final.workspace).includes(token));
+});

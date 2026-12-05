@@ -8,7 +8,7 @@ test('classic Web is hidden by default, explicit local flag enables compatibilit
  assert.equal(readClientFeatures({getItem(key){assert.equal(key,WEB_COMPATIBILITY_KEY);return 'true'}}).chatgptWeb,true);
 });
 test('desktop launch helper keeps generic and legacy paths distinct',()=>{
- assert.deepEqual(chatLaunchHelp(),{tool:'open_project_conversation_panel_v72',desktop:true,webFallback:false});
+ assert.deepEqual(chatLaunchHelp(),{tool:'open_project_workspace_v73',desktop:true,webFallback:false});
  assert.equal(chatLaunchHelp({web:true}).webFallback,true);
  assert.deepEqual(chatLaunchHelp({generic:false,web:true}),{tool:'open_taskflow_runner_v6102',desktop:false,webFallback:false});
 });

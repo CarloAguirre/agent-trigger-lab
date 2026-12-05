@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {projectEligible,isRepository,isProjectId,isSha,validPaths,genericChanges,selectGeneral} from '../../../packages/contracts/src/project-policy.mjs';
 import {validatePlan} from './planner.mjs';
+import {workspaceView} from '../../../packages/contracts/src/workspace-view.mjs';
 const exec=promisify(execFile),fail=m=>{throw Error(m)},active=new Set(['PREPARING','WAITING_COMMIT','WAITING_CI']);
 const ghDefault=async a=>JSON.parse((await exec('gh',a,{timeout:20000,maxBuffer:4*1024*1024,windowsHide:true,env:{...process.env,GH_PROMPT_DISABLED:'1',GH_HOST:'github.com'}})).stdout);
 async function bridgeDefault(d){const r=await fetch('http://127.0.0.1:8788/activity-v68',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d),signal:AbortSignal.timeout(5000)});if(!r.ok)fail('Canal MCP no disponible');return r.json()}
@@ -30,7 +31,8 @@ export function createProjectRunner(root,{planner,projects,integrations,gh=ghDef
  function detach(id){cancelTimer(id);live.delete(id);tickets.delete(id)}
  function current(s){return !closed&&live.get(s.projectId)===s.executionId&&active.has(read(s.projectId)?.phase)}
  async function revoke(id,session=true){let ok=true;if(session)try{await bridge({action:'session-stop',projectId:id})}catch{ok=false}try{await bridge({action:'cancel',projectId:id})}catch{ok=false}return ok}
- async function finish(s,phase,patch={}){if(!current(s))return read(s.projectId);detach(s.projectId);const done=move(s,phase,patch);await revoke(s.projectId);return done}
+ async function publishView(s,p){try{const plan=p?.plan||planner.get(s.projectId)?.plan;if(plan&&plan.proposalHash===s.proposalHash)await bridge({action:'workspace-view',view:workspaceView(projects.get(s.projectId),plan,s,now())})}catch{/* optional UI projection never grants permissions or blocks CI */}}
+ async function finish(s,phase,patch={}){if(!current(s))return read(s.projectId);detach(s.projectId);const done=move(s,phase,patch);await publishView(done);await revoke(s.projectId);return done}
  function schedule(id){cancelTimer(id);if(!closed&&live.has(id)){const t=setTimeout(()=>{timers.delete(id);void tick(id)},interval);t.unref?.();timers.set(id,t)}}
  function remainingPlan(s,p){return {...p.plan,activities:p.plan.activities.map(a=>({...a,blockers:a.blockers.filter((_,i)=>!s.resolutions?.some(r=>r.activityId===a.id&&r.index===i&&r.text===a.blockers[i]))}))}}
  function choose(s,p){return selectGeneral(projects.get(s.projectId),remainingPlan(s,p),s.history)}
@@ -41,7 +43,7 @@ export function createProjectRunner(root,{planner,projects,integrations,gh=ghDef
   const context={schema:2,projectId:id,edtSha:p.context.edtSha,proposalHash:s.proposalHash,repository:s.repository,branch:s.branch,base:s.activityBase,baseBranch:s.baseBranch,workflowId:s.workflowId,activityId:a.id,wbs:String(a.wbs||a.id),activity:a,paths:a.paths,maxActivities:p.plan.activities.filter(x=>x.mode==='AGENT'&&!s.history.some(y=>y.activityId===x.id)).length,expiresAt:s.expiresAt,methodology:p.context.methodology,...(s.repairEvidence?{repairEvidence:s.repairEvidence}:{}),restrictions:['Un único commit directo sobre el SHA base indicado. Solo archivos exactos revisados.','Preserva rama base, workflow, pruebas y datos. No despliegues ni debilites verificaciones. No ejecutes otra actividad. Respeta todas las confirmaciones del host y GitHub.','Si el alcance es insuficiente o surge un impedimento, detente e informa; no amplíes permisos.']};
   const {ticket}=await bridge({action:'start',context});if(!current(s)){await revoke(id);fail('Solicitud cancelada')}
   if(!/^[a-f0-9]{64}$/.test(ticket||''))fail('MCP no confirmó solicitud');
-  const waiting=move(s,'WAITING_COMMIT',{message:'Esperando actividad autorizada en ChatGPT.'});tickets.set(id,ticket);schedule(id);return {runner:waiting,ticket}
+  const waiting=move(s,'WAITING_COMMIT',{message:'Esperando actividad autorizada en ChatGPT.'});await publishView(waiting,p);if(!current(waiting))fail('Solicitud cancelada');tickets.set(id,ticket);schedule(id);return {runner:waiting,ticket}
  }
  async function prepare(s,n,{reconcile=false}={}){
   const stored=read(s.projectId);if(closed||stored?.phase!==s.phase||stored.executionId!==s.executionId)fail('Estado cambió antes de preparar');
@@ -54,7 +56,7 @@ export function createProjectRunner(root,{planner,projects,integrations,gh=ghDef
  }
  async function advance(s){
   const p=checked(s),n=choose(s,p);const next=move(s,n.phase,{next:nextInfo(n),message:n.message|| (n.phase==='PROJECT_COMPLETED'?'Todas las actividades registradas; revisa la evidencia funcional.':'Siguiente actividad lista.')});
-  if(n.phase!=='NEXT_READY'){await revoke(s.projectId);return {runner:next}}
+  if(n.phase!=='NEXT_READY'){await publishView(next,p);await revoke(s.projectId);return {runner:next}}
   const session=await bridge({action:'session-status',projectId:s.projectId});
   if(closed||read(s.projectId)?.phase!=='NEXT_READY')return {runner:read(s.projectId)};
   if(session.phase!=='ACTIVE'||s.reconcileOnly){await revoke(s.projectId);return {runner:move(next,'NEXT_READY',{message:'CI aprobado. Reanuda y autoriza una nueva sesión para continuar.'})}}
@@ -76,6 +78,7 @@ export function createProjectRunner(root,{planner,projects,integrations,gh=ghDef
    const c=await api(s.repository,'commits/'+head);if(!current(s))return;
    if(c.sha!==head||c.parents?.length!==1||c.parents[0].sha!==s.activityBase||!genericChanges(s.paths,c.files))fail('Commit fuera del alcance revisado o padre incorrecto');
    tickets.delete(id);const waiting=s.commit?s:move(s,'WAITING_CI',{commit:head,message:'Commit localizado; verificando CI.'});
+   await publishView(waiting,p);if(!current(s))return;
    const runs=(await api(s.repository,'actions/workflows/'+s.workflowId+'/runs?event=push&head_sha='+head+'&branch='+encodeURIComponent(s.branch)+'&per_page=100')).workflow_runs;
    if(!current(s))return;
    const matching=(runs||[]).filter(r=>r.head_sha===head&&r.head_branch===s.branch&&r.workflow_id===s.workflowId&&r.event==='push');
@@ -83,14 +86,14 @@ export function createProjectRunner(root,{planner,projects,integrations,gh=ghDef
    const r=matching[0];
    if(!r||r.status!=='completed'){if(now()>=s.expiresAt){await finish(waiting,'EXPIRED',{message:'Commit conservado; CI no terminó a tiempo. Reanuda para reconciliar, sin nuevo commit.'});return}schedule(id);return}
    const runId=String(r.id);if(!/^\d+$/.test(runId))fail('ID de CI inválido');
-   const observed=move(waiting,'WAITING_CI',{runId});
+   const observed=move(waiting,'WAITING_CI',{runId});await publishView(observed,p);if(!current(s))return;
    if(r.conclusion!=='success'){await finish(observed,'CI_FAILED',{conclusion:r.conclusion,message:'CI falló. Requiere diagnóstico; no se reintenta ni debilitan pruebas automáticamente.'});return}
    const j=await api(s.repository,'actions/runs/'+runId+'/jobs?filter=latest&per_page=100');if(!current(s))return;
    if(!Array.isArray(j.jobs)||j.total_count>j.jobs.length||!j.jobs.some(x=>x.head_sha===head&&x.conclusion==='success')||j.jobs.some(x=>x.head_sha!==head||!['success','skipped'].includes(x.conclusion)))fail('Evidencia CI incompleta');
    await checkRefs(s,head);if(!current(s))return;checked(s);
    const evidence={activityId:s.activityId,wbs:s.wbs,title:s.title,base:s.activityBase,commit:head,runId,conclusion:'success',scopeVerified:true,...(s.repairEvidence?{repairOf:s.repairEvidence}: {})};
    detach(id);const done=move(observed,'COMPLETED',{lastCommit:head,repairBase:null,repairEvidence:null,commit:head,conclusion:'success',history:[...s.history,evidence],message:'Alcance y CI verificados; no equivale a aceptación funcional.'});
-   await revoke(id,false);if(read(id)?.phase!=='COMPLETED'||closed)return;await advance(done);
+   await publishView(done,p);await revoke(id,false);if(read(id)?.phase!=='COMPLETED'||closed)return;await advance(done);
   }catch(e){if(current(s))await finish(read(id),'BLOCKED',{message:String(e.message).slice(0,250)});else if(read(id)?.phase==='COMPLETED'){move(read(id),'BLOCKED',{message:String(e.message).slice(0,250)});await revoke(id)}}
  }
  async function start(project,config){
@@ -147,7 +150,7 @@ export function createProjectRunner(root,{planner,projects,integrations,gh=ghDef
  }
  async function stopConfirmed(id){
   const s=read(id);detach(id);const result=s&&(active.has(s.phase)||s.phase==='NEXT_READY'||s.phase==='COMPLETED')?move(s,'STOPPED',{message:'Detenido por el usuario. No cancela un turno o commit ya iniciado.'}):s;
-  if(!await revoke(id))fail('Seguimiento detenido; revocación MCP no confirmada. Detén también el componente.');
+  if(result)await publishView(result);if(!await revoke(id))fail('Seguimiento detenido; revocación MCP no confirmada. Detén también el componente.');
   return result;
  }
  async function resolveHuman(project,config,d){

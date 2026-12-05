@@ -14,7 +14,12 @@ test('MCP lifecycle, synthetic event and isolation', async t => {
   const read=async()=> (await rpc('tools/call',{name:'get_latest_report'})).result.structuredContent.report;
   assert.equal((await rpc('initialize',{protocolVersion:'2025-11-25'})).result.protocolVersion,'2025-11-25');
   const listed=(await rpc('tools/list')).result.tools;
-  assert.equal(listed.length,21); // Independent Conversation Panel entrypoint.
+  assert.equal(listed.length,22); // Independent Conversation Panel entrypoint.
+  const workspace=listed.find(t=>t.name==='open_project_workspace_v73');
+  assert.deepEqual(workspace._meta['openai/ui'].entrypoints,[{type:'thread'}]);
+  assert.equal((await rpc('tools/call',{name:workspace.name,arguments:{}})).result.structuredContent.workspace,'v73');
+  const workspaceResource=(await rpc('resources/read',{uri:workspace._meta.ui.resourceUri})).result.contents[0];
+  assert.match(workspaceResource.text,/id="roadmap"/);assert.match(workspaceResource.text,/window.renderProjectWorkspace/);assert.doesNotMatch(workspaceResource.text,/\/\* RUNNER_SCRIPT \*\//);
   const panel=listed.find(t=>t.name==='open_project_conversation_panel_v72');
   assert.deepEqual(panel._meta['openai/ui'].entrypoints,[{type:'thread'}]);
   assert.equal(panel._meta.ui.resourceUri,'ui://widget/project-conversation-panel-v72.html');

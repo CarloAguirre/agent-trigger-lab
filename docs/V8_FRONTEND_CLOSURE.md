@@ -38,3 +38,7 @@ Date: 2026-12-06. Scope: React/TypeScript frontend on refactor/v8-architecture-f
 ## Decision
 
 Proceed to MCP/shared contracts only after combined local integration and review of CI evidence for the final frontend HEAD. This document is a closure candidate and not a declaration of completed v8.0. Preserve protected branch and permissions. The user requested batched increments with separate commits and one local integration; continue this workflow where remote evidence suffices, stop on known failing gates or required human action, and explicitly report any unverified steps.
+
+### Increment 58.1 — Portable compatibility wrapper regression
+
+Increment 58 passed Linux CI 47660773938. Windows local integration reported 168/169 passed, zero skips, with one failure at web-entrypoints.test.mjs:11 for ActivityDetailModal. The tracked compatibility wrapper contains only a forwarding export. Reproduced the old line-based regex failing on the exact wrapper with CRLF: splitting on LF retained CR. Normalize line endings and trim whitespace before comparing allowed forwarding statements, requiring the exact corresponding TSX target. Add a regression for LF, CRLF, empty wrapper, extra implementation code and wrong target. No application code or Git line-ending configuration changes. Expected 170 tests; combined Windows validation pending. Actual Desktop acceptance remains separate.

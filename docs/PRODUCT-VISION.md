@@ -118,3 +118,7 @@ El bloque 65–70 separa el servidor MCP en módulos estrictos TypeScript y cons
 ### Candidato integrado de fundación v8.0
 
 Se completó la implementación prevista de NestJS/PostgreSQL, React TSX modular, MCP TypeScript modular y contratos compilados. Ver [V8_INTEGRATED_ACCEPTANCE.md](V8_INTEGRATED_ACCEPTANCE.md). Pendiente validación acumulada final y aceptación interactiva real. No equivale a autorización para producción o ejecución autónoma; después de aceptación sigue ACC Local Execution & Integration.
+
+### Evidencia automatizada integrada v8.0
+
+Incremento 73: CI Linux 47664905585 y pruebas Windows reportadas por el usuario, ambos 183/183 sin omisiones, auditoría 3 full / 0 runtime. La base técnica prevista se valida mediante gates automatizados; queda aceptación interactiva Web/Desktop y reinicio local antes del cierre formal. Ver V8_INTEGRATED_ACCEPTANCE.md. No iniciar ejecución real ni ampliar permisos por este resultado.

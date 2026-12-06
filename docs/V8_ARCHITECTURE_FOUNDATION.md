@@ -394,3 +394,7 @@ Migrate workspace-view/details to strict compiled contracts, add canonical brows
 ### Increment 73 — Integrated foundation acceptance candidate
 
 Record [V8_INTEGRATED_ACCEPTANCE.md](V8_INTEGRATED_ACCEPTANCE.md) and enforce compiled contract exports/generated declarations and exact legacy forwarding identity. 70 CI passed; 71 CI 47664548046 passed 181/181, zero skips, audit 3 full / 0 runtime; 72 CI 47664684797 pending final confirmation at report preparation. No implementation/dependency/database/permission changes in this increment. Combined Windows validation and actual Web/Desktop acceptance required before v8.0 sign-off. Expected 183 tests.
+
+### Increment 74 — Automated foundation acceptance evidence
+
+Record verified increment 73 Linux CI 47664905585 and user-reported Windows 183/183 tests, zero skips and fresh audit 3 full / 0 runtime. See V8_INTEGRATED_ACCEPTANCE.md. Documentation only; implementation baseline remains 098352173b1e83db410f49bbc73a7c48fc08169e. Actual Web/Desktop smoke, authorized synthetic scoped session if needed, and shutdown/restart acceptance remain outstanding. No main merge, deployment, database, permission or dependency changes.

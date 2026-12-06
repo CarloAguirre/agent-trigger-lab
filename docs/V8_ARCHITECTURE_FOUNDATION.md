@@ -386,3 +386,7 @@ Record native structure and evidence in [V8_MCP_FOUNDATION.md](V8_MCP_FOUNDATION
 ### Increment 71 — Compiled shared pilot and observation policies
 
 Migrate pilot-targets and browser-safe context-observation to strict compiled contracts with generated declarations; preserve public and historical export identity, synthetic allowlist, exact hashes, informational handoff and UTF-8 payload measurement. Declare the already locked Node types directly in contracts (workspace metadata only). Remove replaced manual declarations. Add observation regression; shared workspace projections follow. No permission or dependency-version changes. Batch validation pending.
+
+### Increment 72 — Shared workspace projection DTOs and generated validators
+
+Migrate workspace-view/details to strict compiled contracts, add canonical browser-safe DTO types, keep Node-only validator exports, replace MCP casts with actual type guards and Web's duplicate workspace types with shared type exports. Preserve reviewed field projections, detail size and dependency/path checks, exact binding and historical export identity. Reject non-string identifiers previously susceptible to regex coercion. Remove replaced manual declarations. Add behavioral regression; no new authority or dependency changes. Batch CI pending.

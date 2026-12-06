@@ -19,3 +19,5 @@ export type ApiRequest=ProjectImportRequest|GithubConfigRequest|ChatConfigReques
 export * from './policies/taskflow-scope.mjs';
 
 export * from './policies/project-policy.mjs';
+
+export type * from './dtos/workspace.mjs';

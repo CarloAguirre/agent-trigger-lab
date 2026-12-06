@@ -50,7 +50,7 @@ test('Public Node contract subpaths preserve the exact historical implementation
  const pkg=json('packages/contracts/package.json');
  for(const name of ['pilot-targets','workspace-view','workspace-details']){
   const entry=pkg.exports['./'+name];
-  const base=name==='pilot-targets'?'./dist/policies/':'./src/';
+  const base=name==='pilot-targets'?'./dist/policies/':'./dist/projections/';
   assert.deepEqual(entry,{types:base+name+'.d.mts',node:base+name+'.mjs'});
   assert.ok(readFileSync(join(root,'packages/contracts',entry.types),'utf8').length>0);
   const published=await import('@agent/contracts/'+name);

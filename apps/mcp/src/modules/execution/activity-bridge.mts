@@ -1,6 +1,6 @@
 import {randomBytes} from 'node:crypto';
 import {PILOT_EDT,pilotBase} from '@agent/contracts/pilot-targets';
-import {stages,isRepository,isSha,validPaths} from '@agent/contracts';
+import {stages,isRepository,isSha,validPaths,type WorkspaceView,type WorkspaceDetails} from '@agent/contracts';
 import {contextWarningThreshold,observePayload,contextObservation} from '@agent/contracts/context-observation';
 import {validWorkspaceDetails} from '@agent/contracts/workspace-details';
 import {validWorkspaceView} from '@agent/contracts/workspace-view';
@@ -8,11 +8,9 @@ import {record,exact,hex,uuid,digest,matchesTicket,type Dict} from '../../shared
 
 type Protocol=1|2;
 type Binding={projectId:string;repository:string;proposalHash?:unknown};
-type WorkspaceBinding=Binding&{activities:{id:string;mode:string}[]};
-type DetailsBinding=Binding&{activities:{id:string;plan:{mode:string}}[]};
 type ActivityScope=Binding&{context:Dict;protocol:Protocol;activityKey:string;expiresAt:number;maxActivities:number};
-type Job=ActivityScope&{key:Buffer;ticket:string;dispatched:boolean;view?:WorkspaceBinding;details?:DetailsBinding};
-type Session=Binding&{protocol:Protocol;maxActivities:number;key?:Buffer;finalKey?:Buffer;phase:'ACTIVE'|'STOPPED'|'EXPIRED';reason?:string;deadline:number;lastSeen:number;startedAt:number;sent:string[];bytes:number;estimatedTokens:number;claimed:number;view?:WorkspaceBinding};
+type Job=ActivityScope&{key:Buffer;ticket:string;dispatched:boolean;view?:WorkspaceView;details?:WorkspaceDetails};
+type Session=Binding&{protocol:Protocol;maxActivities:number;key?:Buffer;finalKey?:Buffer;phase:'ACTIVE'|'STOPPED'|'EXPIRED';reason?:string;deadline:number;lastSeen:number;startedAt:number;sent:string[];bytes:number;estimatedTokens:number;claimed:number;view?:WorkspaceView};
 type Options={now?:()=>number;warningThreshold?:number};
 
 // Validate the same historical scope, retaining the original context object
@@ -50,7 +48,7 @@ export function createActivityBridge({now=Date.now,warningThreshold=contextWarni
   expire();checkSession();
   if(exact(d,['action','details'])&&d.action==='workspace-details'){
    if(!validWorkspaceDetails(d.details))throw Error('Invalid workspace details');
-   const details=d.details as DetailsBinding;
+   const details=d.details;
    if(job?.protocol!==2||!viewMatches(details,job)||!job.view||job.dispatched||session?.phase==='ACTIVE')return {published:false};
    const view=job.view;
    if(details.activities.length!==view.activities.length||details.activities.some((a,i)=>a.id!==view.activities[i].id||a.plan.mode!==view.activities[i].mode))throw Error('Details do not match workspace');
@@ -58,7 +56,7 @@ export function createActivityBridge({now=Date.now,warningThreshold=contextWarni
   }
   if(exact(d,['action','view'])&&d.action==='workspace-view'){
    if(!validWorkspaceView(d.view))throw Error('Invalid workspace view');
-   const v=d.view as WorkspaceBinding;
+   const v=d.view;
    let matched=false;
    if(job?.protocol===2&&viewMatches(v,job)){job.view=structuredClone(v);matched=true}
    if(session?.phase==='ACTIVE'&&session.protocol===2&&viewMatches(v,session)){session.view=structuredClone(v);matched=true}

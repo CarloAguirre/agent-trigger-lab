@@ -19,12 +19,12 @@
       "node": "./dist/policies/pilot-targets.mjs"
     },
     "./workspace-view": {
-      "types": "./src/workspace-view.d.mts",
-      "node": "./src/workspace-view.mjs"
+      "types": "./dist/projections/workspace-view.d.mts",
+      "node": "./dist/projections/workspace-view.mjs"
     },
     "./workspace-details": {
-      "types": "./src/workspace-details.d.mts",
-      "node": "./src/workspace-details.mjs"
+      "types": "./dist/projections/workspace-details.d.mts",
+      "node": "./dist/projections/workspace-details.mjs"
     },
     "./context-observation": {
       "types": "./dist/projections/context-observation.d.mts",

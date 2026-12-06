@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import ExcelJS from 'exceljs';
+import {xlsxFixture} from '../fixtures/xlsx-workbook.mjs';
 import {randomUUID} from 'node:crypto';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -74,12 +74,11 @@ test('PostgreSQL migrations and Nest repository preserve immutable EDT snapshots
   assert.deepEqual(await service.get(p.id),p);
   await assert.rejects(()=>service.get(randomUUID()),e=>e.getStatus()===400);
   await assert.rejects(()=>service.get('invalid'),e=>e.getStatus()===400);
-  const wb=new ExcelJS.Workbook();
-  wb.addWorksheet('EDT_Detalle').addRows([
+  const workbook=await xlsxFixture({EDT_Detalle:[
    ['WBS','Tramo','Fase','Módulo','Submódulo','Actividad / entregable','Fuente','Perfil','Equipo Kora','Desarrollador Fullstack','HH base','Descripción específica'],
    ['T01','A','Dev','M','S','Implementar','EDT','Desarrollador Fullstack','Desarrollo',5,5,'Demo']
-  ]);
-  const data={name:'PostgreSQL project',filename:'demo.xlsx',base64:Buffer.from(await wb.xlsx.writeBuffer()).toString('base64')};
+  ]});
+  const data={name:'PostgreSQL project',filename:'demo.xlsx',base64:workbook.toString('base64')};
   await assert.rejects(()=>service.importWorkbook({...data,base64:'eA=='}),e=>e.getStatus()===400);
   assert.equal((await service.list()).projects.length,2);
   const created=await service.importWorkbook(data);

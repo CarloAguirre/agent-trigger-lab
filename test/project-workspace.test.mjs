@@ -2,11 +2,11 @@ import test from 'node:test';
 import http from 'node:http';
 import {createControl} from '../src/control-server.mjs';
 import assert from 'node:assert/strict';
-import ExcelJS from 'exceljs';
+import {xlsxFixture} from '../fixtures/xlsx-workbook.mjs';
 import JSZip from 'jszip';
 import {readEDTSheets} from '../src/edt-ooxml.mjs';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -29,8 +29,7 @@ test('v6.4 rejects malformed rows and unknown headers; missing dates stay unknow
 });
 test('v6.4 imports actual XLSX bytes and persists independent local projects',async t=>{
  const root=mkdtempSync(join(tmpdir(),'edt-test-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
- const wb=new ExcelJS.Workbook();for(const [name,rows] of Object.entries(sheets)){const sheet=wb.addWorksheet(name);sheet.addRows(rows);}
- const path=join(root,'synthetic.xlsx');await wb.xlsx.writeFile(path);
+ const path=join(root,'synthetic.xlsx');writeFileSync(path,await xlsxFixture(sheets));
  const out=JSON.parse(execFileSync(process.execPath,['--max-old-space-size=256',fileURLToPath(new URL('../src/edt-worker.mjs',import.meta.url)),path],{encoding:'utf8',timeout:30000}));
  const store=createProjects(root);const p=store.save({name:'Proyecto sintético',filename:'synthetic.xlsx',...out});
  assert.equal(store.get(p.id).activities.length,3);assert.equal(store.list()[0].metrics.developmentHours,17.5);
@@ -44,8 +43,7 @@ test('v6.4 authenticated local HTTP upload works without exposing project API to
  const token='c'.repeat(64),{server,origin}=createControl({token,stateRoot:root});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  t.after(async()=>{await new Promise(resolve=>server.close(resolve));rmSync(root,{recursive:true,force:true})});
- const wb=new ExcelJS.Workbook();for(const [name,rows] of Object.entries(sheets))wb.addWorksheet(name).addRows(rows);
- const base64=Buffer.from(await wb.xlsx.writeBuffer()).toString('base64');
+ const base64=(await xlsxFixture(sheets)).toString('base64');
  const body={name:'Proyecto local',filename:'test.xlsx',base64};
  function req(path,{data,authorized=true,originHeader=origin}={}){
  return new Promise((resolve,reject)=>{

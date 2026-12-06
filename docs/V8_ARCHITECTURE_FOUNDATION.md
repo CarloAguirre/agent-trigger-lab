@@ -227,3 +227,7 @@ Confirmed post-remediation audit evidence: no high/critical entries, three moder
 ### Increment 39 — Reproducible dependency installation
 
 Track the reviewed portable npm v3 candidate and enforce npm run lock:check followed by npm ci in Linux CI, preserving ignore-scripts and mandatory PostgreSQL integration tests. The previous increment passed 139/139 locally and CI. Candidate static validation passed; effective Windows/Linux installations and audit evidence are pending on this increment. No dependency major upgrades, runtime behavior, database or permission changes. See DEPENDENCY_AUDIT.md.
+
+### Increment 40 — Remove ExcelJS development dependency
+
+Replace ExcelJS fixture construction with test-only OOXML generation using the already declared JSZip dependency; retain importer/API/PostgreSQL coverage and add a fixture-format regression. Remove ExcelJS and its unused transitive tree from the portable lockfile without upgrading retained packages. Increment 39 CI succeeded and the supplied reports confirm 10 moderate overall / 3 runtime. New build, full tests and both audits required; residual TypeORM and Nest CLI chains remain open.

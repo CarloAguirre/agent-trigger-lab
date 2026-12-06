@@ -36,3 +36,7 @@ export interface UnifiedLaunchStatus {
  expiresAt:number;
  proposalHash:string|null;
 }
+
+export interface UnifiedLaunchRequest {scope:UnifiedLaunchScope}
+export interface UnifiedLaunchResponse {status:UnifiedLaunchStatus;prompt:string}
+export interface UnifiedLaunchStatusResponse {status:UnifiedLaunchStatus|null}

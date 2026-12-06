@@ -11,10 +11,11 @@ export * from './enums/project.mjs';
 export * from './constraints/project-import.mjs';
 export * from './validation.mjs';
 
+import type { UnifiedLaunchRequest } from './dtos/unified-launch.mjs';
 import type { ResolveHumanRequest, ReviewDependenciesRequest } from './dtos/runner.mjs';
 
 export interface ApiError {error:string}
-export type ApiRequest=ProjectImportRequest|GithubConfigRequest|ChatConfigRequest|PstackConfigRequest|RepositoryOptionsRequest|PlanProposal|PlanReview|ResolveHumanRequest|ReviewDependenciesRequest|Record<string,never>;
+export type ApiRequest=ProjectImportRequest|GithubConfigRequest|ChatConfigRequest|PstackConfigRequest|RepositoryOptionsRequest|PlanProposal|PlanReview|ResolveHumanRequest|ReviewDependenciesRequest|UnifiedLaunchRequest|Record<string,never>;
 
 export * from './policies/taskflow-scope.mjs';
 

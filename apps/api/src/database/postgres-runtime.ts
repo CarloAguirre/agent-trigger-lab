@@ -69,7 +69,8 @@ export async function createPostgresRuntime(options:Options){
   const unifiedLink=createUnifiedLaunchLifecycle(unifiedLaunches);
   const unifiedLocal=createUnifiedLocalService({lifecycle:unifiedLink,active:()=>unifiedLaunches.active(),project:id=>projects.get(id),current:id=>current.get(id),prepare:(project,config)=>preparePlannerState(project,config,{...options.integrationOptions,generic:true}),assertOwned:()=>owned.assertOwned(),assertIdle:async id=>{
    const session=await general.getSession(id);
-   if(session.busy||session.authorizationPending||!['NONE','STOPPED','EXPIRED'].includes(session.phase))throw Error('Sesión MCP no disponible');
+   const phase=typeof session==='string'?session:session.phase;
+   if((typeof session==='object'&&(session.busy||session.authorizationPending))||!['NONE','STOPPED','EXPIRED'].includes(phase))throw Error('Sesión MCP no disponible');
    for(const project of await projects.list())for(const engine of [1,2] as const){
     const record=await executions.get(project.id,engine);
     if(record&&['PREPARING','WAITING_COMMIT','WAITING_CI'].includes(record.state.phase))throw Error('Existe una ejecución activa');

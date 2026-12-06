@@ -103,4 +103,25 @@ test('Fresh Play resumes stopped execution with same reviewed revision and no br
  assert.equal(result.structuredContent.phase,'READY');assert.equal(result.structuredContent.activity.activityId,'alpha');assert.equal(result.structuredContent.activity.base,base);
  assert.equal(f.pointer().planRevisionHash,revision);assert.equal(f.calls.filter(a=>a.includes('POST')).length,1);
  assert.equal((await first.call('get_unified_next_activity_v81',first.model)).isError,true);
+ await f.coordinator.stop(first.launchId); // stale launch must not stop its successor
+ assert.equal((await f.runner.get(id)).phase,'WAITING_COMMIT');
+});
+
+test('Recovery reconciles an existing scoped commit without issuing a duplicate task, then continues on a fresh Play',async t=>{
+ const f=fixture(t),first=await f.bind();assert.equal((await first.call('start_unified_execution_v81',first.model)).structuredContent.phase,'READY');
+ await first.call('stop_unified_execution_v81',first.view);f.setHead(head);
+ const resumed=await f.bind(),start=await resumed.call('start_unified_execution_v81',resumed.model);
+ assert.equal(start.structuredContent.phase,'RECONCILING');assert.equal(start.structuredContent.activity,undefined);
+ await f.until(x=>x?.phase==='WAITING_CI');assert.equal((await resumed.call('get_unified_next_activity_v81',resumed.model)).structuredContent.phase,'RECONCILING');
+ f.setCi('success');await f.until(x=>x?.phase==='NEXT_READY');
+ assert.equal((await f.coordinator.observe(resumed.launchId)).phase,'STOPPED');
+ const continued=await f.bind(),next=await continued.call('start_unified_execution_v81',continued.model);
+ assert.equal(next.structuredContent.activity.activityId,'beta');assert.equal(next.structuredContent.activity.base,head);
+ assert.equal(f.calls.filter(a=>a.includes('POST')).length,1);
+});
+test('Graceful runner shutdown retains non-secret context-claim evidence',async t=>{
+ const f=fixture(t),first=await f.bind();assert.equal((await first.call('start_unified_execution_v81',first.model)).structuredContent.phase,'READY');
+ await f.runner.close();const interrupted=await f.runner.get(id);
+ assert.equal(interrupted.phase,'INTERRUPTED');assert.equal(interrupted.contextObservation.claimed,1);assert.equal(interrupted.contextObservation.requests,1);
+ assert.ok(!JSON.stringify(interrupted.contextObservation).includes(first.model.planningKey));
 });

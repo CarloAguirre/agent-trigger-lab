@@ -21,6 +21,7 @@ export function createUnifiedExecutionService(d:Dependencies){
  const now=d.now??Date.now;
  let starting:string|null=null;
  let cancelled=false;
+ const reconcilingLaunches=new Set<string>();
  const unavailable=():never=>{throw Error('Ejecución unificada no disponible')};
  async function start(id:string,session:string):Promise<UnifiedExecutionStart>{
   if(starting)return unavailable();
@@ -54,7 +55,7 @@ export function createUnifiedExecutionService(d:Dependencies){
    const reconciling=record.recoveryFrom&&runner.phase==='WAITING_COMMIT'&&runner.reconcileOnly===true;
    if(runner.phase==='WAITING_COMMIT'&&!reconciling?!unifiedSecret(ticket):ticket!==null)return unavailable();
    const running=await d.lifecycle.markRunning(id,record.decision.proposalHash);
-   check();
+   check();if(reconciling)reconcilingLaunches.add(id);
    return {status:running,ticket,runnerPhase:reconciling?'RECONCILING':runner.phase};
   }catch(e){
    if(runnerInvoked&&projectId){try{await d.runner.stopConfirmed(projectId)}catch{/* operator must reconcile ambiguous start */}}
@@ -64,6 +65,8 @@ export function createUnifiedExecutionService(d:Dependencies){
  async function stop(id:string):Promise<UnifiedLaunchStatus>{
   if(starting===id)cancelled=true;
   const record=await d.read(id);
+  reconcilingLaunches.delete(id);
+  if(!record||['STOPPED','EXPIRED'].includes(record.phase))return d.lifecycle.get(id);
   // Revoke the runner even if a concurrent durable transition wins the
   // first CAS. Stop itself is idempotent and may safely reconcile once.
   try{
@@ -72,15 +75,20 @@ export function createUnifiedExecutionService(d:Dependencies){
  }
  async function observe(id:string):Promise<UnifiedLaunchStatus>{
   const record=await d.read(id);
-  if(record?.phase==='RUNNING'&&record.recoveryFrom&&starting!==id){
+  if(record?.phase==='RUNNING'&&starting!==id){
    const runner=await d.runner.get(record.grant.projectId);
-   if(runner&&['NEXT_READY','INTERRUPTED','STOPPED','EXPIRED','BLOCKED','CI_FAILED','HUMAN_REQUIRED','PROJECT_COMPLETED'].includes(runner.phase))return stop(id);
+   // NEXT_READY is transient in a live session, but final in reconcile-only
+   // mode. Do not revoke between successful ordinary activities.
+   if(runner&&(['INTERRUPTED','STOPPED','EXPIRED'].includes(runner.phase)||reconcilingLaunches.has(id)&&['NEXT_READY','BLOCKED','CI_FAILED','HUMAN_REQUIRED','PROJECT_COMPLETED'].includes(runner.phase))){
+    reconcilingLaunches.delete(id);return d.lifecycle.stop(id);
+   }
   }
   return expire(id);
  }
  async function expire(id:string):Promise<UnifiedLaunchStatus>{
-  const result=await d.lifecycle.expire(id);
-  if(result.phase==='EXPIRED'){
+  const before=await d.read(id),result=await d.lifecycle.expire(id);
+  if(result.phase==='EXPIRED'&&before&&!['EXPIRED','STOPPED'].includes(before.phase)){
+   reconcilingLaunches.delete(id);
    if(starting===id)cancelled=true;
    const record=await d.read(id);
    if(record?.executionAuthorized)await d.runner.stopConfirmed(record.grant.projectId);

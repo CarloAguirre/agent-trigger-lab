@@ -36,6 +36,13 @@ function sessionInfo(value:unknown):RunnerSessionInfo{
  if(s.busy!==undefined&&typeof s.busy!=='boolean'||s.authorizationPending!==undefined&&typeof s.authorizationPending!=='boolean')fail('Estado de sesión MCP inválido');
  return s as unknown as RunnerSessionInfo;
 }
+// Capture only the existing non-secret observation projection at shutdown.
+function shutdownObservation(v:unknown){
+ if(!v||typeof v!=='object'||Array.isArray(v))return undefined;
+ const o=v as Dict,{schema,startedAt,requests,claimed,bytes,estimatedTokens,warningThreshold,warning,method}=o;
+ if(schema!==1||!(typeof startedAt==='number'&&Number.isFinite(startedAt)||typeof startedAt==='string'&&Number.isFinite(Date.parse(startedAt)))||![requests,claimed,bytes,estimatedTokens,warningThreshold].every(n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0)||typeof warning!=='boolean'||method!=='utf8-json-bytes-divided-by-four')return undefined;
+ return {schema,startedAt,requests,claimed,bytes,estimatedTokens,warningThreshold,warning,method};
+}
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 const bridgeDefault=createActivityBridge(fetch,'Canal MCP no disponible');
 export function createProjectRunner(root:string,{planner,projects,integrations,storage=createFileRunnerStore(root),loadContext,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000}:GeneralRunnerOptions):GeneralRunnerEngine{
@@ -238,7 +245,11 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
   const initial=[...ids].map(async id=>{
    invalidate(id);detach(id);
    try{await serialize(id,async()=>{
-    const s=await read(id);if(s&&active.has(s.phase))await write(s,{...s,phase:'INTERRUPTED',message:'Backend detenido. Reanuda para reconciliar.',audit:[...s.audit,{phase:'INTERRUPTED',at:new Date(now()).toISOString()}]});
+    const s=await read(id);if(s&&active.has(s.phase)){
+     let observation:ReturnType<typeof shutdownObservation>;
+     try{observation=shutdownObservation((await sessionStatus(id)).contextObservation)}catch{/* preserve last persisted observation */}
+     await write(s,{...s,...(observation?{contextObservation:observation}:{}),phase:'INTERRUPTED',message:'Backend detenido. Reanuda para reconciliar.',audit:[...s.audit,{phase:'INTERRUPTED',at:new Date(now()).toISOString()}]});
+    }
    })}finally{await revoke(id)}
   });
   closing=(async()=>{

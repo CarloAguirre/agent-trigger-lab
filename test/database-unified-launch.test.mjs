@@ -13,6 +13,7 @@ import {ProjectSnapshotRepository} from '../apps/api/dist/modules/projects/repos
 import {PlanSnapshotRepository} from '../apps/api/dist/modules/planning/repositories/plan-snapshot.repository.js';
 import {CurrentProjectStateRepository} from '../apps/api/dist/modules/projects/repositories/current-project-state.repository.js';
 import {UnifiedLaunchEventEntity} from '../apps/api/dist/modules/orchestration/entities/unified-launch.entity.js';
+import {CurrentExecutionStateRepository} from '../apps/api/dist/modules/orchestration/repositories/current-execution-state.repository.js';
 import {PostgresUnifiedLaunchStore} from '../apps/api/dist/modules/orchestration/repositories/postgres-unified-launch.store.js';
 import {createUnifiedLaunchLifecycle} from '../apps/api/dist/modules/orchestration/services/unified-launch-lifecycle.js';
 import {hash,methodology} from '@agent/contracts/planning';
@@ -126,5 +127,27 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  await service.stop(eid);
  const stopped=await store.read(eid);
  await assert.rejects(()=>store.promoteForExecution(eid,stopped.version,validated.plan.proposalHash,1000),/Execution not authorized/);
+ // Recover only a real persisted interrupted runner, never a plan alone.
+ await assert.rejects(()=>service.issueRecovery(stopped,pointer.planner,pointer.version),/Runner not recoverable/);
+ const executions=app.get(CurrentExecutionStateRepository);
+ const initial={schema:2,projectId:other,executionId:randomUUID(),repository:stopped.grant.repository,baseBranch:stopped.grant.baseBranch,base:stopped.grant.baseSha,branch:stopped.grant.developmentBranch,workflowId:stopped.grant.workflowId,workflowPath:stopped.grant.workflowPath,proposalHash:stopped.decision.proposalHash,phase:'PREPARING',history:[],resolutions:[],audit:[{phase:'PREPARING',at:new Date(1000).toISOString()}]};
+ const stored=await executions.append(revision,initial,null,pointer.version);
+ await executions.markInterrupted(other,2,stored.version,new Date(1001));
+ assert.equal((await store.recoverySource(other,revision)).grant.id,eid);
+ const recoveries=await Promise.allSettled([service.issueRecovery(stopped,pointer.planner,pointer.version),service.issueRecovery(stopped,pointer.planner,pointer.version)]);
+ assert.equal(recoveries.filter(x=>x.status==='fulfilled').length,1);
+ const recovery=recoveries.find(x=>x.status==='fulfilled').value,rid=recovery.status.launchId;
+ assert.notEqual(rid,eid);assert.equal(recovery.status.proposalHash,stopped.decision.proposalHash);
+ const restored=await service.link(rid,recovery.bootstrap);
+ assert.equal(restored.status.phase,'PLAN_VALIDATED');
+ assert.equal((await service.planningContext(rid,restored.session)).context.contextHash,targetContext.contextHash);
+ await assert.rejects(()=>service.registerPlan(rid,restored.session,targetProposal));
+ await assert.rejects(()=>service.link(rid,recovery.bootstrap));
+ await assert.rejects(()=>service.panelStatus(eid,linked.session));
+ assert.equal((await current.get(other)).planRevisionHash,revision);
+ assert.equal((await executions.get(other,2)).state.phase,'INTERRUPTED');
+ await service.stop(rid);
+ const changed=await current.updateIntegrations(other,pointer.version,pointer.integrations);
+ await assert.rejects(()=>service.issueRecovery(stopped,changed.planner,changed.version));
  await assert.rejects(()=>db.undoLastMigration(),/evidence cannot be rolled back/);
 });

@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {api} from './api.ts';
 import {clientFeatures} from './feature-flags.ts';
-import {Panel,Field,Icon,Badge,Modal,KV} from './components.jsx';
+import {Panel,Field,Icon,Badge,Modal,KV} from './components';
 
 function Connection({icon,title,description,status,tone,action,children}){
  return <article className="connection"><div className="connection-top"><div className="connection-icon"><Icon name={icon} size={22}/></div><div className="connection-copy"><h3>{title}</h3><p>{description}</p></div><Badge tone={tone}>{status}</Badge></div>{children&&<div className="connection-detail">{children}</div>}<div className="connection-actions">{action}</div></article>

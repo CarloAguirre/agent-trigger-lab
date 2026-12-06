@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import {Modal,KV,Badge} from './components.jsx';
+import {Modal,KV,Badge} from './components';
 import {modeLabel} from './plan-view.mjs';
 const hh=n=>Number.isFinite(n)?n.toLocaleString('es-CL',{maximumFractionDigits:2}):'—';
 const text=v=>v===undefined||v===null||v===''?'—':v;

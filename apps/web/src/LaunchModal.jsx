@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Modal,Icon} from './components.jsx';
+import {Modal,Icon} from './components';
 import {clientFeatures,chatLaunchHelp} from './feature-flags.ts';
 import {planningLaunch,executionLaunch,availableLaunchCode,validLaunchCode} from './launch-view.ts';
 

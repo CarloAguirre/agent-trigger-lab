@@ -1,7 +1,7 @@
 import React,{useEffect,useState,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
 import {api,hasSession,setSession,clearSession} from './api.ts';
-import {Heading,Panel,Metric,Icon,Empty,Badge} from './components.jsx';
+import {Heading,Panel,Metric,Icon,Empty,Badge} from './components';
 import {ProjectImport,ProjectList,ProjectDetail} from './Projects.jsx';
 
 const phase={WAITING_CI:'Esperando CI',FAILURE_DETECTED:'Fallo detectado',ANALYSIS_REQUESTED:'Análisis solicitado',AWAITING_APPROVAL:'Por aprobar',APPLYING:'Aplicando',PATCH_APPLIED:'Parche publicado',VERIFYING:'Verificando',COMPLETED:'Completada',STOPPED:'Detenida'};

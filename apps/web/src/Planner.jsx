@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {api} from './api.ts';
 import {clientFeatures} from './feature-flags.ts';
-import {Panel,Badge,Empty,Icon,Metric} from './components.jsx';
+import {Panel,Badge,Empty,Icon,Metric} from './components';
 import {phaseLabel,modeLabel,isCurrentPlan,planRows,planCounts,plannedStatus,buildPrompt} from './plan-view.mjs';
 
 export function useProjectPlanner(project){

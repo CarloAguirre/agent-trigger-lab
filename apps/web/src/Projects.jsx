@@ -1,6 +1,6 @@
 import React,{useState} from 'react';
 import {api,hh,readWorkbook} from './api.ts';
-import {Heading,Metric,Panel,Empty,Badge,Modal,Field,KV,Icon} from './components.jsx';
+import {Heading,Metric,Panel,Empty,Badge,Modal,Field,KV,Icon} from './components';
 import Integrations from './Integrations.jsx';
 import Planner,{useProjectPlanner} from './Planner.jsx';
 import {usePlanningChannel,PlanningNotice} from './PlanningChannel.jsx';

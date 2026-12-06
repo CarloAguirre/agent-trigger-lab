@@ -25,7 +25,7 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  await admin.query('CREATE SCHEMA "'+schema+'"');
  app=await NestFactory.createApplicationContext(DatabaseModule.register(url,schema),{logger:false,abortOnError:false});
  const db=app.get(DataSource),store=app.get(PostgresUnifiedLaunchStore);
- assert.equal((await db.runMigrations()).length,7);
+ assert.equal((await db.runMigrations()).length,8);
  const root=mkdtempSync(join(tmpdir(),'acc-unified-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
  const projectStore=createProjects(root),projects=app.get(ProjectSnapshotRepository),plans=app.get(PlanSnapshotRepository),current=app.get(CurrentProjectStateRepository);
  const digest='a'.repeat(64),parsed=parseEDT({EDT_Detalle:[

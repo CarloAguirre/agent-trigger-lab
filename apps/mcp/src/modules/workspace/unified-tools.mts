@@ -150,7 +150,10 @@ export function createUnifiedWorkspaceTools(client:UnifiedLinkClient,now=Date.no
   }
   if(name==='start_unified_execution_v81'||name==='get_unified_next_activity_v81'){
    const b=binding,start=name==='start_unified_execution_v81';
-   if(!activity||!client.start||!b||b.executionBusy||b.planningBusy||!(start?executionArgs(args,['launchId','planningKey']):exact(args,['launchId','planningKey']))||args.launchId!==b.id||!matchesTicket(args.planningKey,b.planningDigest)||!b.validatedHash||b.planningPhase!=='SPENT'||now()>=b.expiresAt||(start?b.executionAttempted:!b.executionAttempted))return unavailable();
+   // Narrow unknown through a direct type predicate before accessing properties.
+   if(!executionArgs(args,['launchId','planningKey']))return unavailable();
+   if(!start&&!exact(args,['launchId','planningKey']))return unavailable();
+   if(!activity||!client.start||!b||b.executionBusy||b.planningBusy||args.launchId!==b.id||!matchesTicket(args.planningKey,b.planningDigest)||!b.validatedHash||b.planningPhase!=='SPENT'||now()>=b.expiresAt||(start?b.executionAttempted:!b.executionAttempted))return unavailable();
    b.executionBusy=true;
    if(start)b.executionAttempted=true;
    try{

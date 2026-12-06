@@ -159,6 +159,8 @@ test('Panel handoff reserves the first activity and notifies once; CI gates the 
  const first=await call('get_unified_workspace_status_v81',view);
  assert.equal(first._meta.unifiedExecution.readyActivityId,'alpha');
  assert.equal((await call('get_unified_workspace_status_v81',view))._meta.unifiedExecution.readyActivityId,null);
+ assert.equal((await call('get_unified_next_activity_v81',{...model,handoff:'panel'})).isError,true);
+ assert.equal((await call('get_unified_next_activity_v81',{...model,extra:true})).isError,true);
  const claimed=await call('get_unified_next_activity_v81',model);
  assert.equal(claimed.structuredContent.activity.activityId,'alpha');assert.equal(claimed.structuredContent.activity.base,base);
  assert.equal((await call('get_unified_next_activity_v81',model)).structuredContent.phase,'WAITING');

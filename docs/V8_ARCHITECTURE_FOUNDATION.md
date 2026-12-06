@@ -362,3 +362,7 @@ Baseline 64: 172/172 Windows tests, zero skips, audit 3 full / 0 runtime, Linux 
 ### Increment 66 — Strict MCP compiler and typed planning bridge
 
 Declare existing locked TypeScript 5.6.3 and Node types 22.20.7 directly in MCP (workspace manifest/lock metadata only; no package version or tree changes). Add strict NodeNext compiler, root build/typecheck and pretest/predev integration, app startup build. Move planning bridge into modules/planning and share typed exact-key/ticket validation. Preserve historical context shape, one-use ticket lifecycle, proposal hashing/validation, protocol binding, cancellation and expiry. Legacy entrypoint forwards to compiled code. Add two regressions. Runtime context validation remains the existing policy, not full DTO validation. No database, permissions or main changes. Batch CI pending.
+
+### Increment 67 — Typed MCP execution/session bridge
+
+Move activity/session handling to modules/execution in strict TypeScript. Store validated scope metadata separately from the unchanged delivered context, share exact-key and constant-time ticket verification, preserve pilot/generic binding, one-use claims, explicit arming, heartbeat/deadline, stop and final observation behavior. Continue using authoritative shared workspace validators with narrow typed read projections; full shared DTO consolidation remains pending. Add protocol isolation and unchanged context regression. No authorization expansion, dependencies, backend, database or main changes. Batch CI pending.

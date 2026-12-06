@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createActivityBridge as historical} from '../apps/mcp/src/activity-bridge.mjs';
+import {createActivityBridge} from '../apps/mcp/dist/modules/execution/activity-bridge.mjs';
+import {PILOT_EDT,PILOT_SHA} from '@agent/contracts/pilot-targets';
+test('Typed execution bridge retains historical identity and keeps protocol scope separate from delivered context',()=>{
+ assert.equal(historical,createActivityBridge);
+ const now=()=>1000,b=createActivityBridge({now});
+ const context={projectId:'12345678-1234-1234-1234-123456789abc',edtSha:PILOT_EDT,repository:'CarloAguirre/agent_test_app',base:PILOT_SHA,wbs:'T01.001',path:'packages/contracts/src/index.ts',expiresAt:10000};
+ context.branch='experiment/taskflow-'+context.projectId;
+ for(const invalid of [null,[],{...context,wbs:'__proto__'},{...context,expiresAt:'10000'},{...context,base:'a'.repeat(40)}])assert.throws(()=>b.admin({action:'start',context:invalid}));
+ const {ticket}=b.admin({action:'start',context});
+ assert.throws(()=>b.claim(ticket,2));
+ const {token}=b.sessionCall({action:'arm',code:ticket});
+ assert.equal(b.sessionCall({action:'poll',code:token},2).phase,'STOPPED');
+ assert.equal(b.sessionCall({action:'poll',code:token}).ticket,ticket);
+ assert.deepEqual(b.claim(ticket),context);
+ assert.throws(()=>b.claim(ticket));
+ assert.equal(b.sessionCall({action:'stop',code:token}).phase,'STOPPED');
+});

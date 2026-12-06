@@ -1,0 +1,44 @@
+# ACC v9 — Multi-Agent & Multi-Provider Orchestration
+
+Status: approved research direction, implementation in isolated feature/v9-multi-agent. Base: 182efe8 (v8.2 CI passed). Real Desktop/Windows CI/CD acceptance is still separate; do not assume it has finished. Never alter the current live v8.2 execution. No production deployment.
+
+## Architecture decisions
+- EDT reviewed plan is the immutable source of activity IDs, dependencies, exact write paths, blockers and human acceptance. DAG scheduling is deterministic, maximum two concurrent agents initially. N-agent contracts, but runtime limit two until measured.
+- Provider-neutral core; agents implement one activity at a time, do not pick their own work or merge. No extra model turns for monitoring, scheduling or evidence checking.
+- One scoped lease per activity and per session. Expiry or uncertain commit delivery stops new dispatch and retains reservations until reconciliation. Stop fences future actions, never claims to undo a commit already made.
+- Reserve exact paths conservatively, including case-folding and ancestor collisions for Windows. Reservations persist through integration; release only after verified integration or explicit reconciled cancellation. Independent paths do not prove semantic independence: dependencies and combined validation remain mandatory.
+- Per-project integration branch, per-activity/attempt branch from recorded integrated SHA; no writes to main or configured base. Agent produces a bounded commit. ACC creates and manages PRs; serial merge queue. Validate candidate combining exact PR head and current integration SHA with CI and local CD. If either changes, invalidate previous candidate evidence; no merge until revalidated. Use GitHub-supported atomic merge/ref guards and observe resulting integration SHA; when exact candidate cannot be safely promoted, stop for review. Never bypass rulesets or human review. Dependencies unlock only after the verified result is integrated, not after branch CI or PR creation.
+- Keep existing v8.2 engine and database history intact. New persistence model with transactional CAS and append-only evidence, recovery fencing, no stored live credentials. Feature flag off by default until accepted. Local CD initially single worker queued by candidate; no concurrent modification of user checkout.
+- Provider capabilities explicitly distinguish read/write, scoped context, automatic continuation, stop and heartbeat. ChatGPT Desktop is first live target. Claude Desktop compatibility is an empirical question: test local MCP, MCP Apps, ui/message continuation and official GitHub MCP write capabilities separately. Do not assume Claude subscription includes every capability or that GitHub read integration can commit. No mandatory API or metered coding product. Do not attempt to bypass host limits or confirmations.
+- Safe fallback: manual checkpoint if provider cannot continue automatically, visible reason; no hidden retries. Human/external tasks remain human.
+
+## Roadmap and acceptance gates
+
+| Increment | Scope | Exit gate |
+|---|---|---|
+| 90.1 | Versioned roadmap, shared types and invariants | v8.2 unchanged; contract build/CI |
+| 90.2 | Deterministic DAG and path reservation selection | two independent ready activities, dependencies/locks/human gates |
+| 90.3 | Transactional lease state, durable storage, recovery fences | duplicate claim, concurrent claim, stale version, expiry, restart rejected/reconciled |
+| 90.4 | Independent MCP session registry, launch/stop | two chats scoped separately, no credential or context leakage |
+| 90.5 | Isolated activity branches | exact SHA, branch names, scope, no base mutation |
+| 90.6 | PR integration candidate and merge queue | exact head/base, serialized promotion, stale CI rejected |
+| 90.7 | Queue CI and CD for combined candidates | no dependent dispatch before integrated evidence; conflict and failed local test block |
+| 90.8 | Web/Desktop dashboard, per-agent status and evidence | accurate status, human gates and stop |
+| 90.9 | Two ChatGPT agents real acceptance | fresh parallel EDT, two sessions, PRs, CI/CD, terminal QA; compare serial baseline |
+| 91.1 | Provider port and capability negotiation | no provider-specific scheduling |
+| 91.2 | Claude MCP adapter and desktop packaging | host tools discoverable, scoped tickets, local connection |
+| 91.3 | GitHub write probe via official MCP | disposable repo only, branch/commit/PR evidence; no main |
+| 91.4 | Claude MCP Apps and continuation probe | real host behavior, explicit fallback if unsupported |
+| 91.5 | Claude packaging/configuration | documented one-time setup without exposing credentials |
+| 91.6 | Mixed ChatGPT + Claude acceptance | same orchestration gates, two providers |
+| 92.1 | Metrics and comparison | latency, observed usage where available, interventions, conflict/rework |
+| 92.2 | Capability-aware scheduling | deterministic eligibility and assignment |
+| 92.3 | Recovery and agent loss | fenced leases and reconciled candidates |
+| 92.4 | Coordinated repair | bounded, newly authorized attempts and revalidation |
+| 92.5 | N-agent scale | load evidence before increasing concurrency |
+
+## Experiment design
+Use a new synthetic EDT with contracts first, two independent activities with disjoint files after contracts, then integration test and human QA. The existing TaskFlow plan is not automatically parallelizable: listing/change state share a file, and UI depends on API in the current reviewed plan. Do not weaken dependencies to manufacture concurrency. Compare same baseline/acceptance across one ChatGPT, two ChatGPT, two Claude and mixed agents. Measure wall-clock from authorized Play to human checkpoint, verified activity counts, actual concurrent intervals, CI/CD latency, PR conflicts, repair attempts, host interventions and usage only if available. Do not infer token savings from wall-clock.
+
+## Delivery policy
+Publish traceable increments and verify cumulative CI. One local integration request at end of a coherent block; no request to test a foundation without a wired runnable system. Explicitly distinguish tested pure logic, simulated integration, live host and Windows acceptance.

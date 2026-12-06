@@ -129,3 +129,6 @@ Priorizar la vinculación y ejecución con un solo Play antes del Local Runner. 
 
 ### v8.2 — Local CD and VS Code candidate
 See [V82_LOCAL_CD.md](V82_LOCAL_CD.md). The opt-in local gate is part of the existing general runner and requires CI-approved SHA and structured local evidence before next dispatch. Local-only VS Code connector runs a fixed npm profile in detached worktrees. No change to main, historical authorization, external QA or deployment. Automated and real host acceptance are distinct. Start with a trusted synthetic repository; local worktrees are not a security sandbox. The zero-dependency extension is initially CommonJS, not part of the existing TypeScript workspace; native editor typing and stronger isolation are future hardening items.
+
+### v9 — Multi-Agent & Multi-Provider Orchestration
+Roadmap agreed: [V9_MULTI_AGENT.md](V9_MULTI_AGENT.md). Start with two independent ChatGPT sessions, DAG and exact path reservations, isolated PRs into a protected integration branch, combined CI/CD, then test Claude as a second provider. Keep deterministic orchestration and human acceptance outside the model. Develop in feature/v9-multi-agent; v8.2 remains unchanged.

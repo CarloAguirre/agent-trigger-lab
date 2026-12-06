@@ -28,3 +28,5 @@ export type * from './dtos/unified-launch.mjs';
 export * from './constraints/unified-link.mjs';
 
 export * from './dtos/local-cd.mjs';
+
+export type * from './dtos/multi-agent.mjs';

@@ -31,3 +31,7 @@ Visual layers consume hooks/projections/components, not raw HTTP. Hooks coordina
 - 64 extends the existing architecture gate to the entire nested source tree and adds a Desktop graph regression. No new package dependencies or lock changes. Expected 172 tests (170 baseline + snapshot + graph regression); final evidence and local run still required.
 
 No main, backend, database, permission, stylesheet or CI policy changes. Existing legacy routes and compatibility paths remain. Some smaller UI components still contain local presentation state; no artificial layers or new state-management dependency. API response runtime validation, shared workspace DTO consolidation, MCP server TypeScript migration and interactive browser/Desktop acceptance remain open. This architecture is adapted to ACC and not an audited copy of Aurelia. Next: after the combined Windows validation and CI, proceed to MCP/shared contracts without a local run after every commit.
+
+### Follow-up evidence
+
+64 passed Linux CI 47663037269 and user confirmed 172/172 Windows tests with zero skips and audit 3 full / 0 runtime. Frontend implementation and modular architecture verified by automated gates; interactive acceptance remains open.

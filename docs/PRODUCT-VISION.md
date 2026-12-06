@@ -114,3 +114,7 @@ Se incorporaron módulos por dominio, hooks, servicios, proyecciones y component
 ### Fundación MCP v8.0 — arquitectura nativa
 
 El bloque 65–70 separa el servidor MCP en módulos estrictos TypeScript y conserva la autoridad y los contratos históricos. Ver [V8_MCP_FOUNDATION.md](V8_MCP_FOUNDATION.md). La validación acumulada precede a la consolidación de contratos compartidos y aceptación integral; no implica aprobación de un piloto real ni de la futura ejecución local.
+
+### Candidato integrado de fundación v8.0
+
+Se completó la implementación prevista de NestJS/PostgreSQL, React TSX modular, MCP TypeScript modular y contratos compilados. Ver [V8_INTEGRATED_ACCEPTANCE.md](V8_INTEGRATED_ACCEPTANCE.md). Pendiente validación acumulada final y aceptación interactiva real. No equivale a autorización para producción o ejecución autónoma; después de aceptación sigue ACC Local Execution & Integration.

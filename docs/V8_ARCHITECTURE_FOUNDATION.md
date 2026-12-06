@@ -390,3 +390,7 @@ Migrate pilot-targets and browser-safe context-observation to strict compiled co
 ### Increment 72 — Shared workspace projection DTOs and generated validators
 
 Migrate workspace-view/details to strict compiled contracts, add canonical browser-safe DTO types, keep Node-only validator exports, replace MCP casts with actual type guards and Web's duplicate workspace types with shared type exports. Preserve reviewed field projections, detail size and dependency/path checks, exact binding and historical export identity. Reject non-string identifiers previously susceptible to regex coercion. Remove replaced manual declarations. Add behavioral regression; no new authority or dependency changes. Batch CI pending.
+
+### Increment 73 — Integrated foundation acceptance candidate
+
+Record [V8_INTEGRATED_ACCEPTANCE.md](V8_INTEGRATED_ACCEPTANCE.md) and enforce compiled contract exports/generated declarations and exact legacy forwarding identity. 70 CI passed; 71 CI 47664548046 passed 181/181, zero skips, audit 3 full / 0 runtime; 72 CI 47664684797 pending final confirmation at report preparation. No implementation/dependency/database/permission changes in this increment. Combined Windows validation and actual Web/Desktop acceptance required before v8.0 sign-off. Expected 183 tests.

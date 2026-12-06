@@ -7,9 +7,11 @@ import {createPublicServer} from './transport/public.mjs';
 import {createAdminServer} from './transport/admin.mjs';
 import {localPort} from './transport/http.mjs';
 import {readMcpPorts,LOOPBACK} from './config/ports.mjs';
-export function createLab({log=console.log}:{log?:Log}={}){
+import {createUnifiedWorkspaceTools} from './modules/workspace/unified-tools.mjs';
+import type {UnifiedLinkClient} from './modules/workspace/unified-link-client.mjs';
+export function createLab({log=console.log,unifiedLink}:{log?:Log;unifiedLink?:UnifiedLinkClient}={}){
  const planning=createPlanningBridge(),activity=createActivityBridge(),diagnostics=createDiagnostics(log);
- return {mcp:createPublicServer(createDispatch(planning,activity,diagnostics)),admin:createAdminServer(activity,planning,diagnostics)};
+ return {mcp:createPublicServer(createDispatch(planning,activity,diagnostics,unifiedLink?createUnifiedWorkspaceTools(unifiedLink):undefined)),admin:createAdminServer(activity,planning,diagnostics)};
 }
 export function startMcp(){
  const {mcp,admin}=createLab(),ports=readMcpPorts();

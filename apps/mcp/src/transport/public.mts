@@ -12,6 +12,6 @@ export function createPublicServer(dispatch:ReturnType<typeof createDispatch>){
   if(msg.jsonrpc!=='2.0'||typeof msg.method!=='string')return json(res,400,{jsonrpc:'2.0',id:null,error:{code:-32600,message:'Invalid request'}});
   if(Buffer.byteLength(JSON.stringify(msg))>4096&&!(msg.method==='tools/call'&&typeof params.name==='string'&&['submit_taskflow_plan_v67','submit_project_plan_v7'].includes(params.name)))return json(res,400,{jsonrpc:'2.0',id:msg.id??null,error:{code:-32600,message:'Request too large'}});
   if(msg.id===undefined){res.writeHead(202);return res.end()}
-  return json(res,200,{jsonrpc:'2.0',id:msg.id,...dispatch(msg.method,params)});
+  try{return json(res,200,{jsonrpc:'2.0',id:msg.id,...await dispatch(msg.method,params)})}catch{return json(res,200,{jsonrpc:'2.0',id:msg.id,error:{code:-32603,message:'Internal error'}})}
  });
 }

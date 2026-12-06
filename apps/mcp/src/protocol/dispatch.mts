@@ -7,19 +7,23 @@ import type {createPlanningBridge} from '../modules/planning/planning-bridge.mjs
 import type {createActivityBridge} from '../modules/execution/activity-bridge.mjs';
 import type {createDiagnostics} from '../modules/legacy/diagnostics.mjs';
 import type {Dict} from '../shared/security/tickets.mjs';
+import {unifiedWorkspaceTools,createUnifiedWorkspaceTools} from '../modules/workspace/unified-tools.mjs';
+import {unifiedWorkspaceResource,readUnifiedWorkspace} from '../resources/unified-workspace.mjs';
 const versions=['2025-11-25','2025-06-18','2025-03-26'];
-export function createDispatch(planning:ReturnType<typeof createPlanningBridge>,activity:ReturnType<typeof createActivityBridge>,diagnostics:ReturnType<typeof createDiagnostics>){
- return (method:string,params:Dict):RpcReply=>{
+export function createDispatch(planning:ReturnType<typeof createPlanningBridge>,activity:ReturnType<typeof createActivityBridge>,diagnostics:ReturnType<typeof createDiagnostics>,unified?:ReturnType<typeof createUnifiedWorkspaceTools>){
+ return async (method:string,params:Dict):Promise<RpcReply>=>{
   switch(method){
    case 'initialize':return result({protocolVersion:typeof params.protocolVersion==='string'&&versions.includes(params.protocolVersion)?params.protocolVersion:versions[0],serverInfo:{name:'agent-trigger-lab',version:'0.1.0'},capabilities:{tools:{},resources:{}}});
    case 'ping':return result({});
-   case 'tools/list':return result({tools});
-   case 'resources/list':return result({resources:listResources()});
+   case 'tools/list':return result({tools:unified?[...tools,...unifiedWorkspaceTools]:tools});
+   case 'resources/list':return result({resources:unified?[...listResources(),unifiedWorkspaceResource]:listResources()});
    case 'resources/templates/list':return result({resourceTemplates:[]});
-   case 'resources/read':{const resource=readResource(params.uri);return resource?result(resource):error(-32602,'Unknown resource')}
+   case 'resources/read':{const resource=readResource(params.uri)??(unified?readUnifiedWorkspace(params.uri):null);return resource?result(resource):error(-32602,'Unknown resource')}
    case 'tools/call':{
-    const name=params.name;if(typeof name!=='string'||!tools.some(t=>t.name===name))return error(-32602,'Unknown tool');
+    const name=params.name;if(typeof name!=='string')return error(-32602,'Unknown tool');
     const args=params.arguments??{};
+    if(unified&&unifiedWorkspaceTools.some(t=>t.name===name))return unified.call(name,args);
+    if(!tools.some(t=>t.name===name))return error(-32602,'Unknown tool');
     return executionTool(activity,name,args)??planningTool(planning,name,args)??diagnostics.tool(name,args);
    }
    default:return error(-32601,'Method not found');

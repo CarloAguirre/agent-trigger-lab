@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,rm,realpath,writeFile} from 'node:fs/promises';
+import {mkdtemp,mkdir,rm,realpath,writeFile,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {execFileSync} from 'node:child_process';
 import runner from '../extensions/acc-connector/runner.cjs';
 const {repositoryFromOrigin,validJob,buildEnvironment,runCandidate}=runner;
 const projectId='12345678-1234-1234-1234-123456789abc',jobId='12345678-1234-1234-1234-123456789abd',commit='a'.repeat(40),repo='Example/sandbox';
@@ -36,4 +37,30 @@ test('Executor uses fixed commands in isolated candidate and refuses mismatched 
  const fail=await runCandidate({...job(),jobId:'12345678-1234-1234-1234-123456789abe'},{folder,storage,repository:repo,tools},{execute});
  assert.equal(fail.report.status,'FAIL');assert.deepEqual(fail.report.steps.map(s=>s.name),['fetch']);
  assert.ok(!calls.slice(before).some(c=>c.args.includes('worktree')));
+});
+
+test('Real Git worktree and real npm profile validate an isolated candidate without changing the dirty source checkout',async t=>{
+ const root=await realpath(await mkdtemp(join(tmpdir(),'acc-cd-real-')));t.after(()=>rm(root,{recursive:true,force:true}));
+ const folder=join(root,'source'),storage=join(root,'storage');await mkdir(folder);
+ const tools=await runner.resolveTools();
+ const git=(...args)=>execFileSync(tools.git,args,{cwd:folder,encoding:'utf8'}).trim();
+ git('init','-b','main');git('config','user.email','synthetic@example.invalid');git('config','user.name','ACC synthetic test');git('config','commit.gpgsign','false');
+ await writeFile(join(folder,'package.json'),JSON.stringify({name:'acc-local-fixture',version:'1.0.0',private:true,scripts:{build:'node build.cjs',test:'node test.cjs'}}));
+ await writeFile(join(folder,'build.cjs'),"require('node:fs').writeFileSync('artifact.txt','validated');");
+ await writeFile(join(folder,'test.cjs'),"require('node:assert/strict').equal(require('node:fs').readFileSync('artifact.txt','utf8'),'validated');");
+ await writeFile(join(folder,'keep.txt'),'committed');
+ git('add','.');git('commit','-m','synthetic fixture');
+ const head=git('rev-parse','HEAD');git('remote','add','origin','https://github.com/Example/sandbox.git');
+ await writeFile(join(folder,'keep.txt'),'uncommitted user changes');
+ const before=git('status','--porcelain');
+ const execution={...job(),commit:head,expiresAt:Date.now()+180000};
+ // Only the remote network fetch is simulated. Git worktree, Node/npm, build
+ // and test actually execute in the isolated local filesystem.
+ const execute=(file,args,opts)=>args.includes('fetch')?runner.runProcess(file,['fetch','--no-tags',folder,head],opts):runner.runProcess(file,args,opts);
+ let logs='';
+ const result=await runCandidate(execution,{folder,storage,repository:repo,tools},{execute,onOutput:s=>{logs=(logs+s).slice(-16000)}});
+ assert.equal(result.report.status,'PASS',logs);assert.equal(result.report.steps.length,5);
+ assert.equal(await readFile(join(result.directory,'artifact.txt'),'utf8'),'validated');
+ assert.equal(await readFile(join(folder,'keep.txt'),'utf8'),'uncommitted user changes');
+ assert.equal(git('status','--porcelain'),before);assert.equal(git('rev-parse','HEAD'),head);assert.equal(git('branch','--show-current'),'main');
 });

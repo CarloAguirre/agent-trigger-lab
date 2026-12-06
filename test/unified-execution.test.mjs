@@ -210,3 +210,25 @@ test('Verified CI cannot dispatch the next activity before exact local CD eviden
  const failure=cd.poll(key).job;cd.report(key,{jobId:failure.jobId,commit:second,status:'FAIL',steps:[{name:'fetch',exitCode:1,durationMs:1}]});
  const blocked=await f.until(x=>x?.phase==='BLOCKED');assert.equal(blocked.localCd.status,'FAIL');assert.equal(blocked.history.length,1);
 });
+
+test('Panel-driven execution combines CI and local CD gates through terminal human QA',async t=>{
+ const cd=createLocalCd(),{key}=cd.pair(repo);t.after(()=>cd.close());
+ const f=fixture(t,cd),{call,model,view}=await f.bind();
+ assert.equal((await call('start_unified_execution_v81',{...model,handoff:'panel'})).structuredContent.phase,'DISPATCH_PENDING');
+ async function notice(id){let r;for(let i=0;i<100;i++){r=await call('get_unified_workspace_status_v81',view);if(r._meta?.unifiedExecution?.readyActivityId===id)return r;await new Promise(r=>setTimeout(r,10))}assert.fail('No panel dispatch: '+id)}
+ async function verify(sha){f.setHead(sha);f.setCi('success');await f.until(x=>x?.message==='CI aprobado; esperando validación CD local.');
+  const waiting=await call('get_unified_workspace_status_v81',view);assert.equal(waiting._meta.unifiedExecution.readyActivityId,null);
+  assert.equal((await call('get_unified_next_activity_v81',model)).structuredContent.phase,'WAITING');
+  const {job}=cd.poll(key);assert.equal(job.commit,sha);
+  cd.report(key,{jobId:job.jobId,commit:sha,status:'PASS',steps:localCdSteps.map(name=>({name,exitCode:0,durationMs:1}))});
+ }
+ await notice('alpha');assert.equal((await call('get_unified_next_activity_v81',model)).structuredContent.activity.activityId,'alpha');
+ await verify(head);
+ await notice('beta');assert.equal((await call('get_unified_next_activity_v81',model)).structuredContent.activity.activityId,'beta');
+ await verify(second);
+ const qa=await f.until(x=>x?.phase==='HUMAN_REQUIRED');assert.equal(qa.history.length,2);assert.ok(qa.history.every(h=>h.localCd?.status==='PASS'));
+ let end;for(let i=0;i<100;i++){end=await call('get_unified_workspace_status_v81',view);if(end.structuredContent?.phase==='STOPPED')break;await new Promise(r=>setTimeout(r,10))}
+ assert.equal(end.structuredContent.phase,'STOPPED');assert.equal(end._meta.unifiedExecution.workspace.activities[2].phase,'HUMAN_REQUIRED');
+ assert.equal(end._meta.unifiedExecution.readyActivityId,null);assert.equal(cd.poll(key).job,null);
+ assert.equal((await call('get_unified_next_activity_v81',model)).isError,true);
+});

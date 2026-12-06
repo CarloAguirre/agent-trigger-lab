@@ -126,3 +126,6 @@ Incremento 73: CI Linux 47664905585 y pruebas Windows reportadas por el usuario,
 ### v8.1 — One-Play workspace
 
 Priorizar la vinculación y ejecución con un solo Play antes del Local Runner. Ver [V81_UNIFIED_WORKSPACE.md](V81_UNIFIED_WORKSPACE.md). Mantener alcance explícito, decisiones y excepciones humanas, CI y revocación. Desarrollo aislado en feature/v8.1-unified-workspace.
+
+### v8.2 — Local CD and VS Code candidate
+See [V82_LOCAL_CD.md](V82_LOCAL_CD.md). The opt-in local gate is part of the existing general runner and requires CI-approved SHA and structured local evidence before next dispatch. Local-only VS Code connector runs a fixed npm profile in detached worktrees. No change to main, historical authorization, external QA or deployment. Automated and real host acceptance are distinct. Start with a trusted synthetic repository; local worktrees are not a security sandbox. The zero-dependency extension is initially CommonJS, not part of the existing TypeScript workspace; native editor typing and stronger isolation are future hardening items.

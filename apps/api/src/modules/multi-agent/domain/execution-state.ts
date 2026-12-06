@@ -1,6 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {isSha,type MultiExecutionSnapshot,type MultiScheduleInput,type MultiLease,type MultiActivityRecord,type MultiAuditEvent} from '@agent/contracts';
+import {isSha,type MultiExecutionSnapshot,type MultiScheduleInput,type MultiLease,type MultiActivityRecord,type MultiAuditEvent,type ScopedPlannedActivity} from '@agent/contracts';
 import {scheduleMultiAgent} from './scheduler.js';
+import {verifyIntegrationCandidate,type IntegrationPolicy,type CandidateObservation} from './integration-policy.js';
 
 const uuid=(v:string)=>/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
 const hash=(v:string)=>/^[a-f0-9]{64}$/.test(v);
@@ -20,7 +21,7 @@ export function activityBranch(projectId:string,activityId:string,attempt:number
 }
 export function initialMultiExecution(projectId:string,executionId:string,proposalHash:string,integrationSha:string,maxConcurrent:1|2):MultiExecutionSnapshot{
  requireState(uuid(projectId)&&uuid(executionId)&&hash(proposalHash)&&isSha(integrationSha)&&(maxConcurrent===1||maxConcurrent===2),'Invalid execution identity');
- return {schema:3,projectId,executionId,proposalHash,integrationSha,maxConcurrent,phase:'RUNNING',version:0,records:[],leases:[],audit:[]};
+ return {schema:3,projectId,executionId,proposalHash,integrationSha,maxConcurrent,phase:'RUNNING',version:0,records:[],leases:[],audit:[],integrations:[]};
 }
 function replaceRecord(s:MultiExecutionSnapshot,r:MultiActivityRecord){
  return [...s.records.filter(x=>x.activityId!==r.activityId),r];
@@ -49,6 +50,7 @@ function owned(s:MultiExecutionSnapshot,leaseId:string,agentId:string,now:number
  requireState(s.phase==='RUNNING','Execution is not running');
  const lease=s.leases.find(l=>l.leaseId===leaseId&&l.agentId===agentId);
  requireState(lease&&now<lease.expiresAt,'Lease unavailable');
+ requireState(s.leases.every(l=>now<l.expiresAt),'Expired lease requires reconciliation');
  const record=s.records.find(r=>r.activityId===lease.activityId);
  requireState(record&&active.has(record.phase)&&record.agentId===agentId&&record.attempt===lease.attempt,'Lease record mismatch');
  return {lease,record};
@@ -87,4 +89,18 @@ export function cancelReconciledLease(s:MultiExecutionSnapshot,expected:number,l
 export interface MultiExecutionStore {
  read(projectId:string):Promise<MultiExecutionSnapshot|null>;
  compareAndSwap(previous:MultiExecutionSnapshot,next:MultiExecutionSnapshot):Promise<boolean>;
+}
+
+/** Called only after the fenced promotion returns and the adapter observes
+ * the exact verified candidate on the integration ref. A different merge SHA
+ * requires reconciliation; do not release reservations on ambiguous delivery.
+ */
+export function recordIntegrated(s:MultiExecutionSnapshot,expected:number,leaseId:string,agentId:string,task:ScopedPlannedActivity,policy:IntegrationPolicy,observedBefore:CandidateObservation,observedAfterSha:string,now:number){
+ atVersion(s,expected,now);const {lease,record}=owned(s,leaseId,agentId,now);
+ requireState(record.phase==='INTEGRATING','Integration not reserved');
+ const evidence=verifyIntegrationCandidate(s,lease,task,policy,observedBefore);
+ requireState(observedAfterSha===evidence.candidateSha,'Promotion SHA mismatch; reconcile');
+ return event(s,'INTEGRATED',now,{integrationSha:evidence.candidateSha,
+  records:replaceRecord(s,{...record,phase:'INTEGRATED'}),leases:s.leases.filter(l=>l.leaseId!==leaseId),
+  integrations:[...s.integrations,{...evidence,integratedAt:now}]},lease);
 }

@@ -58,6 +58,7 @@ export interface MultiExecutionSnapshot {
  records:MultiActivityRecord[];
  leases:MultiLease[];
  audit:MultiAuditEvent[];
+ integrations:MultiIntegrationEvidence[];
 }
 export interface MultiAuditEvent {
  version:number;
@@ -65,4 +66,18 @@ export interface MultiAuditEvent {
  action:'RESERVE'|'CLAIM'|'PR_OPEN'|'VERIFYING'|'INTEGRATING'|'RECONCILE'|'INTEGRATED'|'CANCEL'|'STOP'|'HUMAN_ACCEPTED'|'RESUME';
  activityId?:string;
  leaseId?:string;
+}
+
+/** Evidence collected by ACC adapters, not supplied by agents. */
+export interface MultiIntegrationEvidence {
+ activityId:string;
+ leaseId:string;
+ attempt:number;
+ prNumber:number;
+ integrationBase:string;
+ activityHead:string;
+ candidateSha:string;
+ ciRunId:string;
+ localCd:import('./local-cd.mjs').LocalCdEvidence;
+ integratedAt:number;
 }

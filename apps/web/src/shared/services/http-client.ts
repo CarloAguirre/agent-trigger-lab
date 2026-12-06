@@ -1,0 +1,33 @@
+import {isProjectImportRequest,isGithubConfigRequest,isChatConfigRequest,isPstackConfigRequest} from '@agent/contracts';
+import type {ApiRequest,ProjectSummary,ProjectDetail,Integrations,Health,RepositoryList,RepositoryOptions,PlannerResponse,PlanningChannelResponse,PlanReview} from '@agent/contracts';
+import {sessionToken,clearSession} from './session';
+export async function api(path:'projects'):Promise<{projects:ProjectSummary[]}>;
+export async function api(path:'projects/import',data:import('@agent/contracts').ProjectImportRequest):Promise<{project:ProjectSummary}>;
+export async function api(path:`projects/${string}/integrations/health`):Promise<Health>;
+export async function api(path:`projects/${string}/integrations/repositories`):Promise<RepositoryList>;
+export async function api(path:`projects/${string}/integrations/options`,data:import('@agent/contracts').RepositoryOptionsRequest):Promise<RepositoryOptions>;
+export async function api(path:`projects/${string}/integrations`):Promise<Integrations>;
+export async function api(path:`projects/${string}/integrations/github`,data:import('@agent/contracts').GithubConfigRequest):Promise<Integrations>;
+export async function api(path:`projects/${string}/integrations/chat`,data:import('@agent/contracts').ChatConfigRequest):Promise<Integrations>;
+export async function api(path:`projects/${string}/integrations/pstack`,data:import('@agent/contracts').PstackConfigRequest):Promise<Integrations>;
+export async function api(path:`projects/${string}/planner`):Promise<PlannerResponse>;
+export async function api(path:`projects/${string}/planner/context`,data:Record<string,never>):Promise<PlannerResponse>;
+export async function api(path:`projects/${string}/planner/approve`,data:PlanReview):Promise<PlannerResponse>;
+export async function api(path:`projects/${string}/planning-channel/${'dispatch'|'sync'|'cancel'}`,data:Record<string,never>):Promise<PlanningChannelResponse>;
+export async function api(path:`projects/${string}`):Promise<ProjectDetail>;
+export async function api<T=unknown>(path:string,data?:ApiRequest):Promise<T>;
+export async function api(path:string,data?:ApiRequest):Promise<unknown>{return request(path,data)}
+// Manual proposals are untrusted JSON. Preserve the original shape/order;
+// the authenticated backend performs exact validation and computes the hash.
+export function submitPlannerProposal(path:`projects/${string}/planner/proposal`,data:unknown):Promise<PlannerResponse>{
+ return request<PlannerResponse>(path,data);
+}
+async function request<T=unknown>(path:string,data?:unknown):Promise<T>{
+ if(path==='projects/import'&&!isProjectImportRequest(data))throw Error('Solicitud de importación inválida');
+ if(path.endsWith('/integrations/github')&&!isGithubConfigRequest(data))throw Error('Selección GitHub inválida');
+ if(path.endsWith('/integrations/chat')&&!isChatConfigRequest(data))throw Error('Configuración ChatGPT inválida');
+ if(path.endsWith('/integrations/pstack')&&!isPstackConfigRequest(data))throw Error('Configuración Pstack inválida');
+ const r=await fetch('/api/'+path,{method:data===undefined?'GET':'POST',headers:{Authorization:'Bearer '+sessionToken(),...(data===undefined?{}:{'Content-Type':'application/json'})},...(data===undefined?{}:{body:JSON.stringify(data)})});
+ if(r.status===401){clearSession();window.dispatchEvent(new Event('agent-session-expired'));throw Error('Sesión local inválida o expirada')}
+ const j=await r.json();if(!r.ok)throw Error(j.error||'HTTP '+r.status);return j;
+}

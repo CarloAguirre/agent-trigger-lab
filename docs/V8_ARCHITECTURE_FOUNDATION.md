@@ -330,3 +330,7 @@ Record the 54–57 batch, exact inventory and observed CI evidence in [V8_FRONTE
 ### Increment 58.1 — Portable compatibility wrapper regression
 
 Increment 58 passed Linux CI 47660773938. Windows local integration reported 168/169 passed, zero skips, with one failure at web-entrypoints.test.mjs:11 for ActivityDetailModal. The tracked compatibility wrapper contains only a forwarding export. Reproduced the old line-based regex failing on the exact wrapper with CRLF: splitting on LF retained CR. Normalize line endings and trim whitespace before comparing allowed forwarding statements, requiring the exact corresponding TSX target. Add a regression for LF, CRLF, empty wrapper, extra implementation code and wrong target. No application code or Git line-ending configuration changes. Expected 170 tests; combined Windows validation pending. Actual Desktop acceptance remains separate.
+
+### Increment 59 — Modular web foundation
+
+Baseline 58.1: 170/170 Windows tests, zero skips, audit 3 full / 0 runtime, Linux CI 47661415697 success. Separate session state and authenticated HTTP transport, workbook reader, hours formatting, icon, modal and visual primitives. Preserve original exports and behavior through forwarding facades, strict noEmit TSX, routes, security, styles and dependency lock. Enable explicit TS extensions for compatibility forwarding where Node tests require them. Native domain services and components move in increments 60–63; architecture gate in 64. No dependency, permission, database or main changes.

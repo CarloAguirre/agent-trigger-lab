@@ -8,7 +8,7 @@ import {createRequire} from 'node:module';
 const web=fileURLToPath(new URL('../apps/web/',import.meta.url));
 const requireWeb=createRequire(new URL('../apps/web/package.json',import.meta.url));
 test('Shared visual components have a single TSX implementation and migrated consumers',()=>{
- const source=readFileSync(join(web,'src','components.tsx'),'utf8');
+ const source=readFileSync(join(web,'src','shared','components','Modal.tsx'),'utf8');
  assert.match(source,/useRef<HTMLDialogElement>\(null\)/);
  assert.match(source,/const dialog=ref.current/);
  assert.match(source,/if\(!closeDisabled\)onClose\(\)/);

@@ -22,7 +22,7 @@ test('Typed integration display keeps observed commit precedence without treatin
  assert.equal(runnerCommitLabel({}), '');
  const read=name=>readFileSync(new URL('../apps/web/src/'+name,import.meta.url),'utf8');
  assert.match(read('Integrations.jsx'),/export \{default\} from '\.\/Integrations\.tsx'/);
- assert.match(read('Projects.tsx'),/import Integrations from '\.\/Integrations'/);
+ assert.match(read('modules/projects/pages/ProjectDetail.tsx'),/import Integrations from '\.\.\/\.\.\/\.\.\/Integrations'/);
  assert.match(read('Integrations.tsx'),/No verificado desde este panel/);
  assert.match(read('Integrations.tsx'),/Google Drive/);
 });

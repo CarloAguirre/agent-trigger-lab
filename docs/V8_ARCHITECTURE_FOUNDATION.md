@@ -334,3 +334,7 @@ Increment 58 passed Linux CI 47660773938. Windows local integration reported 168
 ### Increment 59 — Modular web foundation
 
 Baseline 58.1: 170/170 Windows tests, zero skips, audit 3 full / 0 runtime, Linux CI 47661415697 success. Separate session state and authenticated HTTP transport, workbook reader, hours formatting, icon, modal and visual primitives. Preserve original exports and behavior through forwarding facades, strict noEmit TSX, routes, security, styles and dependency lock. Enable explicit TS extensions for compatibility forwarding where Node tests require them. Native domain services and components move in increments 60–63; architecture gate in 64. No dependency, permission, database or main changes.
+
+### Increment 60 — Project module responsibilities
+
+Extract project import/list/detail, activity row, roadmap and detail composition into modules/projects. Separate file import and roadmap hooks, project service and workbook domain reader. Preserve EDT data, filtering, expansion, review and execution controls, UI markup and legacy entrypoints. Temporary cross-domain imports will be routed through public module exports in 61–63. No new dependencies or behavior authority. Batch validation pending.

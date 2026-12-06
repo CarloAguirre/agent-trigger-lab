@@ -25,3 +25,7 @@ Configure EDT, GitHub, audited Pstack and permitted write scope once. Play expli
 81.6: end-to-end synthetic tests, real Desktop host acceptance, restart acceptance.
 
 The first commit is intentionally not wired to production routes. No behavior or authority change in v8.0; no new tool, database schema, or dependency changes. Do not use the policy as a standalone bearer authorization. Full launch feature remains disabled until lifecycle and integration tests pass. No production or main merge.
+
+## 81.1b — Bootstrap lifecycle and store contract
+
+Internal lifecycle service with a one-use 10-minute bootstrap credential, separate session secret, SHA-256 digests and constant-time comparison. Compare-and-set transitions prevent concurrent claim replay; plan validation is distinct from dispatch, pause/resume require a new coordinator reconciliation, stop/expiry clear credentials. Three synthetic store regressions. No endpoint, actual durable store, runner integration, or tool is exposed yet. The persistent adapter must enforce global active reservation and CAS; expiry must be supervised and actual stop/pause must fence the runner before reporting success. The local and host authentication/authorization boundary remains mandatory. No live DB or permissions changed.

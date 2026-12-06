@@ -26,3 +26,13 @@ export interface UnifiedLaunchDecision {
  agentActivityIds: string[];
  humanActivityIds: string[];
 }
+
+export type UnifiedLaunchPhase='WAITING_LINK'|'LINKED'|'PLAN_VALIDATED'|'RUNNING'|'PAUSED'|'STOPPED'|'EXPIRED';
+export interface UnifiedLaunchStatus {
+ launchId:string;
+ projectId:string;
+ phase:UnifiedLaunchPhase;
+ version:number;
+ expiresAt:number;
+ proposalHash:string|null;
+}

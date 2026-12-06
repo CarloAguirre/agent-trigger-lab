@@ -17,6 +17,7 @@ import {createPlanningChannel} from '../dist/modules/planning/services/planning-
 import {createRunner} from '../dist/modules/orchestration/services/pilot-runner.js';
 import {createProjectRunner} from '../dist/modules/orchestration/services/general-runner.js';
 import {createIntegrations} from '../dist/modules/integrations/repositories/file-integration.store.js';
+import {createDrain} from '../dist/modules/orchestration/infrastructure/runner-drain.js';
 const exec=promisify(execFile);
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 const assets=new Map([['/',['index.html','text/html; charset=utf-8']],['/app.js',['app.js','text/javascript; charset=utf-8']],['/style.css',['style.css','text/css; charset=utf-8']],['/projects.js',['projects.js','text/javascript; charset=utf-8']]]);
@@ -28,7 +29,8 @@ export function createControlHandler({token=randomBytes(32).toString('hex'),port
  if(!compatibilityOnly&&existsSync(join(stateRoot,'postgres-activation.json')))throw Error('PostgreSQL already activated; JSON runtime disabled');
  if(!hash(token)||!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid control configuration');
  if(webOrigin!==null&&webOrigin!==WEB_ORIGIN)throw Error('Invalid web origin');
- const origin='http://127.0.0.1:'+port,host='127.0.0.1:'+port,busy=new Set();const allowed=new Set([origin,...(webOrigin?[webOrigin]:[])]);
+ const origin='http://127.0.0.1:'+port,host='127.0.0.1:'+port,busy=new Set();
+ const taskDrain=createDrain();let stopping=false,closing;const allowed=new Set([origin,...(webOrigin?[webOrigin]:[])]);
  const projects=compatibilityOnly?null:projectStore??createProjects(stateRoot), integrations=compatibilityOnly?null:integrationStore??createIntegrations(stateRoot,integrationOptions);const planner=compatibilityOnly?null:plannerStore??createPlanner(stateRoot,{...integrationOptions,generic:true});const channel=compatibilityOnly?null:planningChannel??createPlanningChannel(planner,undefined,{generic:true});const execution=compatibilityOnly?null:legacyRunner??createRunner(stateRoot,{planner,projects,integrations,...integrationOptions,sequence:true});const general=compatibilityOnly?null:generalRunner??createProjectRunner(stateRoot,{planner,projects,integrations,...integrationOptions});let importing=false;const planning=new Set();
  const load=id=>{if(!taskId(id))throw Error('Invalid task ID');const s=readState(join(stateRoot,'v62',id+'.json'));if(s.task?.id!==id)throw Error('State ID mismatch');return s};
  const detail=id=>{const s=load(id);return {...publicState(s),objective:s.task.objective,criteria:s.task.cases,sources:s.sources??{},proposal:s.proposal??null}};
@@ -56,6 +58,7 @@ export function createControlHandler({token=randomBytes(32).toString('hex'),port
  if(!req.url.startsWith('/api/'))return send(res,404,{error:'Not found'});
  if(!same(req.headers.authorization,'Bearer '+token))return send(res,401,{error:'Local session required'});
  if(req.method==='POST'&&!allowed.has(req.headers.origin))return send(res,403,{error:'Same-origin action required'});
+ if(stopping)return send(res,503,{error:'ACC runtime unavailable'});
  try{
  if(projectRoutes?.(req,res))return;
  if(compatibilityOnly&&req.url.startsWith('/api/projects')){
@@ -126,6 +129,8 @@ export function createControlHandler({token=randomBytes(32).toString('hex'),port
  if(req.method!=='POST'||!action||id==='legacy-v61')return send(res,405,{error:'Read-only or invalid action'});
  if(busy.has(id))return send(res,409,{error:'Task operation already in progress'});
  const data=await body(req);let args=[action,id],temp;
+ // Shutdown can begin while the request body is still arriving.
+ if(stopping)return send(res,503,{error:'ACC runtime unavailable'});
  if(busy.has(id))return send(res,409,{error:'Task operation already in progress'});
  if(action==='init'&&exact(data,['manifest'])){const t=task(data.manifest);if(t.id!==id)throw Error('Task ID mismatch');temp=mkdtempSync(join(tmpdir(),'agent-control-'));const p=join(temp,'manifest.json');writeFileSync(p,JSON.stringify(t));args.push(p)}
  else if(['collect','verify'].includes(action)&&exact(data,['runId'])&&runId(data.runId))args.push(data.runId);
@@ -134,13 +139,20 @@ export function createControlHandler({token=randomBytes(32).toString('hex'),port
  else if(action==='apply'&&exact(data,['digest','confirmed'])&&data.confirmed===true&&hash(data.digest)){const s=load(id);if(s.phase!=='AWAITING_APPROVAL'||s.proposal?.hash!==data.digest)throw Error('Proposal changed or not awaiting approval');args.push(data.digest,'--approve')}
  else return send(res,400,{error:'Invalid supervised action'});
  busy.add(id);
+ return await taskDrain.track((async()=>{
  try{await runner(args);return send(res,200,{task:detail(id)})}
  catch(e){console.error('[CONTROL] operation stopped:',id,action);return send(res,409,{error:'Operation stopped. Refresh state; inspect the local CLI before retrying. Do not repeat ambiguous publication.'})}
  finally{busy.delete(id);if(temp)rmSync(temp,{recursive:true,force:true})}
+ })());
  }catch(e){return send(res,400,{error:'Invalid request or local state unavailable'})}
  };
- let closing;
- function close(){return closing??=Promise.all([execution?.close(),general?.close()]).then(()=>{})}
+ function close(){
+  stopping=true;
+  return closing??=(async()=>{
+   const outcomes=await Promise.allSettled([Promise.resolve().then(()=>execution?.close()),Promise.resolve().then(()=>general?.close()),taskDrain.wait()]);
+   if(outcomes.some(outcome=>outcome.status==='rejected'))throw Error('Legacy shutdown not confirmed');
+  })();
+ }
  return {handle,close,token,origin};
 }
 export function createControl(options={}){

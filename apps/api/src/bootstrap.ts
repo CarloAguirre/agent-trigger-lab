@@ -7,7 +7,8 @@ import {homedir} from 'node:os';
 import {join} from 'node:path';
 import type {Server} from 'node:http';
 import {PORTS,WEB_ORIGIN} from '@agent/contracts';
-import {createControlHandler,type ControlOptions} from '../src/control-server.mjs';
+import {createControlHandler} from '../src/control-server.mjs';
+import type {LocalControlOptions} from './config/runtime-options.js';
 import {createProjects} from './modules/projects/repositories/file-project.store.js';
 import {importProjectWorkbook} from './modules/projects/services/project-import.service.js';
 import {createIntegrations} from './modules/integrations/repositories/file-integration.store.js';
@@ -23,7 +24,7 @@ import {loadApiConfig} from './config/api-config.js';
 import {LocalSecurityPolicy} from './security/local-security.policy.js';
 import {createLocalHttpMiddleware} from './security/local-http.middleware.js';
 
-type Options=Pick<ControlOptions,'token'|'port'|'webOrigin'|'stateRoot'|'integrationOptions'|'planningBridge'|'runnerOptions'|'runner'>&{database?:{url:string;schema?:string;requireActivation?:boolean}};
+type Options=LocalControlOptions&{database?:{url:string;schema?:string;requireActivation?:boolean}};
 type ExpressInstance={disable(name:string):void;set(name:string,value:unknown):void};
 
 export async function createNestControl(options:Options={}){

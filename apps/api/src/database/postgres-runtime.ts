@@ -13,9 +13,9 @@ import {PostgresRunnerStore,PostgresPilotRunnerStore} from '../modules/orchestra
 import {createRunner} from '../modules/orchestration/services/pilot-runner.js';
 import {createProjectRunner} from '../modules/orchestration/services/general-runner.js';
 import {createPlanningChannel,callBridge} from '../modules/planning/services/planning-channel.js';
-import type {ControlOptions} from '../../src/control-server.mjs';
+import type {RuntimeOptions} from '../config/runtime-options.js';
 
-type Options=Pick<ControlOptions,'integrationOptions'|'runnerOptions'|'planningBridge'>&{url:string;schema?:string;requireActivation?:boolean;stateRoot:string;onOwnershipLost:()=>void};
+type Options=RuntimeOptions&{url:string;schema?:string;requireActivation?:boolean;stateRoot:string;onOwnershipLost:()=>void};
 export async function createPostgresRuntime(options:Options){
  const context=await NestFactory.createApplicationContext(DatabaseModule.register(options.url,options.schema),{logger:false,abortOnError:false});
  const db=context.get(DataSource);

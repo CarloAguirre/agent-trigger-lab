@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {hash,methodology} from '@agent/contracts/planning';
+import {createUnifiedLaunchLifecycle} from '../apps/api/dist/modules/orchestration/services/unified-launch-lifecycle.js';
+import {createUnifiedExecutionService} from '../apps/api/dist/modules/orchestration/services/unified-execution.service.js';
+import {createUnifiedLocalService} from '../apps/api/dist/modules/orchestration/services/unified-local.service.js';
+import {createProjectRunner} from '../apps/api/dist/modules/orchestration/services/general-runner.js';
+import {createActivityBridge} from '../apps/mcp/dist/modules/execution/activity-bridge.mjs';
+import {createUnifiedWorkspaceTools} from '../apps/mcp/dist/modules/workspace/unified-tools.mjs';
+const id='12345678-1234-1234-1234-123456789abc',repo='Example/sandbox',base='a'.repeat(40),head='b'.repeat(40),second='c'.repeat(40),branch='experiment/project-'+id,workflow={id:53,name:'CI',path:'.github/workflows/quality.yaml'};
+function fixture(t){
+ const project={id,name:'Synthetic',source:{sha256:'d'.repeat(64)},activities:[{id:'alpha',wbs:'T01',scope:'DEVELOPMENT',title:'First',description:'First task'},{id:'beta',wbs:'T02',scope:'DEVELOPMENT',title:'Second',description:'Second task'},{id:'qa',wbs:'T03',scope:'EXTERNAL',title:'Review',description:'Human QA'}],assumptions:[],stages:[]};
+ const config={github:{repository:repo,branch:'main',baseSha:base,workflow,permissions:{push:true}},pstack:{repository:methodology.repository,ref:methodology.commit}};
+ const snapshot={schema:2,projectId:id,projectName:project.name,edtSha:project.source.sha256,repository:{name:repo,branch:'main',sha:base,workflow,paths:['src/alpha.ts','src/beta.ts']},methodology,activities:project.activities,assumptions:[],stages:[]};
+ const context={...snapshot,contextHash:hash(snapshot)},prepared={phase:'CONTEXT_READY',context,pstackRef:methodology.commit,createdAt:new Date().toISOString()};
+ const proposal={contextHash:context.contextHash,activities:project.activities.map((a,i)=>({id:a.id,mode:i===2?'EXTERNAL':'AGENT',objective:'Implement '+a.title,dependencies:i?[project.activities[i-1].id]:[],acceptance:['Behavior observed'],validation:'CI and review',blockers:[],principles:['prove-it-works'],paths:i===2?[]:['src/'+a.id+'.ts']}))};
+ const records=new Map(),snapshots=new Map(),scope={files:[],directories:['src'],maxAgentActivities:2};
+ let pointer={version:0,integrations:config,planner:null,planRevisionHash:null},runnerState=null,remote=base,ci='in_progress';
+ const copy=v=>structuredClone(v);
+ const store={async insert(s,p){records.set(s.grant.id,copy(s));snapshots.set(s.contextRevisionHash,copy(p))},async read(i){return copy(records.get(i)??null)},async readPlanning(i,rev){return copy(snapshots.get(rev)??null)},async compareAndSet(i,v,next,plan){if(records.get(i)?.version!==v)return false;records.set(i,copy(next));if(plan)snapshots.set(next.planRevisionHash,copy(plan));return true}};
+ const lifecycle=createUnifiedLaunchLifecycle(store),activity=createActivityBridge(),calls=[];
+ const gh=async a=>{calls.push(a);const p=a[1];assert.ok(p.startsWith('repos/'+repo+'/'));
+  if(p.endsWith('/branches/main'))return {commit:{sha:base}};
+  if(p.includes('/branches/'))return {commit:{sha:remote}};
+  if(p.endsWith('/actions/workflows/53'))return {...workflow,state:'active'};
+  if(p.endsWith('/git/refs'))return {ref:'refs/heads/'+branch,object:{sha:base}};
+  if(p.endsWith('/commits/'+head))return {sha:head,parents:[{sha:base}],files:[{filename:'src/alpha.ts',status:'added'}]};
+  if(p.endsWith('/commits/'+second))return {sha:second,parents:[{sha:head}],files:[{filename:'src/beta.ts',status:'added'}]};
+  if(p.includes('/runs?'))return {workflow_runs:[{id:remote===head?100:101,head_sha:remote,head_branch:branch,workflow_id:53,event:'push',run_attempt:1,status:ci==='in_progress'?'in_progress':'completed',conclusion:ci==='in_progress'?null:ci}]};
+  if(p.includes('/jobs?'))return {total_count:1,jobs:[{name:'custom-check',head_sha:remote,conclusion:'success'}]};
+  throw Error('Unexpected '+p)};
+ const runner=createProjectRunner('unused',{storage:{read:async()=>copy(runnerState),write:async(previous,next)=>{assert.deepEqual(previous,runnerState);runnerState=copy(next);return copy(next)}},planner:{get:()=>pointer.planner},projects:{get:()=>project},integrations:{get:()=>config},gh,bridge:async d=>activity.admin(d),interval:10});
+ t.after(()=>runner.close());
+ const coordinator=createUnifiedExecutionService({lifecycle,read:store.read,readPlanning:store.readPlanning,project:async()=>project,current:async()=>copy(pointer),runner,assertOwned:()=>{},promote:async(i,v,h,now)=>{
+  const row=records.get(i);assert.equal(row.version,v);assert.equal(row.executionAuthorized,true);assert.equal(pointer.version,row.projectVersion);assert.equal(h,row.decision.proposalHash);
+  const reviewed={...snapshots.get(row.planRevisionHash),phase:'PLAN_REVIEWED',reviewedAt:new Date(now).toISOString()},revision=hash(reviewed);
+  pointer={...pointer,version:pointer.version+1,planner:copy(reviewed),planRevisionHash:revision};
+  snapshots.set(revision,copy(reviewed));records.set(i,{...row,version:v+1,promotedRevisionHash:revision});return revision;
+ }});
+ const local=createUnifiedLocalService({lifecycle,execution:coordinator,active:async()=>[...records.values()].find(r=>!['STOPPED','EXPIRED'].includes(r.phase))??null,project:async()=>project,current:async()=>copy(pointer),prepare:async()=>prepared,assertIdle:async()=>{},assertOwned:()=>{}});
+ const client={link:lifecycle.link,status:lifecycle.panelStatus,context:lifecycle.planningContext,submit:async(...args)=>(await lifecycle.registerPlan(...args)).status,start:coordinator.start,stop:async(i,s)=>{await lifecycle.panelStatus(i,s);return coordinator.stop(i)}};
+ const tools=createUnifiedWorkspaceTools(client,Date.now,activity);
+ async function until(fn){for(let i=0;i<300;i++){const x=await runner.get(id);if(fn(x))return x;await new Promise(r=>setTimeout(r,10))}throw Error('Runner timeout')}
+ async function bind(){
+  const issued=await local.issue(id),launchId=issued.status.launchId,bootstrap=/bootstrap ([a-f0-9]{64})\./.exec(issued.prompt)[1];
+  assert.match(issued.prompt,/start_unified_execution_v81/);
+  const call=async(name,args)=>(await tools.call(name,args)).result;
+  const opened=await call('open_project_workspace_v81',{launchId,bootstrap});
+  const model={launchId,planningKey:opened.structuredContent.planningKey},view={launchId,viewKey:opened._meta.unifiedView.viewKey};
+  assert.equal((await call('get_unified_plan_context_v81',model)).structuredContent.context.contextHash,context.contextHash);
+  assert.equal((await call('submit_unified_plan_v81',{...model,proposal})).structuredContent.phase,'PLAN_VALIDATED');
+  return {call,model,view,launchId};
+ }
+ return {lifecycle,coordinator,scope,prepared,proposal,bind,runner,activity,until,calls,setHead:x=>remote=x,setCi:x=>ci=x,pointer:()=>pointer};
+}
+test('One Play starts the real runner, delivers first task in the same MCP turn, gates next on CI, and preserves QA',async t=>{
+ const f=fixture(t),{call,model,view,launchId}=await f.bind();
+ assert.equal(f.calls.length,0);
+ assert.equal((await call('start_unified_execution_v81',{launchId,planningKey:view.viewKey})).isError,true);
+ const start=await call('start_unified_execution_v81',model);
+ assert.equal(start.structuredContent.phase,'READY');assert.equal(start.structuredContent.activity.activityId,'alpha');assert.equal(start.structuredContent.activity.base,base);
+ assert.equal(f.pointer().planner.phase,'PLAN_REVIEWED');assert.equal((await f.lifecycle.get(launchId)).phase,'RUNNING');
+ assert.equal((await call('start_unified_execution_v81',model)).isError,true);
+ assert.equal((await call('get_unified_next_activity_v81',model)).structuredContent.phase,'WAITING');
+ f.setHead(head);await f.until(x=>x?.phase==='WAITING_CI');
+ assert.equal((await call('get_unified_next_activity_v81',model)).structuredContent.phase,'WAITING');
+ f.setCi('success');await f.until(x=>x?.phase==='WAITING_COMMIT'&&x.activityId==='beta');
+ let status;for(let i=0;i<100;i++){status=await call('get_unified_workspace_status_v81',view);if(status._meta?.unifiedExecution?.readyActivityId==='beta')break;await new Promise(r=>setTimeout(r,10))}
+ assert.equal(status._meta.unifiedExecution.readyActivityId,'beta');
+ assert.equal(status._meta.unifiedExecution.workspace.activities[0].phase,'VERIFIED');
+ assert.equal((await call('get_unified_workspace_status_v81',view))._meta.unifiedExecution.readyActivityId,null);
+ const next=await call('get_unified_next_activity_v81',model);assert.equal(next.structuredContent.activity.activityId,'beta');assert.equal(next.structuredContent.activity.base,head);
+ assert.equal((await call('get_unified_next_activity_v81',model)).structuredContent.phase,'WAITING');
+ f.setHead(second);await f.until(x=>x?.phase==='HUMAN_REQUIRED');
+ let end;for(let i=0;i<100;i++){end=await call('get_unified_workspace_status_v81',view);if(end.structuredContent?.phase==='STOPPED')break;await new Promise(r=>setTimeout(r,10))}
+ assert.equal(end.structuredContent.phase,'STOPPED');
+ assert.equal(end._meta.unifiedExecution.workspace.activities[1].phase,'VERIFIED');
+ assert.equal(end._meta.unifiedExecution.workspace.activities[2].phase,'HUMAN_REQUIRED');
+ assert.equal(f.calls.filter(a=>a.includes('POST')).length,1);
+ assert.equal((await call('get_unified_next_activity_v81',model)).isError,true);
+});
+test('Preview grant cannot dispatch; actual Stop revokes first activity and prevents more delivery',async t=>{
+ const f=fixture(t),issued=await f.lifecycle.issue(f.prepared,f.scope,0),linked=await f.lifecycle.link(issued.status.launchId,issued.bootstrap);
+ await f.lifecycle.registerPlan(issued.status.launchId,linked.session,f.proposal);
+ await assert.rejects(()=>f.coordinator.start(issued.status.launchId,linked.session),/no disponible/);assert.equal(f.calls.length,0);
+ await f.lifecycle.stop(issued.status.launchId);
+ const {call,model,view}=await f.bind();assert.equal((await call('start_unified_execution_v81',model)).structuredContent.phase,'READY');
+ assert.equal((await call('stop_unified_execution_v81',{...view,viewKey:model.planningKey})).isError,true);
+ assert.equal((await call('stop_unified_execution_v81',view)).structuredContent.phase,'STOPPED');
+ assert.equal((await f.runner.get(id)).phase,'STOPPED');assert.equal((await call('get_unified_next_activity_v81',model)).isError,true);
+ assert.equal(f.calls.filter(a=>a.includes('POST')).length,1);
+});

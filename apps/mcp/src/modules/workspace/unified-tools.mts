@@ -28,7 +28,7 @@ const executionTools=[
  {name:'get_unified_next_activity_v81',title:'Siguiente actividad autorizada',description:'Recupera únicamente la actividad siguiente ya emitida por ACC después del CI anterior. Si WAITING, no hagas polling repetitivo: conserva el panel, que solicitará la continuación cuando corresponda. Si no hay actividad, no inventes otra. Respeta confirmaciones del host.',inputSchema:{type:'object',properties:planKeySchema,required:['launchId','planningKey'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:false},_meta:{ui:{visibility:['model']}}},
  {name:'stop_unified_execution_v81',title:'Detener sesión unificada',description:'Revoca la sesión vinculada. No cancela un commit ya iniciado.',inputSchema:{type:'object',properties:{launchId:idSchema,viewKey:secretSchema},required:['launchId','viewKey'],additionalProperties:false},outputSchema,annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:false},_meta:{ui:{visibility:['app']},'openai/widgetAccessible':true}}
 ];
-type Binding={id:string;session:string;viewDigest:Buffer;planningDigest:Buffer;planningPhase:'AVAILABLE'|'CLAIMED'|'SPENT';planningBusy:boolean;planning?:UnifiedPlanningContext;preflightFailures:number;projectId:string;expiresAt:number;version:number;lastStatus:UnifiedLaunchStatus;repository?:string;validatedHash?:string;executionAttempted?:boolean;executionBusy?:boolean;executionToken?:string;pending?:{ticket:string;activityId:string};view?:WorkspaceView;details?:WorkspaceDetails;runnerPhase?:string};
+type Binding={id:string;session:string;viewDigest:Buffer;planningDigest:Buffer;planningPhase:'AVAILABLE'|'CLAIMED'|'SPENT';planningBusy:boolean;planning?:UnifiedPlanningContext;preflightFailures:number;projectId:string;expiresAt:number;version:number;lastStatus:UnifiedLaunchStatus;repository?:string;validatedHash?:string;executionAttempted?:boolean;executionBusy?:boolean;executionToken?:string;pending?:{ticket:string;activityId:string};view?:WorkspaceView;details?:WorkspaceDetails;runnerPhase?:string;notified?:string};
 export function createUnifiedWorkspaceTools(client:UnifiedLinkClient,now=Date.now,activity?:ReturnType<typeof createActivityBridge>){
  // The backend session never leaves this process. The app receives a
  // short-lived read-only capability, not the internal session or bridge key.
@@ -62,7 +62,11 @@ export function createUnifiedWorkspaceTools(client:UnifiedLinkClient,now=Date.no
   if(token&&activity)try{activity.sessionCall({action:'stop',code:token},2)}catch{}
   if(client.stop)try{await client.stop(b.id,b.session)}catch{}
  }
- function executionMeta(b:Binding){return {workspace:b.view??null,details:b.details??null,runnerPhase:b.runnerPhase??null,readyActivityId:b.pending?.activityId??null}}
+ function executionMeta(b:Binding){
+  const readyActivityId=b.pending&&b.notified!==b.pending.activityId?b.pending.activityId:null;
+  if(readyActivityId)b.notified=readyActivityId;
+  return {workspace:b.view??null,details:b.details??null,runnerPhase:b.runnerPhase??null,readyActivityId};
+ }
  async function call(name:string,args:unknown):Promise<RpcReply>{
   const unavailable=()=>toolUnavailable('Workspace no disponible. Consulta ACC; no repitas la vinculación automáticamente.');
   if(name==='open_project_workspace_v81'){
@@ -124,7 +128,7 @@ export function createUnifiedWorkspaceTools(client:UnifiedLinkClient,now=Date.no
     if(start){
      const v=await client.start(b.id,b.session);
      const confirmed=remember(b,v.status,b.version);
-     if(confirmed.phase!=='RUNNING'||confirmed.proposalHash!==b.validatedHash)return unavailable();
+     if(confirmed.phase!=='RUNNING'||confirmed.proposalHash!==b.validatedHash)throw Error('Launch not running');
      b.runnerPhase=v.runnerPhase;
      if(v.ticket===null){await revoke(b);return toolText('ACC no tiene una actividad AGENT ejecutable. No se iniciará otra.',{phase:v.runnerPhase})}
      const armed=record(activity.sessionCall({action:'arm',code:v.ticket},2));

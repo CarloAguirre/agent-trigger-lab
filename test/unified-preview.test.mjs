@@ -9,6 +9,8 @@ test('Unified planning preview is explicit and the private process key is not fo
  assert.match(dev,/delete env\.ACC_UNIFIED_BRIDGE_KEY;delete env\.ACC_UNIFIED_PREVIEW/);
  assert.match(dev,/unifiedKey&&\(name==='API'\|\|name==='MCP'\)/);
  assert.match(dev,/unifiedPreview&&name==='WEB'/);
+ assert.match(dev,/process\.argv\.includes\('--unified-execute'\)/);
+ assert.match(dev,/unifiedExecution&&\['API','MCP','WEB'\]\.includes\(name\)/);
  for(const path of ['apps/api/src/bootstrap.ts','apps/mcp/src/main.mts'])assert.match(read(path),/delete process\.env\.ACC_UNIFIED_BRIDGE_KEY/);
  assert.doesNotMatch(read('apps/web/vite.config.mjs'),/ACC_UNIFIED_BRIDGE_KEY/);
  const page=read('apps/web/src/modules/projects/pages/ProjectDetail.tsx');

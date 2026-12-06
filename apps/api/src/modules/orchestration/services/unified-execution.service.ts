@@ -55,9 +55,11 @@ export function createUnifiedExecutionService(d:Dependencies){
  async function stop(id:string):Promise<UnifiedLaunchStatus>{
   if(starting===id)cancelled=true;
   const record=await d.read(id);
-  const result=await d.lifecycle.stop(id);
-  if(record?.executionAuthorized)await d.runner.stopConfirmed(record.grant.projectId);
-  return result;
+  // Revoke the runner even if a concurrent durable transition wins the
+  // first CAS. Stop itself is idempotent and may safely reconcile once.
+  try{
+   try{return await d.lifecycle.stop(id)}catch(e){if(!(e instanceof Error)||e.message!=='El estado cambió; consulta antes de continuar')throw e;return await d.lifecycle.stop(id)}
+  }finally{if(record?.executionAuthorized)await d.runner.stopConfirmed(record.grant.projectId)}
  }
  async function expire(id:string):Promise<UnifiedLaunchStatus>{
   const result=await d.lifecycle.expire(id);

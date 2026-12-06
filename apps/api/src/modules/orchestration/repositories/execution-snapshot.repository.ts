@@ -42,7 +42,7 @@ function noCredentialKeys(value:unknown):void{
 }
 function projectState(s:RunnerState,plan:PlannerState){
  noCredentialKeys(s);
- object(s,'schema projectId executionId repository baseBranch base branch workflowId workflowPath proposalHash phase history resolutions audit lastCommit activityId wbs title paths activityBase commit runId conclusion expiresAt next message reconcileOnly contextObservation repairBase repairEvidence repairAttempts contractVerified resolvedBlockers dependencyReview localCd');
+ object(s,'schema projectId executionId repository baseBranch base branch workflowId workflowPath proposalHash phase history resolutions audit lastCommit activityId wbs title paths activityBase commit runId conclusion expiresAt next message reconcileOnly contextObservation repairBase repairEvidence repairAttempts contractVerified resolvedBlockers dependencyReview localCdRequired localCd');
  if(!uuid(s.projectId)||!uuid(s.executionId)||!hash(s.proposalHash)||!sha(s.base)||!phase(s.phase)||!Number.isSafeInteger(s.workflowId)||Number(s.workflowId)<=0||!(s.schema===undefined||s.schema===2))throw Error('Invalid runner snapshot');
  const engine=s.schema===2?2:1,c=plan.context;
  if(!plan.plan||plan.plan.proposalHash!==s.proposalHash||c.projectId!==s.projectId||c.schema!==engine||
@@ -70,6 +70,7 @@ function projectState(s:RunnerState,plan:PlannerState){
   if(v.localCd!==undefined&&(!validLocalCdEvidence(v.localCd)||v.localCd.status!=='PASS'||v.localCd.commit!==v.commit||v.localCd.runId!==v.runId||v.conclusion!=='success'))throw Error('Invalid local CD history evidence');
  });
  rows(s.repairAttempts,'activityId commit runId conclusion at').forEach((v,i)=>verify(v,i,'repair'));
+ if(s.localCdRequired!==undefined&&(s.localCdRequired!==true||s.schema!==2))throw Error('Invalid local CD policy');
  if(s.localCd!=null&&(!validLocalCdEvidence(s.localCd)||s.localCd.commit!==s.commit||s.localCd.runId!==s.runId||s.schema!==2))throw Error('Invalid local CD current evidence');
  if(s.commit!=null)verify({activityId:s.activityId,commit:s.commit,runId:s.runId,conclusion:s.conclusion},0,'current');
  rows(s.resolutions,'activityId index text evidence at').forEach((v,i)=>checkpoint(v,i,'blocker_resolution',v.evidence,v.at));

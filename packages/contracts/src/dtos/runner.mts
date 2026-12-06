@@ -56,6 +56,7 @@ export interface GeneralRunnerState extends RunnerState {
  repairBase?:string|null;
  repairEvidence?:GeneralRepairEvidence|null;
  repairAttempts?:GeneralRepairEvidence[];
+ localCdRequired?:true;
  localCd?:import('./local-cd.mjs').LocalCdEvidence|null;
 }
 export type GeneralSelectedTask=(import('./planning.mjs').PlannedActivity|import('./planning.mjs').ScopedPlannedActivity)&{wbs:string;title:string;description:string};

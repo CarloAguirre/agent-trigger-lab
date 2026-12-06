@@ -6,7 +6,7 @@ import {createFileRunnerStore} from '../repositories/file-runner.store.js';
 import {randomUUID} from 'node:crypto';
 import {verifyRefs,verifyInitialRefs,verifyScopedCommit,selectCiRun,verifyCiJobs,verifyRepairRun} from '../domain/general-verification.js';
 import {isRepository,isSha,validPaths} from '@agent/contracts';
-import {verifyReviewedPlan,initialGeneralState,transitionGeneral,chooseGeneralActivity,nextGeneralInfo as nextInfo,humanResolutionPatch} from '../domain/general-state.js';
+import {verifyReviewedPlan,assertLocalCdPolicy,initialGeneralState,transitionGeneral,chooseGeneralActivity,nextGeneralInfo as nextInfo,humanResolutionPatch} from '../domain/general-state.js';
 import {workspaceView} from '@agent/contracts/workspace-view';
 import {workspaceDetails,validWorkspaceDetails} from '@agent/contracts/workspace-details';
 import type {ProjectDetail,Integrations,RunnerState,GeneralRunnerState,GeneralSelection,GeneralCiHistory,GeneralRepairEvidence,RunnerPhase,RunnerSessionInfo,ResolveHumanRequest,RunnerActionResponse} from '@agent/contracts';
@@ -85,6 +85,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
   return s;
  }
  async function check(project:ProjectDetail,config:Integrations,s:GeneralRunnerState|null){
+  assertLocalCdPolicy(s,!!localCd);
   const loaded:Awaited<ReturnType<NonNullable<GeneralRunnerOptions['loadContext']>>>=loadContext?await loadContext(project.id):{project:await projects.get(project.id),config:await integrations.get(project.id),plan:await planner.get(project.id)};
   requireAllowed(project.id);
   if(!isDeepStrictEqual(loaded.config,config)||loaded.project.id!==project.id||loaded.project.source.sha256!==project.source.sha256)fail('Configuración o proyecto cambió');
@@ -119,7 +120,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
   const stored=await read(s.projectId);if(closed||!stored||stored.phase!==s.phase||stored.executionId!==s.executionId)fail('Estado cambió antes de preparar');
   const p=await checked(s);if(n.phase!=='NEXT_READY'||!n.task)fail('No hay actividad ejecutable');
   const a=n.task,base=s.repairBase||s.lastCommit||s.base;
-  const prepared=await move(s,'PREPARING',{executionId:randomUUID(),activityId:a.id,wbs:a.wbs,title:a.title,paths:a.paths,activityBase:base,commit:null,runId:null,conclusion:null,...(s.localCd!==undefined||localCd?{localCd:null}:{}),expiresAt:now()+ttl,next:null,message:null,reconcileOnly:reconcile});
+  const prepared=await move(s,'PREPARING',{executionId:randomUUID(),activityId:a.id,wbs:a.wbs,title:a.title,paths:a.paths,activityBase:base,commit:null,runId:null,conclusion:null,...(localCd?{localCdRequired:true as const,localCd:null}:s.localCd!==undefined?{localCd:null}:{}),expiresAt:now()+ttl,next:null,message:null,reconcileOnly:reconcile});
   requireAllowed(s.projectId);live.set(s.projectId,prepared.executionId);
   try{await checkRefs(prepared,reconcile?null:base);if(!await current(prepared))fail('Operación detenida');await checked(prepared);if(reconcile){const x=await move(prepared,'WAITING_COMMIT',{message:'Reconciliando commit existente; no se emite otro turno.'});schedule(s.projectId);return {runner:x}}return await arm(prepared,a,p)}
   catch(e){try{const latest=await read(s.projectId);if(latest&&await current(latest))await finish(latest,'BLOCKED',{message:errorText(e).slice(0,250)})}finally{detach(s.projectId);await revoke(s.projectId)}throw e}
@@ -186,7 +187,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
    if(g.branch===branch)fail('La rama de trabajo coincide con la base');
    const [base,workflow]=await Promise.all([api(g.repository,'branches/'+encodeURIComponent(g.branch)),api(g.repository,'actions/workflows/'+g.workflow.id)]);
    verifyInitialRefs({base:g.baseSha,workflowPath:g.workflow.path},base,workflow);
-   let s=await save(null,initialGeneralState(project,g,p.plan.proposalHash,randomUUID(),now));
+   let s=await save(null,{...initialGeneralState(project,g,p.plan.proposalHash,randomUUID(),now),...(localCd?{localCdRequired:true as const}:{})});
    requireAllowed(id);live.set(id,s.executionId);
    try{
     const r=await gh(['api','repos/'+g.repository+'/git/refs','--method','POST','-f','ref=refs/heads/'+branch,'-f','sha='+g.baseSha]);

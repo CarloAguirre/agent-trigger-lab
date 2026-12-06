@@ -205,7 +205,7 @@ test('Verified CI cannot dispatch the next activity before exact local CD eviden
  const {job}=cd.poll(key);assert.equal(job.commit,head);
  cd.report(key,{jobId:job.jobId,commit:head,status:'PASS',steps:localCdSteps.map(name=>({name,exitCode:0,durationMs:1}))});
  const next=await f.until(x=>x?.activityId==='beta'&&x.phase==='WAITING_COMMIT');
- assert.equal(next.history[0].localCd.status,'PASS');
+ assert.equal(next.history[0].localCd.status,'PASS');assert.equal(next.localCdRequired,true);
  f.setHead(second);await f.until(x=>x?.message==='CI aprobado; esperando validación CD local.');
  const failure=cd.poll(key).job;cd.report(key,{jobId:failure.jobId,commit:second,status:'FAIL',steps:[{name:'fetch',exitCode:1,durationMs:1}]});
  const blocked=await f.until(x=>x?.phase==='BLOCKED');assert.equal(blocked.localCd.status,'FAIL');assert.equal(blocked.history.length,1);

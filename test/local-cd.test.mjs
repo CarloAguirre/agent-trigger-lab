@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {assertLocalCdPolicy} from '../apps/api/dist/modules/orchestration/domain/general-state.js';
 import {createLocalCd} from '../apps/api/dist/modules/local-cd/local-cd.service.js';
 import {validLocalCdReport,localCdSteps} from '@agent/contracts';
 const id='12345678-1234-1234-1234-123456789abc',repo='Example/sandbox';
@@ -24,4 +25,11 @@ test('Local CD expiry and failure cannot become a pass',()=>{
  const failed={jobId:job.jobId,commit:job.commit,status:'FAIL',steps:[{name:'fetch',exitCode:1,durationMs:5}]};
  assert.equal(validLocalCdReport(failed),true);assert.equal(validLocalCdReport({...failed,steps:[{name:'fetch',exitCode:0,durationMs:5}]}),false);
  s.report(key,failed);assert.equal(s.check(candidate).phase,'FAIL');now=40000;assert.equal(s.check(candidate).phase,'UNAVAILABLE');
+});
+
+test('Previously opted-in CD execution cannot resume without the local gate',()=>{
+ assert.throws(()=>assertLocalCdPolicy({localCdRequired:true},false),/requiere CD local/);
+ assert.doesNotThrow(()=>assertLocalCdPolicy({localCdRequired:true},true));
+ assert.doesNotThrow(()=>assertLocalCdPolicy(null,false));
+ assert.doesNotThrow(()=>assertLocalCdPolicy({},false));
 });

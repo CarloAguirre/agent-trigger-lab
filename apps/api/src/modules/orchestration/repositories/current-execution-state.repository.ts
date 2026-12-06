@@ -66,6 +66,7 @@ export class CurrentExecutionStateRepository{
    if((previous?.version??null)!==expectedVersion)throw Error('Execution state changed; reload before retrying');
    if(previous){
     if(previous.revisionHash!==revisionHash)throw Error('Execution plan revision cannot change');
+    if(previous.state.localCdRequired===true&&state.localCdRequired!==true)throw Error('Local CD gate cannot be removed from an existing execution');
     for(const key of ['audit','history','resolutions','repairAttempts'])prefix(previous.state,state,key);
    }else if(state.phase!==RunnerPhase.PREPARING)throw Error('New execution must begin in PREPARING');
    // Active writes are tied to the exact reviewed project state. Terminal

@@ -11,6 +11,8 @@ export function verifyReviewedPlan(project:ProjectDetail,config:Integrations,p:P
  if(s&&(s.schema!==2||s.repository!==g.repository||s.baseBranch!==g.branch||s.base!==g.baseSha||s.workflowId!==g.workflow.id||s.workflowPath!==g.workflow.path||s.branch!=='experiment/project-'+project.id||s.proposalHash!==p.plan.proposalHash))fail('Configuración o plan cambió; no se reanudará');
  return p as ReviewedPlannerState;
 }
+// A recovered execution may not silently drop a previously enabled local gate.
+export function assertLocalCdPolicy(s:RunnerState|null,enabled:boolean){if(s?.localCdRequired===true&&!enabled)fail('Esta ejecución requiere CD local; inicia ACC con --local-cd.');}
 export function initialGeneralState(project:ProjectDetail,g:GithubConfig,proposalHash:string,executionId:string,now:()=>number):GeneralRunnerState{
  const branch='experiment/project-'+project.id;
  return {schema:2,projectId:project.id,executionId,repository:g.repository,baseBranch:g.branch,base:g.baseSha,branch,workflowId:g.workflow.id,workflowPath:g.workflow.path,proposalHash,phase:'PREPARING',history:[],resolutions:[],audit:[{phase:'PREPARING',at:new Date(now()).toISOString()}]};

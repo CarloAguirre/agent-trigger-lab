@@ -43,7 +43,7 @@ function fixture(t){
  async function until(fn){for(let i=0;i<300;i++){const x=await runner.get(id);if(fn(x))return x;await new Promise(r=>setTimeout(r,10))}throw Error('Runner timeout')}
  async function bind(){
   const issued=await local.issue(id),launchId=issued.status.launchId,bootstrap=/bootstrap ([a-f0-9]{64})\./.exec(issued.prompt)[1];
-  assert.match(issued.prompt,/start_unified_execution_v81/);
+  assert.match(issued.prompt,/start_unified_execution_v81/);assert.match(issued.prompt,/handoff con valor panel/);
   const call=async(name,args)=>(await tools.call(name,args)).result;
   const opened=await call('open_project_workspace_v81',{launchId,bootstrap});
   const model={launchId,planningKey:opened.structuredContent.planningKey},view={launchId,viewKey:opened._meta.unifiedView.viewKey};
@@ -52,11 +52,11 @@ function fixture(t){
   else {assert.equal(opened.structuredContent.phase,'PLAN_VALIDATED');assert.equal((await call('submit_unified_plan_v81',{...model,proposal})).isError,true);}
   return {call,model,view,launchId};
  }
- async function resumeOnce(){
+ async function resumeOnce(handoff){
   const issued=await local.issue(id),launchId=issued.status.launchId,bootstrap=/bootstrap ([a-f0-9]{64})\./.exec(issued.prompt)[1];
-  assert.match(issued.prompt,/mediante resume_unified_execution_v81/);
+  assert.match(issued.prompt,/mediante resume_unified_execution_v81/);assert.match(issued.prompt,/handoff con valor panel/);
   const call=async(name,args)=>(await tools.call(name,args)).result;
-  const args={launchId,bootstrap},opened=await call('resume_unified_execution_v81',args);
+  const args={launchId,bootstrap,...(handoff?{handoff}:{})},opened=await call('resume_unified_execution_v81',args);
   return {call,args,opened,launchId};
  }
  return {lifecycle,coordinator,scope,prepared,proposal,bind,resumeOnce,runner,activity,until,calls,setHead:x=>remote=x,setCi:x=>ci=x,pointer:()=>pointer};
@@ -148,4 +148,46 @@ test('Recovery opener claims the next approved activity in one explicit tool cal
  assert.equal((await second.call('resume_unified_execution_v81',second.args)).isError,true);
  assert.equal((await second.call('start_unified_execution_v81',{launchId:second.launchId,planningKey:key})).isError,true);
  assert.equal((await second.call('get_unified_workspace_status_v81',{launchId:second.launchId,viewKey})).structuredContent.phase,'RUNNING');
+});
+
+test('Panel handoff reserves the first activity and notifies once; CI gates the next and QA stops delivery',async t=>{
+ const f=fixture(t),{call,model,view}=await f.bind();
+ assert.equal((await call('start_unified_execution_v81',{...model,handoff:'invalid'})).isError,true);
+ const start=await call('start_unified_execution_v81',{...model,handoff:'panel'});
+ assert.equal(start.structuredContent.phase,'DISPATCH_PENDING');assert.equal(start.structuredContent.activity,undefined);
+ assert.equal((await call('start_unified_execution_v81',{...model,handoff:'panel'})).isError,true);
+ const first=await call('get_unified_workspace_status_v81',view);
+ assert.equal(first._meta.unifiedExecution.readyActivityId,'alpha');
+ assert.equal((await call('get_unified_workspace_status_v81',view))._meta.unifiedExecution.readyActivityId,null);
+ const claimed=await call('get_unified_next_activity_v81',model);
+ assert.equal(claimed.structuredContent.activity.activityId,'alpha');assert.equal(claimed.structuredContent.activity.base,base);
+ assert.equal((await call('get_unified_next_activity_v81',model)).structuredContent.phase,'WAITING');
+ f.setHead(head);await f.until(x=>x?.phase==='WAITING_CI');
+ assert.equal((await call('get_unified_next_activity_v81',model)).structuredContent.phase,'WAITING');
+ f.setCi('success');await f.until(x=>x?.phase==='WAITING_COMMIT'&&x.activityId==='beta');
+ let next;for(let i=0;i<100;i++){next=await call('get_unified_workspace_status_v81',view);if(next._meta?.unifiedExecution?.readyActivityId==='beta')break;await new Promise(r=>setTimeout(r,10))}
+ assert.equal(next._meta.unifiedExecution.readyActivityId,'beta');
+ assert.equal((await call('get_unified_next_activity_v81',model)).structuredContent.activity.activityId,'beta');
+ f.setHead(second);await f.until(x=>x?.phase==='HUMAN_REQUIRED');
+ let end;for(let i=0;i<100;i++){end=await call('get_unified_workspace_status_v81',view);if(end.structuredContent?.phase==='STOPPED')break;await new Promise(r=>setTimeout(r,10))}
+ assert.equal(end.structuredContent.phase,'STOPPED');
+ assert.equal(end._meta.unifiedExecution.workspace.activities[2].phase,'HUMAN_REQUIRED');
+ assert.equal(end._meta.unifiedExecution.readyActivityId,null);
+ assert.equal((await call('get_unified_next_activity_v81',model)).isError,true);
+});
+test('One-call recovery with panel handoff does not claim until next and preserves the reviewed plan',async t=>{
+ const f=fixture(t),first=await f.bind();
+ assert.equal((await first.call('start_unified_execution_v81',first.model)).structuredContent.phase,'READY');
+ const revision=f.pointer().planRevisionHash;
+ f.setHead(head);await f.until(x=>x?.phase==='WAITING_CI');f.setCi('success');await f.until(x=>x?.phase==='WAITING_COMMIT'&&x.activityId==='beta');
+ await first.call('stop_unified_execution_v81',first.view);
+ const second=await f.resumeOnce('panel'),{opened}=second;
+ assert.equal(opened.structuredContent.phase,'RUNNING');assert.equal(opened.structuredContent.execution.phase,'DISPATCH_PENDING');assert.equal(opened.structuredContent.execution.activity,undefined);
+ const model={launchId:second.launchId,planningKey:opened.structuredContent.planningKey},view={launchId:second.launchId,viewKey:opened._meta.unifiedView.viewKey};
+ const status=await second.call('get_unified_workspace_status_v81',view);assert.equal(status._meta.unifiedExecution.readyActivityId,'beta');
+ assert.equal((await second.call('get_unified_workspace_status_v81',view))._meta.unifiedExecution.readyActivityId,null);
+ const next=await second.call('get_unified_next_activity_v81',model);assert.equal(next.structuredContent.activity.activityId,'beta');assert.equal(next.structuredContent.activity.base,head);
+ assert.equal(f.pointer().planRevisionHash,revision);assert.equal(f.calls.filter(a=>a.includes('POST')).length,1);
+ assert.equal((await second.call('resume_unified_execution_v81',second.args)).isError,true);
+ assert.equal((await second.call('get_unified_next_activity_v81',model)).structuredContent.phase,'WAITING');
 });

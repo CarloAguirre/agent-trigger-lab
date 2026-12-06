@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {workspaceReactBundle} from '../apps/mcp/src/workspace-react.mjs';
+const json=path=>JSON.parse(readFileSync(new URL(path,import.meta.url),'utf8'));
+test('MCP declares its actual runtime dependencies and builds its workspace view without borrowing the web resolver',()=>{
+ const mcp=json('../apps/mcp/package.json'),web=json('../apps/web/package.json'),root=json('../package.json');
+ assert.equal(mcp.dependencies['@agent/contracts'],root.dependencies['@agent/contracts']);
+ assert.equal(mcp.dependencies.esbuild,web.devDependencies.esbuild);
+ const require=createRequire(new URL('../apps/mcp/package.json',import.meta.url));
+ assert.equal(require('esbuild').version,mcp.dependencies.esbuild);
+ const source=readFileSync(new URL('../apps/mcp/src/workspace-react.mjs',import.meta.url),'utf8');
+ assert.match(source,/createRequire\(import\.meta\.url\)/);
+ assert.doesNotMatch(source,/web\/package\.json/);
+ const result=workspaceReactBundle();
+ assert.equal(typeof result,'string');assert.ok(result.length>1000);
+ assert.doesNotMatch(result,/<\/script/i);
+ assert.equal(root.scripts['audit:all'],'npm audit --json');
+ assert.equal(root.scripts['audit:runtime'],'npm audit --omit=dev --json');
+});

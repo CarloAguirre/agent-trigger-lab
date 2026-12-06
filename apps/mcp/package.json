@@ -8,5 +8,9 @@
     "start": "node src/server.mjs",
     "predev": "npm --prefix ../.. run build:contracts",
     "prestart": "npm --prefix ../.. run build:contracts"
+  },
+  "dependencies": {
+    "@agent/contracts": "0.1.0",
+    "esbuild": "0.25.12"
   }
 }

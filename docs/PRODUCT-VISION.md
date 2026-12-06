@@ -106,3 +106,7 @@ La base nativa local NestJS/PostgreSQL se considera completa para el alcance de 
 ### Fundación frontend v8.0 — candidato de cierre
 
 La migración de los 15 módulos funcionales originales a TS/TSX se implementó hasta el incremento 57 en la rama aislada. Ver [V8_FRONTEND_CLOSURE.md](V8_FRONTEND_CLOSURE.md) para evidencia, límites y deuda. Pendiente validación local integral del bloque y aceptación interactiva Desktop; la etapa siguiente es MCP y contratos compartidos. El usuario solicita agrupar incrementos cuando sea viable, mantener commits independientes y entregar una única integración local al finalizar el bloque. No sustituye las aprobaciones humanas del producto ni amplía su autoridad.
+
+### Arquitectura modular frontend — bloque 59–64
+
+Se incorporaron módulos por dominio, hooks, servicios, proyecciones y componentes reales, con guardas recursivas de arquitectura y aislamiento del workspace de Desktop. Ver [V8_FRONTEND_MODULES.md](V8_FRONTEND_MODULES.md). Pendiente validación acumulada del bloque. Siguiente: MCP y contratos restantes; después aceptación integrada v8.0 y ACC Local Execution & Integration.

@@ -350,3 +350,7 @@ Separate runner hook, endpoint service, action types and projections from visual
 ### Increment 63 — Application, authentication, legacy and workspace modules
 
 Move App composition, navigation/layout, refresh state, legacy task view/service and local session gate/hook/service into real modules. Keep main.tsx as bootstrap only. Extract shared workspace detail modal, roadmap and scoped snapshot store; MCP builds the native workspace entry directly. Add snapshot behavior regression. Preserve read-only Desktop bundle's pure planning projection import; do not pull HTTP/session or application state into that bundle. Keep CSS in original paths because the legacy API serves the raw style/session assets. No backend, dependency, lock, permission or DB changes. Batch validation pending.
+
+### Increment 64 — Recursive modular architecture guard
+
+See [V8_FRONTEND_MODULES.md](V8_FRONTEND_MODULES.md). Expand frontend AST checks recursively to all TS/TSX implementations and protect domain public boundaries, shared independence, visual-to-service separation and the authenticated transport. Detect runtime cycles over resolved literal imports and ensure the read-only Desktop bundle does not reach local HTTP/session/app code. Add one regression; snapshot coverage added in 63. Keep compatibility facades and historical CSS routes. Combined CI and local acceptance pending. No dependency, backend, DB, permission or main changes.

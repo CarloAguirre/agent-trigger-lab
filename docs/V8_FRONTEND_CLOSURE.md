@@ -42,3 +42,7 @@ Proceed to MCP/shared contracts only after combined local integration and review
 ### Increment 58.1 — Portable compatibility wrapper regression
 
 Increment 58 passed Linux CI 47660773938. Windows local integration reported 168/169 passed, zero skips, with one failure at web-entrypoints.test.mjs:11 for ActivityDetailModal. The tracked compatibility wrapper contains only a forwarding export. Reproduced the old line-based regex failing on the exact wrapper with CRLF: splitting on LF retained CR. Normalize line endings and trim whitespace before comparing allowed forwarding statements, requiring the exact corresponding TSX target. Add a regression for LF, CRLF, empty wrapper, extra implementation code and wrong target. No application code or Git line-ending configuration changes. Expected 170 tests; combined Windows validation pending. Actual Desktop acceptance remains separate.
+
+### Architecture follow-up
+
+58.1 passed 170/170 local tests and Linux CI 47661415697. The subsequent domain-module refactor (59–64) is tracked in [V8_FRONTEND_MODULES.md](V8_FRONTEND_MODULES.md); combined validation is required before closing the frontend architecture phase.

@@ -5,7 +5,7 @@ import {runGithubCli as ghDefault,createActivityBridge} from '../infrastructure/
 import {createFileRunnerStore} from '../repositories/file-runner.store.js';
 import {randomUUID} from 'node:crypto';
 import {verifyRefs,verifyInitialRefs,verifyScopedCommit,selectCiRun,verifyCiJobs,verifyRepairRun} from '../domain/general-verification.js';
-import {isRepository,isSha,validPaths} from '../../../../../../packages/contracts/src/project-policy.mjs';
+import {isRepository,isSha,validPaths} from '@agent/contracts';
 import {verifyReviewedPlan,initialGeneralState,transitionGeneral,chooseGeneralActivity,nextGeneralInfo as nextInfo,humanResolutionPatch} from '../domain/general-state.js';
 import {workspaceView} from '../../../../../../packages/contracts/src/workspace-view.mjs';
 import {workspaceDetails,validWorkspaceDetails} from '../../../../../../packages/contracts/src/workspace-details.mjs';

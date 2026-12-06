@@ -2,7 +2,7 @@ import type {ProjectDetail,Integrations,PlanningContext,PlanningJob,PlanProposal
 import type {PlannerStore,AsyncPlannerStore} from './planner-state.js';
 import {validatePlan} from '../domain/plan-validation.js';
 import {eligiblePilot} from '../../../../../../packages/contracts/src/pilot-targets.mjs';
-import {projectEligible} from '../../../../../../packages/contracts/src/project-policy.mjs';
+import {projectEligible} from '@agent/contracts';
 export {eligiblePilot};
 export type PlanningBridgeRequest=
  | {action:'start';context:PlanningContext}

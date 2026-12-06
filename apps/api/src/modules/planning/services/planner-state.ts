@@ -1,7 +1,7 @@
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import type {ProjectDetail,Integrations,PlanProposal,ScopedPlanProposal,PlanReview,PlanningContext,PlannerState} from '@agent/contracts';
-import {safePath,projectEligible} from '../../../../../../packages/contracts/src/project-policy.mjs';
+import {safePath,projectEligible} from '@agent/contracts';
 import {repoOk,shaOk} from '../../integrations/domain/integration-policy.js';
 import {methodology,validatePlan,hash,fail,exact,str} from '../domain/plan-validation.js';
 type Dict=Record<string,unknown>;

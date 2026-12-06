@@ -1,4 +1,4 @@
-import {isSha,genericChanges} from '../../../../../../packages/contracts/src/project-policy.mjs';
+import {isSha,genericChanges} from '@agent/contracts';
 
 type Dict=Record<string,unknown>;
 function record(value:unknown):Dict{

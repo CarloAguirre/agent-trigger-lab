@@ -1,5 +1,5 @@
 import type {GeneralRunnerState,GeneralSelection,GeneralNextActivity,GeneralSelectedTask,PlannerState,ValidatedPlan,ProjectDetail,Integrations,GithubConfig,ResolveHumanRequest,RunnerPhase} from '@agent/contracts';
-import {projectEligible,selectGeneral} from '../../../../../../packages/contracts/src/project-policy.mjs';
+import {projectEligible,selectGeneral} from '@agent/contracts';
 import {validatePlan} from '../../planning/domain/plan-validation.js';
 
 export type ReviewedPlannerState=PlannerState&{plan:ValidatedPlan};

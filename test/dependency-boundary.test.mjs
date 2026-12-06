@@ -19,3 +19,22 @@ test('MCP declares its actual runtime dependencies and builds its workspace view
  assert.equal(root.scripts['audit:all'],'npm audit --json');
  assert.equal(root.scripts['audit:runtime'],'npm audit --omit=dev --json');
 });
+
+test('Vite uses the audited patch in both workspaces and ExcelJS remains a test-only fixture dependency',()=>{
+ const root=json('../package.json'),web=json('../apps/web/package.json'),api=json('../apps/api/package.json');
+ assert.equal(root.devDependencies.vite,'6.4.6');
+ assert.equal(web.devDependencies.vite,root.devDependencies.vite);
+ for(const path of ['../package.json','../apps/web/package.json']){
+  const require=createRequire(new URL(path,import.meta.url));
+  assert.equal(require('vite/package.json').version,root.devDependencies.vite);
+ }
+ assert.equal(root.dependencies.exceljs,undefined);
+ assert.equal(root.devDependencies.exceljs,'4.4.0');
+ assert.equal(api.dependencies.exceljs,undefined);
+ const worker=readFileSync(new URL('../apps/api/src/modules/projects/infrastructure/edt-worker.ts',import.meta.url),'utf8');
+ const parser=readFileSync(new URL('../apps/api/src/modules/projects/infrastructure/edt-ooxml.ts',import.meta.url),'utf8');
+ assert.match(worker,/from '\.\/edt-ooxml\.js'/);
+ assert.match(parser,/from 'jszip'/);
+ assert.match(parser,/from 'saxes'/);
+ assert.doesNotMatch(worker+parser,/from ['"]exceljs['"]/);
+});

@@ -46,7 +46,6 @@
     "audit:runtime": "npm audit --omit=dev --json"
   },
   "dependencies": {
-    "exceljs": "4.4.0",
     "jszip": "3.10.1",
     "@agent/contracts": "0.1.0"
   },
@@ -55,6 +54,7 @@
     "packages/*"
   ],
   "devDependencies": {
-    "vite": "6.4.1"
+    "vite": "6.4.6",
+    "exceljs": "4.4.0"
   }
 }

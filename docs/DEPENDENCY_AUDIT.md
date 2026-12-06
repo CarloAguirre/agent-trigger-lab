@@ -29,3 +29,16 @@ Audit may exit nonzero when advisories exist. Distinguish that from registry fai
 For each advisory: capture package/version, advisory reference, severity, direct/transitive dependency chain, affected range, local/runtime/build exposure and available compatible fix. Use `npm explain <package>` as needed. Apply targeted changes only after inspecting the exact report; avoid npm audit fix --force, unreviewed overrides, and untested major upgrades. Build and run the complete regression suite after changes, then repeat both audits. Document any residual risk explicitly. Review and commit a reproducible lockfile (or decide the package-manager migration first); do not invent one from manifests. Until evidence is available, vulnerability remediation and dependency locking remain open, not completed.
 
 No database credentials, project data, or authorization changes are required for this audit.
+
+## Increment 37 — Supplied audit reports and first targeted remediation
+
+User supplied npm-audit-all.json and npm-audit-runtime.json after 136 passing tests at increment 36. Full report: 10 moderate, 1 high, no critical (11 affected package entries). Production-only report: 9 moderate, no high or critical. The lockfile exists locally but was not included, so exact resolved versions of all transitive packages and the lockfile provenance are still outstanding.
+
+| Package group | Report evidence | Decision |
+|---|---|---|
+| Vite | 6.4.1 pinned in root and web; reported affected through 6.4.3; compatible fixAvailable 6.4.6. Includes GHSA-p9ff-h696-f583 and GHSA-587h-7wmj-h5pm (high). | Pin 6.4.6 in both manifests. Repeat audit to verify the actual installed fix. Do not expose dev server; loopback remains unchanged. |
+| ExcelJS / archiver / archiver-utils / zip-stream / uuid / glob / rimraf | ExcelJS direct 4.4.0; report proposes 3.4.0 as a major-version change. UUID advisory GHSA-w5hq-g745-h8pq. | ExcelJS only creates test workbooks in the inspected import paths. Actual EDT runtime uses the compiled OOXML worker (JSZip + saxes). Move unchanged ExcelJS to devDependencies. This reduces intended production dependencies, not vulnerabilities in the full development install. Verify both audits after installation. |
+| TypeORM / glob / minimatch | TypeORM 0.3.x affected via glob; report proposes TypeORM 1.1.4. Glob advisories GHSA-3g3m-2fjr-6pw4, GHSA-qxr8-q827-836c, GHSA-c6wh-w8c3-cv3g; minimatch GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4. | Retain 0.3.x pending exact dependency tree and compatibility review. No broad override or major upgrade. |
+| Nest CLI / glob | Report proposes CLI 12.0.15, a major upgrade. | Retain Nest 11 pending exact dependency tree. |
+
+Existing XLSX behavior and DB regression tests remain. New regression checks consistent Vite version resolution and the ExcelJS dependency boundary. No database changes. Do not claim zero vulnerabilities until repeated audit. Collect updated lockfile and both audit reports after installation; inspect for private registry credentials before sharing. Residual dependency remediation, reproducible install, and final backend audit are still open.

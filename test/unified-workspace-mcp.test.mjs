@@ -11,7 +11,7 @@ test('Opt-in v8.1 MCP tool opens resource with read-only app capability and no m
  await new Promise(r=>mcp.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>mcp.close(r)));
  const rpc=async(method,params={})=>(await (await fetch('http://127.0.0.1:'+mcp.address().port+'/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})})).json());
  const call=async(name,args)=>(await rpc('tools/call',{name,arguments:args})).result;
- const list=(await rpc('tools/list')).result.tools;assert.equal(list.length,25);
+ const list=(await rpc('tools/list')).result.tools;assert.equal(list.length,27);
  const opener=list.find(t=>t.name==='open_project_workspace_v81');assert.equal(opener._meta.ui.resourceUri,unifiedWorkspaceUri);
  assert.deepEqual(list.find(t=>t.name==='get_unified_workspace_status_v81')._meta.ui.visibility,['app']);
  assert.equal((await rpc('resources/list')).result.resources.length,11);
@@ -19,7 +19,7 @@ test('Opt-in v8.1 MCP tool opens resource with read-only app capability and no m
  assert.match(html,/Preparando entorno de trabajo/);assert.doesNotMatch(html,/ui\/message|<input|sessionDigest/);
  const opened=await call(opener.name,{launchId:id,bootstrap});
  const {viewKey}=opened._meta.unifiedView;assert.match(viewKey,/^[a-f0-9]{64}$/);assert.notEqual(viewKey,session);
- assert.deepEqual(opened.structuredContent,status);
+ const {planningKey,...openedStatus}=opened.structuredContent;assert.match(planningKey,/^[a-f0-9]{64}$/);assert.notEqual(planningKey,viewKey);assert.deepEqual(openedStatus,status);
  for(const value of [session,bootstrap,viewKey])assert.ok(!JSON.stringify({content:opened.content,structuredContent:opened.structuredContent}).includes(value));
  assert.ok(!JSON.stringify(opened).includes(session));
  assert.equal((await call(opener.name,{launchId:id,bootstrap})).isError,true);
@@ -37,4 +37,26 @@ test('Workspace link rejects concurrent bootstrap and does not accept regressed 
  const args={launchId:id,viewKey:key};
  assert.equal((await tools.call('get_unified_workspace_status_v81',args)).result.isError,true);
  assert.equal((await tools.call('get_unified_workspace_status_v81',args)).result.isError,true);
+});
+
+test('Model planning capability is separate from view capability and permits only one context and one proposal',async()=>{
+ const {hash,methodology}=await import('@agent/contracts/planning');
+ const snapshot={schema:2,projectId:id,projectName:'Synthetic',edtSha:'a'.repeat(64),repository:{name:'Example/sandbox',branch:'main',sha:'b'.repeat(40),workflow:{id:5,name:'CI',path:'.github/workflows/ci.yml'},paths:['src/a.ts']},methodology,activities:[{id:'a',scope:'DEVELOPMENT'}],assumptions:[],stages:[]};
+ const context={...snapshot,contextHash:hash(snapshot)},scope={files:[],directories:['src'],maxAgentActivities:1};
+ let reads=0,submits=0;
+ const proposal={contextHash:context.contextHash,activities:[{id:'a',mode:'AGENT',objective:'Work',dependencies:[],acceptance:['CI'],validation:'CI',blockers:[],principles:['prove-it-works'],paths:['src/a.ts']}]};
+ const client={async link(){return {status,session}},async status(){return status},async context(l,s){assert.equal(l,id);assert.equal(s,session);reads++;return {context,scope}},async submit(l,s,p){assert.equal(l,id);assert.equal(s,session);assert.deepEqual(p,proposal);submits++;return {...status,phase:'PLAN_VALIDATED',version:2,proposalHash:hash(p)}}};
+ const tool=createUnifiedWorkspaceTools(client),open=(await tool.call('open_project_workspace_v81',{launchId:id,bootstrap})).result;
+ const {planningKey}=open.structuredContent,{viewKey}=open._meta.unifiedView;
+ const call=async(name,args)=>(await tool.call(name,args)).result;
+ const args={launchId:id,planningKey};
+ assert.equal((await call('submit_unified_plan_v81',{...args,proposal})).isError,true);
+ assert.equal((await call('get_unified_plan_context_v81',{launchId:id,planningKey:viewKey})).isError,true);
+ assert.equal((await call('get_unified_workspace_status_v81',{launchId:id,viewKey:planningKey})).isError,true);
+ assert.deepEqual((await call('get_unified_plan_context_v81',args)).structuredContent,{context,scope});
+ assert.equal((await call('get_unified_plan_context_v81',args)).isError,true);
+ const results=await Promise.all([call('submit_unified_plan_v81',{...args,proposal}),call('submit_unified_plan_v81',{...args,proposal})]);
+ assert.equal(results.filter(r=>r.structuredContent?.phase==='PLAN_VALIDATED').length,1);
+ assert.equal(reads,1);assert.equal(submits,1);
+ assert.equal((await call('submit_unified_plan_v81',{...args,proposal})).isError,true);
 });

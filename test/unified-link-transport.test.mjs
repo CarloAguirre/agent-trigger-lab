@@ -8,7 +8,7 @@ import {createUnifiedLaunchLifecycle} from '../apps/api/dist/modules/orchestrati
 import {hash,methodology} from '@agent/contracts/planning';
 const key='a'.repeat(64),other='b'.repeat(64);
 function fixture(){
- const records=new Map(),snapshots=new Map(),store={async insert(s,prepared){records.set(s.grant.id,structuredClone(s));snapshots.set(s.contextRevisionHash,structuredClone(prepared))},async readPlanning(id,revision){return structuredClone(snapshots.get(revision)??null)},async read(id){return structuredClone(records.get(id)??null)},async compareAndSet(id,version,next){if(records.get(id)?.version!==version)return false;records.set(id,structuredClone(next));return true}};
+ const records=new Map(),snapshots=new Map(),store={async insert(s,prepared){records.set(s.grant.id,structuredClone(s));snapshots.set(s.contextRevisionHash,structuredClone(prepared))},async readPlanning(id,revision){return structuredClone(snapshots.get(revision)??null)},async read(id){return structuredClone(records.get(id)??null)},async compareAndSet(id,version,next,plan){if(records.get(id)?.version!==version)return false;records.set(id,structuredClone(next));if(plan)snapshots.set(next.planRevisionHash,structuredClone(plan));return true}};
  const snapshot={schema:2,projectId:'12345678-1234-1234-1234-123456789abc',projectName:'Synthetic',edtSha:'a'.repeat(64),repository:{name:'Example/sandbox',branch:'main',sha:'b'.repeat(40),workflow:{id:5,name:'CI',path:'.github/workflows/ci.yml'},paths:['src/a.ts']},methodology,activities:[{id:'a',scope:'DEVELOPMENT'}],assumptions:[],stages:[]};
  const context={...snapshot,contextHash:hash(snapshot)};
  return {lifecycle:createUnifiedLaunchLifecycle(store),prepared:{phase:'CONTEXT_READY',context,pstackRef:methodology.commit,createdAt:new Date().toISOString()},scope:{files:[],directories:['src'],maxAgentActivities:1}};
@@ -33,6 +33,12 @@ test('Private MCP relay authenticates the process, consumes bootstrap once and c
  await assert.rejects(()=>client.link(id,launch.bootstrap));
  assert.deepEqual(await client.status(id,linked.session),linked.status);
  await assert.rejects(()=>client.status(id,other));
+ const ctx=await client.context(id,linked.session);assert.deepEqual(ctx,{context:f.prepared.context,scope:f.scope});
+ const proposal={contextHash:ctx.context.contextHash,activities:[{id:'a',mode:'AGENT',objective:'Work',dependencies:[],acceptance:['Observed behavior'],validation:'CI',blockers:[],principles:['prove-it-works'],paths:['src/a.ts']}]};
+ await assert.rejects(()=>client.submit(id,other,proposal));
+ await assert.rejects(()=>client.submit(id,linked.session,{...proposal,contextHash:other}));
+ const staged=await client.submit(id,linked.session,proposal);assert.equal(staged.phase,'PLAN_VALIDATED');assert.equal(staged.proposalHash,hash(proposal));
+ await assert.rejects(()=>client.submit(id,linked.session,proposal));await assert.rejects(()=>client.context(id,linked.session));
  await f.lifecycle.stop(id);await assert.rejects(()=>client.status(id,linked.session));
 });
 test('Private relay rejects oversized, malformed and cross-launch responses',async()=>{

@@ -1,4 +1,7 @@
-import type {UnifiedLaunchPhase,UnifiedLaunchStatus} from '../dtos/unified-launch.mjs';
+import type {UnifiedLaunchPhase,UnifiedLaunchStatus,UnifiedLaunchScope} from '../dtos/unified-launch.mjs';
+import type {PlanningContext} from '../dtos/planning.mjs';
+import {validGeneralContext,safePath} from '../policies/project-policy.mjs';
+export const UNIFIED_PLANNING_BYTES=150000;
 export const UNIFIED_LINK_PATH='/internal/unified-workspace';
 export const unifiedId=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
 export const unifiedSecret=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
@@ -7,13 +10,23 @@ const exact=(v:unknown,keys:readonly string[]):v is Record<string,unknown>=>v!==
 export function validUnifiedStatus(v:unknown):v is UnifiedLaunchStatus{
  return exact(v,['launchId','projectId','phase','version','expiresAt','proposalHash'])&&unifiedId(v.launchId)&&unifiedId(v.projectId)&&typeof v.phase==='string'&&phases.some(p=>p===v.phase)&&typeof v.version==='number'&&Number.isSafeInteger(v.version)&&v.version>=0&&typeof v.expiresAt==='number'&&Number.isSafeInteger(v.expiresAt)&&v.expiresAt>0&&(v.proposalHash===null||unifiedSecret(v.proposalHash));
 }
-export type UnifiedLinkRequest={action:'link';launchId:string;bootstrap:string}|{action:'status';launchId:string;session:string};
+export type UnifiedLinkRequest={action:'link';launchId:string;bootstrap:string}|{action:'status'|'context';launchId:string;session:string}|{action:'submit';launchId:string;session:string;proposal:unknown};
 export function validUnifiedLinkRequest(v:unknown):v is UnifiedLinkRequest{
  if(exact(v,['action','launchId','bootstrap']))return v.action==='link'&&unifiedId(v.launchId)&&unifiedSecret(v.bootstrap);
- if(exact(v,['action','launchId','session']))return v.action==='status'&&unifiedId(v.launchId)&&unifiedSecret(v.session);
+ if(exact(v,['action','launchId','session']))return (v.action==='status'||v.action==='context')&&unifiedId(v.launchId)&&unifiedSecret(v.session);
+ if(exact(v,['action','launchId','session','proposal']))return v.action==='submit'&&unifiedId(v.launchId)&&unifiedSecret(v.session)&&exact(v.proposal,['contextHash','activities'])&&unifiedSecret(v.proposal.contextHash)&&Array.isArray(v.proposal.activities)&&v.proposal.activities.length>0&&v.proposal.activities.length<=100;
  return false;
 }
 export interface UnifiedLinkReply {status:UnifiedLaunchStatus;session:string}
 export function validUnifiedLinkReply(v:unknown):v is UnifiedLinkReply{
  return exact(v,['status','session'])&&validUnifiedStatus(v.status)&&v.status.phase==='LINKED'&&unifiedSecret(v.session);
+}
+
+export interface UnifiedPlanningContext {context:PlanningContext;scope:UnifiedLaunchScope}
+// Wire envelope guard. Domain validation of the original immutable snapshot and
+// full proposal remains the responsibility of the backend policy.
+export function validUnifiedPlanningContext(v:unknown):v is UnifiedPlanningContext{
+ if(!exact(v,['context','scope'])||!validGeneralContext(v.context)||!exact(v.context,['schema','projectId','projectName','edtSha','repository','methodology','activities','assumptions','stages','contextHash'])||!unifiedId(v.context.projectId)||!exact(v.scope,['files','directories','maxAgentActivities']))return false;
+ const {files,directories,maxAgentActivities}=v.scope;
+ return Array.isArray(files)&&Array.isArray(directories)&&files.length+directories.length>0&&files.length+directories.length<=200&&files.every(safePath)&&directories.every(safePath)&&new Set(files).size===files.length&&new Set(directories).size===directories.length&&typeof maxAgentActivities==='number'&&Number.isSafeInteger(maxAgentActivities)&&maxAgentActivities>=1&&maxAgentActivities<=100;
 }

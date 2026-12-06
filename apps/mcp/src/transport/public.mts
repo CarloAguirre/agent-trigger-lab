@@ -10,7 +10,7 @@ export function createPublicServer(dispatch:ReturnType<typeof createDispatch>){
   let value:unknown;try{value=await readJson(req,150000)}catch{return json(res,400,{jsonrpc:'2.0',id:null,error:{code:-32700,message:'Invalid JSON'}})}
   const msg=record(value),params=record(msg.params);
   if(msg.jsonrpc!=='2.0'||typeof msg.method!=='string')return json(res,400,{jsonrpc:'2.0',id:null,error:{code:-32600,message:'Invalid request'}});
-  if(Buffer.byteLength(JSON.stringify(msg))>4096&&!(msg.method==='tools/call'&&typeof params.name==='string'&&['submit_taskflow_plan_v67','submit_project_plan_v7'].includes(params.name)))return json(res,400,{jsonrpc:'2.0',id:msg.id??null,error:{code:-32600,message:'Request too large'}});
+  if(Buffer.byteLength(JSON.stringify(msg))>4096&&!(msg.method==='tools/call'&&typeof params.name==='string'&&['submit_taskflow_plan_v67','submit_project_plan_v7','submit_unified_plan_v81'].includes(params.name)))return json(res,400,{jsonrpc:'2.0',id:msg.id??null,error:{code:-32600,message:'Request too large'}});
   if(msg.id===undefined){res.writeHead(202);return res.end()}
   try{return json(res,200,{jsonrpc:'2.0',id:msg.id,...await dispatch(msg.method,params)})}catch{return json(res,200,{jsonrpc:'2.0',id:msg.id,error:{code:-32603,message:'Internal error'}})}
  });

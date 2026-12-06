@@ -44,7 +44,7 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  const service=createUnifiedLaunchLifecycle(store,()=>1000);
  const second={...snapshot,projectId:other,projectName:otherProject.name};
  const prepare=c=>({phase:'CONTEXT_READY',context:c,pstackRef:methodology.commit,createdAt:new Date(1000).toISOString()});
- const starts=await Promise.allSettled([service.issue(prepare(context),scope),service.issue(prepare({...second,contextHash:hash(second)}),scope)]);
+ const starts=await Promise.allSettled([service.issue(prepare(context),scope,0),service.issue(prepare({...second,contextHash:hash(second)}),scope,0)]);
  assert.equal(starts.filter(r=>r.status==='fulfilled').length,1);
  const issued=starts.find(r=>r.status==='fulfilled').value,launch=issued.status.launchId;
  const bound=issued.status.projectId===id?context:{...second,contextHash:hash(second)};
@@ -66,7 +66,7 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  assert.equal((await store.read(launch)).sessionDigest,null);
  assert.deepEqual((await db.manager.find(UnifiedLaunchEventEntity,{where:{launchId:launch},order:{version:'ASC'}})).map(e=>e.phase),['WAITING_LINK','LINKED','PLAN_VALIDATED','RUNNING','PAUSED','PLAN_VALIDATED','STOPPED']);
  await assert.rejects(()=>service.panelStatus(launch,session));
- const next=await service.issue(prepare(context),scope);assert.notEqual(next.status.launchId,launch);
+ const next=await service.issue(prepare(context),scope,0);assert.notEqual(next.status.launchId,launch);
  const secondSession=await service.link(next.status.launchId,next.bootstrap);
  const linkedRecord=await store.read(next.status.launchId);
  await assert.rejects(()=>store.compareAndSet(next.status.launchId,linkedRecord.version,{...linkedRecord,version:linkedRecord.version+1,phase:'STOPPED',sessionDigest:null,decision:{proposalHash:hash(proposal),agentActivityIds:[activityId],humanActivityIds:[]}}),/Invalid launch plan reference|Invalid launch transition/);
@@ -74,5 +74,17 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  assert.equal(await store.revokeActive(),0);
  assert.equal((await service.get(next.status.launchId)).phase,'STOPPED');
  await assert.rejects(()=>service.panelStatus(next.status.launchId,secondSession.session));
+ // Configuration change under a previously issued authorization must reject
+ // both linking and proposal staging; terminal revocation remains available.
+ await assert.rejects(()=>service.issue(prepare(context),scope,99),/Project state changed/);
+ const before=await current.get(id),stale=await service.issue(prepare(context),scope,before.version);
+ await current.updateIntegrations(id,before.version,before.integrations);
+ await assert.rejects(()=>service.link(stale.status.launchId,stale.bootstrap),/Project state changed/);
+ await service.stop(stale.status.launchId);
+ const freshVersion=(await current.get(id)).version,fresh=await service.issue(prepare(context),scope,freshVersion);
+ const freshSession=await service.link(fresh.status.launchId,fresh.bootstrap);
+ await current.updateIntegrations(id,freshVersion,before.integrations);
+ await assert.rejects(()=>service.registerPlan(fresh.status.launchId,freshSession.session,proposal),/Project state changed/);
+ await service.stop(fresh.status.launchId);
  await assert.rejects(()=>db.undoLastMigration(),/evidence cannot be rolled back/);
 });

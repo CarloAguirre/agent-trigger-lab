@@ -16,9 +16,9 @@ function fixture(){
  return {context,prepared,scope,proposal,records,snapshots,service:createUnifiedLaunchLifecycle(store,()=>clock),setTime:n=>clock=n};
 }
 test('Bootstrap is consumed once under a CAS race and credentials are not persisted in plaintext',async()=>{
- const f=fixture(),first=await f.service.issue(f.prepared,f.scope),id=first.status.launchId;
+ const f=fixture(),first=await f.service.issue(f.prepared,f.scope,0),id=first.status.launchId;
  assert.equal(first.status.phase,'WAITING_LINK');
- await assert.rejects(()=>f.service.issue(f.prepared,f.scope),/Active grant/);
+ await assert.rejects(()=>f.service.issue(f.prepared,f.scope,0),/Active grant/);
  await assert.rejects(()=>f.service.link(id,'b'.repeat(64)));
  const results=await Promise.allSettled([f.service.link(id,first.bootstrap),f.service.link(id,first.bootstrap)]);
  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
@@ -32,7 +32,7 @@ test('Bootstrap is consumed once under a CAS race and credentials are not persis
  assert.ok(!JSON.stringify(await f.service.get(id)).includes('Digest'));
 });
 test('Validated plan remains distinct from dispatch; pause, resume and stop preserve authority boundaries',async()=>{
- const f=fixture(),start=await f.service.issue(f.prepared,f.scope),id=start.status.launchId,{session}=await f.service.link(id,start.bootstrap);
+ const f=fixture(),start=await f.service.issue(f.prepared,f.scope,0),id=start.status.launchId,{session}=await f.service.link(id,start.bootstrap);
  await assert.rejects(()=>f.service.markRunning(id,hash(f.proposal)));
  await assert.rejects(()=>f.service.registerPlan(id,'b'.repeat(64),f.proposal));
  const bad=structuredClone(f.proposal);bad.activities[0].paths=['other/a.ts'];
@@ -57,11 +57,11 @@ test('Validated plan remains distinct from dispatch; pause, resume and stop pres
  assert.equal((await f.service.stop(id)).phase,'STOPPED');
 });
 test('Expired bootstrap and launch credentials fail closed without silent renewal',async()=>{
- const f=fixture(),start=await f.service.issue(f.prepared,f.scope),id=start.status.launchId;
+ const f=fixture(),start=await f.service.issue(f.prepared,f.scope,0),id=start.status.launchId;
  f.setTime(601000);await assert.rejects(()=>f.service.link(id,start.bootstrap));
  assert.equal((await f.service.expire(id)).phase,'EXPIRED');
  assert.equal(f.records.get(id).bootstrapDigest,null);
- const next=await f.service.issue(f.prepared,f.scope),linked=await f.service.link(next.status.launchId,next.bootstrap);
+ const next=await f.service.issue(f.prepared,f.scope,0),linked=await f.service.link(next.status.launchId,next.bootstrap);
  f.setTime(next.status.expiresAt);
  await assert.rejects(()=>f.service.panelStatus(next.status.launchId,linked.session));
  assert.equal((await f.service.expire(next.status.launchId)).phase,'EXPIRED');
@@ -69,7 +69,7 @@ test('Expired bootstrap and launch credentials fail closed without silent renewa
 });
 
 test('A missing or tampered immutable context cannot be replaced by a proposal caller',async()=>{
- const f=fixture(),issued=await f.service.issue(f.prepared,f.scope),id=issued.status.launchId,{session}=await f.service.link(id,issued.bootstrap);
+ const f=fixture(),issued=await f.service.issue(f.prepared,f.scope,0),id=issued.status.launchId,{session}=await f.service.link(id,issued.bootstrap);
  const revision=f.records.get(id).contextRevisionHash;
  f.snapshots.get(revision).context.projectName='changed';
  await assert.rejects(()=>f.service.planningContext(id,session));

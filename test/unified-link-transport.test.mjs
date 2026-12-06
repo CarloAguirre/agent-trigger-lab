@@ -14,7 +14,7 @@ function fixture(){
  return {lifecycle:createUnifiedLaunchLifecycle(store),prepared:{phase:'CONTEXT_READY',context,pstackRef:methodology.commit,createdAt:new Date().toISOString()},scope:{files:[],directories:['src'],maxAgentActivities:1}};
 }
 test('Private MCP relay authenticates the process, consumes bootstrap once and cannot issue or dispatch',async t=>{
- const f=fixture(),launch=await f.lifecycle.issue(f.prepared,f.scope),id=launch.status.launchId;
+ const f=fixture(),launch=await f.lifecycle.issue(f.prepared,f.scope,0),id=launch.status.launchId;
  let handler,owned=true;
  const server=http.createServer((req,res)=>{if(!handler(req,res)){res.writeHead(404);res.end()}});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));

@@ -5,6 +5,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {DataSource,EntityManager,In} from 'typeorm';
 import type {UnifiedLaunchPhase,PlannerState} from '@agent/contracts';
 import {exact,hash} from '@agent/contracts/planning';
+import {CurrentProjectStateRepository} from '../../projects/repositories/current-project-state.repository.js';
 import {PlanSnapshotRepository} from '../../planning/repositories/plan-snapshot.repository.js';
 import {UnifiedLaunchEntity,UnifiedLaunchEventEntity} from '../entities/unified-launch.entity.js';
 import {validateUnifiedScope} from '../domain/unified-launch-policy.js';
@@ -19,11 +20,12 @@ const transitions:Record<UnifiedLaunchPhase,readonly UnifiedLaunchPhase[]>={
  PAUSED:['PLAN_VALIDATED','STOPPED','EXPIRED'],STOPPED:[],EXPIRED:[]
 };
 function validate(s:UnifiedLaunchRecord){
- if(!exact(s,['grant','version','phase','bootstrapDigest','bootstrapExpiresAt','sessionDigest','decision','contextRevisionHash','planRevisionHash'])||
+ if(!exact(s,['grant','version','phase','bootstrapDigest','bootstrapExpiresAt','sessionDigest','decision','projectVersion','contextRevisionHash','planRevisionHash'])||
  !Object.hasOwn(transitions,s.phase)||!Number.isSafeInteger(s.version)||s.version<0||
  !exact(s.grant,['schema','id','projectId','contextHash','edtSha','repository','baseBranch','baseSha','developmentBranch','workflowId','workflowPath','methodologyCommit','scope','issuedAt','expiresAt'])||
  s.grant.schema!==1||!Number.isSafeInteger(s.grant.issuedAt)||!Number.isSafeInteger(s.grant.expiresAt)||!Number.isSafeInteger(s.bootstrapExpiresAt)||s.bootstrapExpiresAt<=s.grant.issuedAt||s.bootstrapExpiresAt>s.grant.expiresAt)throw Error('Invalid unified launch record');
  validateUnifiedScope(s.grant.scope);
+ if(!Number.isSafeInteger(s.projectVersion)||s.projectVersion<0)throw Error('Invalid launch project version');
  if(!hex(s.contextRevisionHash)||(s.decision===null?s.planRevisionHash!==null:!hex(s.planRevisionHash)))throw Error('Invalid launch plan reference');
  if(s.phase==='WAITING_LINK'?(s.version!==0||!hex(s.bootstrapDigest)||s.sessionDigest!==null||s.decision!==null):
  s.bootstrapDigest!==null||(terminal(s.phase)?s.sessionDigest!==null:!hex(s.sessionDigest)))throw Error('Invalid credential state');
@@ -44,7 +46,7 @@ function decode(row:UnifiedLaunchEntity):UnifiedLaunchRecord{
 }
 @Injectable()
 export class PostgresUnifiedLaunchStore implements UnifiedLaunchStore{
- constructor(@InjectDataSource() private readonly db:DataSource,private readonly plans:PlanSnapshotRepository){}
+ constructor(@InjectDataSource() private readonly db:DataSource,private readonly plans:PlanSnapshotRepository,private readonly current:CurrentProjectStateRepository){}
  private event(m:EntityManager,s:UnifiedLaunchRecord){
   return m.insert(UnifiedLaunchEventEntity,{launchId:s.grant.id,version:s.version,phase:s.phase,proposalHash:s.decision?.proposalHash??null,at:new Date()});
  }
@@ -52,6 +54,7 @@ export class PostgresUnifiedLaunchStore implements UnifiedLaunchStore{
   if(s.phase!=='WAITING_LINK'||s.version!==0||prepared.phase!=='CONTEXT_READY'||prepared.context.contextHash!==s.grant.contextHash||prepared.context.projectId!==s.grant.projectId||hash(prepared)!==s.contextRevisionHash)throw Error('Invalid initial launch state');
   const data=encode(s);
   await this.db.transaction(async m=>{
+   await this.current.assertFreshLaunchInTransaction(m,s.grant.projectId,s.projectVersion);
    const saved=await this.plans.saveSnapshotInTransaction(m,s.grant.projectId,prepared);
    if(saved.revisionHash!==s.contextRevisionHash)throw Error('Launch context revision mismatch');
    await m.insert(UnifiedLaunchEntity,data);await this.event(m,s);
@@ -85,11 +88,12 @@ export class PostgresUnifiedLaunchStore implements UnifiedLaunchStore{
    const row=await m.findOneBy(UnifiedLaunchEntity,{id});
    if(!row||row.version!==version)return false;
    const old=decode(row);
-   if(!isDeepStrictEqual(old.grant,next.grant)||old.bootstrapExpiresAt!==next.bootstrapExpiresAt||old.contextRevisionHash!==next.contextRevisionHash||
+   if(!isDeepStrictEqual(old.grant,next.grant)||old.bootstrapExpiresAt!==next.bootstrapExpiresAt||old.contextRevisionHash!==next.contextRevisionHash||old.projectVersion!==next.projectVersion||
     !transitions[old.phase].includes(next.phase)||
     old.decision!==null&&!isDeepStrictEqual(old.decision,next.decision)||
     !(old.phase==='LINKED'&&next.phase==='PLAN_VALIDATED')&&!isDeepStrictEqual(old.decision,next.decision)||
     old.phase!=='WAITING_LINK'&&!terminal(next.phase)&&old.sessionDigest!==next.sessionDigest)throw Error('Invalid launch transition');
+   if(!terminal(next.phase)&&(old.phase==='WAITING_LINK'||old.phase==='LINKED'))await this.current.assertFreshLaunchInTransaction(m,old.grant.projectId,old.projectVersion);
    if(old.phase==='LINKED'&&next.phase==='PLAN_VALIDATED'){
     const prepared=await this.plans.readInTransaction(m,old.grant.projectId,old.contextRevisionHash);
     if(!prepared||!planSnapshot||planSnapshot.phase!=='AWAITING_REVIEW'||planSnapshot.plan?.proposalHash!==next.decision?.proposalHash||

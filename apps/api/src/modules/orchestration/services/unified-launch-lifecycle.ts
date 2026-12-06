@@ -11,6 +11,7 @@ export interface UnifiedLaunchRecord {
  bootstrapExpiresAt:number;
  sessionDigest:string|null;
  decision:UnifiedLaunchDecision|null;
+ projectVersion:number;
  contextRevisionHash:string;
  planRevisionHash:string|null;
 }
@@ -41,6 +42,7 @@ export function createUnifiedLaunchLifecycle(store:UnifiedLaunchStore,now=Date.n
  }
  async function change(s:UnifiedLaunchRecord,patch:Partial<Pick<UnifiedLaunchRecord,'phase'|'bootstrapDigest'|'sessionDigest'|'decision'|'planRevisionHash'>>,planSnapshot?:PlannerState){
   const next={...s,...patch,version:s.version+1};
+  if(!terminal(next)&&(now()>=s.grant.expiresAt||now()<s.grant.issuedAt||s.phase==='WAITING_LINK'&&now()>=s.bootstrapExpiresAt))return unavailable();
   if(!await store.compareAndSet(s.grant.id,s.version,next,planSnapshot))throw Error('El estado cambió; consulta antes de continuar');
   return next;
  }
@@ -49,10 +51,11 @@ export function createUnifiedLaunchLifecycle(store:UnifiedLaunchStore,now=Date.n
   if(terminal(s)||now()>=s.grant.expiresAt||now()<s.grant.issuedAt)return unavailable();
   return s;
  }
- async function issue(prepared:PlannerState,scope:unknown){
+ async function issue(prepared:PlannerState,scope:unknown,projectVersion:number){
+  if(!Number.isSafeInteger(projectVersion)||projectVersion<0)throw Error('Versión de proyecto inválida');
   if(!exact(prepared,['phase','context','pstackRef','createdAt'])||prepared.phase!=='CONTEXT_READY'||typeof prepared.pstackRef!=='string'||!prepared.pstackRef||typeof prepared.createdAt!=='string'||!Number.isFinite(Date.parse(prepared.createdAt))||new Date(prepared.createdAt).toISOString()!==prepared.createdAt)throw Error('Contexto de lanzamiento no preparado');
   const grant=issueUnifiedGrant(prepared.context,scope,now()),bootstrap=secret();
-  const s:UnifiedLaunchRecord={grant,version:0,phase:'WAITING_LINK',bootstrapDigest:digest(bootstrap),bootstrapExpiresAt:Math.min(grant.expiresAt,grant.issuedAt+600000),sessionDigest:null,decision:null,contextRevisionHash:hash(prepared),planRevisionHash:null};
+  const s:UnifiedLaunchRecord={grant,version:0,phase:'WAITING_LINK',bootstrapDigest:digest(bootstrap),bootstrapExpiresAt:Math.min(grant.expiresAt,grant.issuedAt+600000),sessionDigest:null,decision:null,projectVersion,contextRevisionHash:hash(prepared),planRevisionHash:null};
   await store.insert(s,prepared);
   return {status:status(s),bootstrap};
  }

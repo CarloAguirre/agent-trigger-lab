@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {DataSource,EntityManager} from 'typeorm';
 import type {Integrations,PlannerState} from '@agent/contracts';
+import {ExecutionCurrentStateEntity} from '../../orchestration/entities/execution-current-state.entity.js';
 import {ProjectCurrentStateEntity} from '../entities/project-current-state.entity.js';
 import {IntegrationRevisionEntity} from '../../integrations/entities/integration-revision.entity.js';
 import {validateIntegrationSnapshot} from '../../integrations/repositories/integration-snapshot.repository.js';
@@ -37,6 +38,14 @@ export class CurrentProjectStateRepository{
    if(!state)throw Error('Project current state not initialized');
    return state;
   });
+ }
+ // Reserve a new-project launch against the same lock used by project
+ // configuration, plan mutation and execution pointer creation.
+ async assertFreshLaunchInTransaction(m:EntityManager,id:string,expectedVersion:number):Promise<void>{
+  await this.lock(m,id);
+  const state=await this.read(m,id);
+  if(!state||state.version!==expectedVersion||state.planRevisionHash!==null||state.planner!==null)throw Error('Project state changed or already has a plan');
+  if(await m.existsBy(ExecutionCurrentStateEntity,{projectId:id}))throw Error('Project already has execution history');
  }
  async initializeInTransaction(m:EntityManager,id:string,config:Integrations,planRevisionHash:string|null):Promise<'inserted'|'unchanged'>{
   await this.lock(m,id);

@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import type {RunnerState} from '@agent/contracts';
 import type {AsyncRunnerStore} from '../ports/runner-ports.js';
-import {isProjectId} from '../../../../../../packages/contracts/src/project-policy.mjs';
+import {isProjectId} from '@agent/contracts';
 function fail(message:string):never{throw Error(message)}
 // Historical compatibility adapter; activated runtime uses PostgreSQL.
 export function createFileRunnerStore(root:string,engine:1|2=2):AsyncRunnerStore{

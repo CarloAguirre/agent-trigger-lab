@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,rmSync,existsSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {loadApiConfig,readApiEnvironment} from '../apps/api/dist/config/api-config.js';
@@ -46,4 +46,15 @@ test('Nest ConfigService receives the explicit runtime settings without loading 
   assert.deepEqual(config.get('acc'),{stateRoot:root,databaseUrl:null});
   assert.equal(config.get('ACC_DATABASE_URL'),undefined);
  }finally{await runtime.app.close();}
+});
+
+test('Test profile preload is not itself discovered as a test file',()=>{
+ const repo=new URL('../',import.meta.url);
+ const api=new URL('apps/api/',repo);
+ const pkg=JSON.parse(readFileSync(new URL('package.json',repo),'utf8'));
+ for(const key of ['test','db:test'])assert.match(pkg.scripts[key],/--import \.\/apps\/api\/dist\/config\/load-testing-env\.js --test/);
+ for(const [dir,ext] of [['src','ts'],['dist','js']]){
+  assert.equal(existsSync(new URL(dir+'/config/test-env.'+ext,api)),false);
+  assert.equal(existsSync(new URL(dir+'/config/load-testing-env.'+ext,api)),true);
+ }
 });

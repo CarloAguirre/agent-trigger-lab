@@ -2,11 +2,11 @@ import React,{useState} from 'react';
 import {api,hh,readWorkbook} from './api.ts';
 import {Heading,Metric,Panel,Empty,Badge,Modal,Field,KV,Icon} from './components';
 import Integrations from './Integrations.jsx';
-import Planner,{useProjectPlanner} from './Planner.jsx';
-import {usePlanningChannel,PlanningNotice} from './PlanningChannel.jsx';
+import Planner,{useProjectPlanner} from './Planner';
+import {usePlanningChannel,PlanningNotice} from './PlanningChannel';
 import {useRunner,RunnerNotice,activityExecution,runnerLabels} from './Runner.jsx';
 import {ProjectLaunchModal} from './LaunchModal.jsx';
-import {phaseLabel,modeLabel,roadmapActivity} from './plan-view.mjs';
+import {phaseLabel,modeLabel,roadmapActivity} from './plan-view';
 import {ActivityDetailModal} from './ActivityDetailModal.jsx';
 
 export function ProjectImport({onClose,onCreated}){

@@ -1,5 +1,5 @@
 import {isProjectImportRequest,isGithubConfigRequest,isChatConfigRequest,isPstackConfigRequest} from '@agent/contracts';
-import type {ApiRequest,ProjectSummary,ProjectDetail,Integrations,Health,RepositoryList,RepositoryOptions} from '@agent/contracts';
+import type {ApiRequest,ProjectSummary,ProjectDetail,Integrations,Health,RepositoryList,RepositoryOptions,PlannerResponse,PlanningChannelResponse,PlanReview} from '@agent/contracts';
 const KEY='agent-control-session';
 const valid=(s:string)=>/^[a-f0-9]{64}$/.test(s);
 let session=location.hash.slice(1)||sessionStorage.getItem(KEY)||'';
@@ -17,9 +17,19 @@ export async function api(path:`projects/${string}/integrations`):Promise<Integr
 export async function api(path:`projects/${string}/integrations/github`,data:import('@agent/contracts').GithubConfigRequest):Promise<Integrations>;
 export async function api(path:`projects/${string}/integrations/chat`,data:import('@agent/contracts').ChatConfigRequest):Promise<Integrations>;
 export async function api(path:`projects/${string}/integrations/pstack`,data:import('@agent/contracts').PstackConfigRequest):Promise<Integrations>;
+export async function api(path:`projects/${string}/planner`):Promise<PlannerResponse>;
+export async function api(path:`projects/${string}/planner/context`,data:Record<string,never>):Promise<PlannerResponse>;
+export async function api(path:`projects/${string}/planner/approve`,data:PlanReview):Promise<PlannerResponse>;
+export async function api(path:`projects/${string}/planning-channel/${'dispatch'|'sync'|'cancel'}`,data:Record<string,never>):Promise<PlanningChannelResponse>;
 export async function api(path:`projects/${string}`):Promise<ProjectDetail>;
 export async function api<T=unknown>(path:string,data?:ApiRequest):Promise<T>;
-export async function api(path:string,data?:ApiRequest):Promise<unknown>{
+export async function api(path:string,data?:ApiRequest):Promise<unknown>{return request(path,data)}
+// Manual proposals are untrusted JSON. Preserve the original shape/order;
+// the authenticated backend performs exact validation and computes the hash.
+export function submitPlannerProposal(path:`projects/${string}/planner/proposal`,data:unknown):Promise<PlannerResponse>{
+ return request<PlannerResponse>(path,data);
+}
+async function request<T=unknown>(path:string,data?:unknown):Promise<T>{
  if(path==='projects/import'&&!isProjectImportRequest(data))throw Error('Solicitud de importación inválida');
  if(path.endsWith('/integrations/github')&&!isGithubConfigRequest(data))throw Error('Selección GitHub inválida');
  if(path.endsWith('/integrations/chat')&&!isChatConfigRequest(data))throw Error('Configuración ChatGPT inválida');

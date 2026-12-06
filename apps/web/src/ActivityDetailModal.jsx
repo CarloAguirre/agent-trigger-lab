@@ -1,6 +1,6 @@
 import React,{useState} from 'react';
 import {Modal,KV,Badge} from './components';
-import {modeLabel} from './plan-view.mjs';
+import {modeLabel} from './plan-view';
 const hh=n=>Number.isFinite(n)?n.toLocaleString('es-CL',{maximumFractionDigits:2}):'—';
 const text=v=>v===undefined||v===null||v===''?'—':v;
 export function ActivityDetailModal({activity:a,plan,sequence,dependencies=[],status,evidence,onClose,workspace=false}){

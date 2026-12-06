@@ -11,7 +11,7 @@ test('Opt-in v8.1 MCP tool opens resource with read-only app capability and no m
  await new Promise(r=>mcp.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>mcp.close(r)));
  const rpc=async(method,params={})=>(await (await fetch('http://127.0.0.1:'+mcp.address().port+'/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})})).json());
  const call=async(name,args)=>(await rpc('tools/call',{name,arguments:args})).result;
- const list=(await rpc('tools/list')).result.tools;assert.equal(list.length,27);
+ const list=(await rpc('tools/list')).result.tools;assert.equal(list.length,27);assert.ok(!list.some(t=>t.name==='resume_unified_execution_v81'));
  const opener=list.find(t=>t.name==='open_project_workspace_v81');assert.equal(opener._meta.ui.resourceUri,unifiedWorkspaceUri);
  assert.deepEqual(list.find(t=>t.name==='get_unified_workspace_status_v81')._meta.ui.visibility,['app']);
  assert.equal((await rpc('resources/list')).result.resources.length,11);
@@ -92,6 +92,8 @@ test('Execution and preview use different immutable resource identities and matc
  assert.notEqual(unifiedExecutionUri,unifiedWorkspaceUri);
  const opener=(await rpc('tools/list')).result.tools.find(t=>t.name==='open_project_workspace_v81');
  assert.equal(opener._meta.ui.resourceUri,unifiedExecutionUri);assert.equal(opener._meta['openai/outputTemplate'],unifiedExecutionUri);
+ const resume=(await rpc('tools/list')).result.tools.find(t=>t.name==='resume_unified_execution_v81');
+ assert.equal(resume._meta.ui.resourceUri,unifiedExecutionUri);assert.equal(resume.annotations.readOnlyHint,false);assert.equal(resume.annotations.openWorldHint,true);
  const resources=(await rpc('resources/list')).result.resources;
  assert.ok(resources.some(x=>x.uri===unifiedExecutionUri));assert.ok(!resources.some(x=>x.uri===unifiedWorkspaceUri));
  const resource=(await rpc('resources/read',{uri:unifiedExecutionUri})).result.contents[0];assert.equal(resource.uri,unifiedExecutionUri);assert.match(resource.text,/stop_unified_execution_v81/);assert.match(resource.text,/id="roadmap"/);

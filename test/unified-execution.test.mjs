@@ -52,7 +52,14 @@ function fixture(t){
   else {assert.equal(opened.structuredContent.phase,'PLAN_VALIDATED');assert.equal((await call('submit_unified_plan_v81',{...model,proposal})).isError,true);}
   return {call,model,view,launchId};
  }
- return {lifecycle,coordinator,scope,prepared,proposal,bind,runner,activity,until,calls,setHead:x=>remote=x,setCi:x=>ci=x,pointer:()=>pointer};
+ async function resumeOnce(){
+  const issued=await local.issue(id),launchId=issued.status.launchId,bootstrap=/bootstrap ([a-f0-9]{64})\./.exec(issued.prompt)[1];
+  assert.match(issued.prompt,/mediante resume_unified_execution_v81/);
+  const call=async(name,args)=>(await tools.call(name,args)).result;
+  const args={launchId,bootstrap},opened=await call('resume_unified_execution_v81',args);
+  return {call,args,opened,launchId};
+ }
+ return {lifecycle,coordinator,scope,prepared,proposal,bind,resumeOnce,runner,activity,until,calls,setHead:x=>remote=x,setCi:x=>ci=x,pointer:()=>pointer};
 }
 test('One Play starts the real runner, delivers first task in the same MCP turn, gates next on CI, and preserves QA',async t=>{
  const f=fixture(t),{call,model,view,launchId}=await f.bind();
@@ -124,4 +131,21 @@ test('Graceful runner shutdown retains non-secret context-claim evidence',async 
  await f.runner.close();const interrupted=await f.runner.get(id);
  assert.equal(interrupted.phase,'INTERRUPTED');assert.equal(interrupted.contextObservation.claimed,1);assert.equal(interrupted.contextObservation.requests,1);
  assert.ok(!JSON.stringify(interrupted.contextObservation).includes(first.model.planningKey));
+});
+
+test('Recovery opener claims the next approved activity in one explicit tool call without model handling intermediate keys',async t=>{
+ const f=fixture(t),first=await f.bind();
+ assert.equal((await first.call('start_unified_execution_v81',first.model)).structuredContent.phase,'READY');
+ const revision=f.pointer().planRevisionHash;
+ f.setHead(head);await f.until(x=>x?.phase==='WAITING_CI');f.setCi('success');await f.until(x=>x?.phase==='WAITING_COMMIT'&&x.activityId==='beta');
+ await first.call('stop_unified_execution_v81',first.view);
+ const second=await f.resumeOnce(),{opened}=second;
+ assert.equal(opened.structuredContent.phase,'RUNNING');assert.equal(opened.structuredContent.execution.phase,'READY');
+ assert.equal(opened.structuredContent.execution.activity.activityId,'beta');assert.equal(opened.structuredContent.execution.activity.base,head);
+ assert.equal(f.pointer().planRevisionHash,revision);assert.equal(f.calls.filter(a=>a.includes('POST')).length,1);
+ const key=opened.structuredContent.planningKey,viewKey=opened._meta.unifiedView.viewKey;
+ assert.notEqual(key,viewKey);assert.ok(!JSON.stringify(opened.content).includes(key));assert.ok(!JSON.stringify(opened.structuredContent).includes(viewKey));
+ assert.equal((await second.call('resume_unified_execution_v81',second.args)).isError,true);
+ assert.equal((await second.call('start_unified_execution_v81',{launchId:second.launchId,planningKey:key})).isError,true);
+ assert.equal((await second.call('get_unified_workspace_status_v81',{launchId:second.launchId,viewKey})).structuredContent.phase,'RUNNING');
 });

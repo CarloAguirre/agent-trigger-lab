@@ -149,5 +149,6 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  await service.stop(rid);
  const changed=await current.updateIntegrations(other,pointer.version,pointer.integrations);
  await assert.rejects(()=>service.issueRecovery(stopped,changed.planner,changed.version));
+ await db.undoLastMigration(); // Empty v9 multi-agent tables only.
  await assert.rejects(()=>db.undoLastMigration(),/evidence cannot be rolled back/);
 });

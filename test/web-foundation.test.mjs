@@ -14,7 +14,7 @@ test('Typed frontend launch and feature policies retain historical export identi
  assert.equal(config.compilerOptions.strict,true);
  assert.equal(config.compilerOptions.noEmit,true);
  assert.ok(config.include.includes('src/**/*.ts'));
- for(const file of ['LaunchModal.jsx','Planner.tsx','Integrations.jsx','Runner.jsx']){
+ for(const file of ['LaunchModal.jsx','Planner.tsx','Integrations.tsx','Runner.jsx']){
   const source=readFileSync(new URL('../apps/web/src/'+file,import.meta.url),'utf8');
   assert.doesNotMatch(source,/from ['"]\.\/(?:launch-view|feature-flags)\.mjs['"]/);
  }

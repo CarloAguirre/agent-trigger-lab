@@ -374,3 +374,7 @@ Increment 65 CI 47663600206 passed. Increment 66 CI 47663709673 passed strict bu
 ### Increment 68 — Native MCP resources, registry and HTTP primitives
 
 Compile resource loader, workspace React bundler and catalog as strict TypeScript. Resolve source HTML explicitly from the compiled directory; preserve all existing tool descriptors, HTML, CSP and URI bindings. Historical resource and bundler paths forward to the emitted implementation. Add typed HTTP JSON/port primitives for the subsequent transport split. Keep actual esbuild dependency resolution in MCP. No new dependency or authority changes. Batch validation pending.
+
+### Increment 69 — Native MCP server and transport composition
+
+Replace monolithic server implementation with strict main, public/admin HTTP transport, JSON-RPC dispatch/replies, resource registry, planning/execution tool adapters, legacy diagnostic service and port configuration. Preserve public tools, resources, metadata, error text, size limits, explicit authorization and local-only admin checks. Root historical repair and CI fixtures remain JavaScript with narrow read-only declarations for MCP; no migration of their write operations. Old launcher forwards to compiled main. No dependency graph, backend, permissions, DB or main-branch changes. CI and combined local acceptance pending.

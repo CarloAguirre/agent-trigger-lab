@@ -4,7 +4,7 @@ import type {RoadmapProjection} from '../../planning/projections';
 export interface RunnerViewState extends RunnerState {
  activityId?:string;wbs?:string;title?:string;message?:string|null;
  commit?:string|null;lastCommit?:string;runId?:string|null;conclusion?:string|null;
- history?:Array<Pick<PilotCompletedActivity,'activityId'|'wbs'|'title'|'commit'|'runId'|'conclusion'>&{evidence?:string}>;
+ history?:Array<Pick<PilotCompletedActivity,'activityId'|'wbs'|'title'|'commit'|'runId'|'conclusion'>&{evidence?:string;localCd?:GeneralRunnerState['localCd']}>;
  next?:GeneralRunnerState['next']|PilotRunnerState['next'];
  reconcileOnly?:boolean;contractVerified?:boolean;canResumeDependency?:boolean;
  reviewCandidates?:PilotReviewCandidate[];
@@ -12,6 +12,7 @@ export interface RunnerViewState extends RunnerState {
  dependencyReview?:PilotRunnerState['dependencyReview'];
  repairAttempts?:GeneralRunnerState['repairAttempts'];
  contextObservation?:unknown;
+ localCd?:GeneralRunnerState['localCd'];
 }
 export interface SessionView extends RunnerSessionInfo {reason?:string;lastSeen?:string|number;contextObservation?:unknown}
 export const runnerLabels:Record<RunnerState['phase'],string>={NEXT_READY:'Siguiente actividad preparada',HUMAN_REQUIRED:'Requiere intervención humana',PROJECT_COMPLETED:'Proyecto completado',PREPARING:'Preparando rama',WAITING_COMMIT:'Esperando desarrollo en ChatGPT',WAITING_CI:'Verificando GitHub Actions',COMPLETED:'Actividad completada',CI_FAILED:'CI no aprobado',BLOCKED:'Ejecución bloqueada',STOPPED:'Detenida',EXPIRED:'Tiempo límite alcanzado',INTERRUPTED:'Seguimiento interrumpido'};
@@ -28,8 +29,10 @@ export type ActivityExecutionProjection=Omit<RoadmapProjection,'status'>&{status
 export function activityExecution(activity:Pick<Activity,'id'>,planning:RoadmapProjection,state:RunnerViewState|null|undefined):ActivityExecutionProjection{
  const history=state?.history?.find(x=>x.activityId===activity.id);
  if(history?.conclusion==='human_accepted')return {...planning,status:'Aceptada por usuario'};
- if(history?.conclusion==='success')return {...planning,status:'CI aprobado'};
+ if(history?.conclusion==='success')return {...planning,status:history.localCd?.status==='PASS'?'CI y CD aprobados':'CI aprobado'};
  if(!state)return planning;
+ if(state.activityId===activity.id&&state.localCd?.status==='FAIL')return {...planning,status:'CD local fallido'};
+ if(state.activityId===activity.id&&state.localCd===null&&state.phase==='WAITING_CI'&&state.conclusion==='success')return {...planning,status:'Validando CD local'};
  if(state.next?.id===activity.id||state.activityId===activity.id)return {...planning,status:runnerLabels[state.phase]||planning.status};
  return planning;
 }

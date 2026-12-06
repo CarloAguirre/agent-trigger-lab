@@ -162,7 +162,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
    let localEvidence:import('@agent/contracts').LocalCdEvidence|undefined;
    if(localCd){
     const result=localCd.check({projectId:id,executionId:s.executionId,proposalHash:s.proposalHash,activityId:s.activityId,repository:s.repository,branch:s.branch,commit:head,runId,expiresAt:s.expiresAt});
-    if(result.phase==='UNAVAILABLE'){await finish(observed,'BLOCKED',{message:'CD local no disponible o vencido; no se habilita otra actividad.'});return}
+    if(result.phase==='UNAVAILABLE'){await finish(observed,'BLOCKED',{conclusion:'success',message:'CD local no disponible o vencido; no se habilita otra actividad.'});return}
     if(result.phase==='PENDING'){
      const waitingLocal=observed.message==='CI aprobado; esperando validación CD local.'?observed:await move(observed,'WAITING_CI',{message:'CI aprobado; esperando validación CD local.',conclusion:'success'});
      await publishView(waitingLocal,p);schedule(id);return;

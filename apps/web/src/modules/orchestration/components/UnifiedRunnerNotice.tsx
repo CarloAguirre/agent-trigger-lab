@@ -19,6 +19,9 @@ export function UnifiedRunnerNotice({runner:r}:{runner:RunnerView}){
    {s.phase==='INTERRUPTED'&&<p>La sesión anterior no se recupera. Reanudar prepara una nueva autorización conservando el plan y la rama. Antes de hacerlo, comprueba que no haya un turno anterior todavía en curso.</p>}
    {s.commit&&<p>Commit observado: <a href={'https://github.com/'+s.repository+'/commit/'+s.commit} target="_blank" rel="noreferrer"><code>{s.commit.slice(0,7)}</code></a></p>}
    {s.runId&&<p>CI: <a href={'https://github.com/'+s.repository+'/actions/runs/'+s.runId} target="_blank" rel="noreferrer">{s.runId}</a> · {s.conclusion||'En verificación'}</p>}
+   {s.localCd===null&&s.conclusion==='success'&&s.phase==='WAITING_CI'&&<p>CD local: esperando sincronización y pruebas de VS Code.</p>}
+   {s.localCd&&<><p>CD local: {s.localCd.status==='PASS'?'Aprobado':'Fallido'} · SHA <code>{s.localCd.commit.slice(0,7)}</code></p><ul>{s.localCd.steps.map(step=><li key={step.name}>{step.name}: {step.exitCode===0?'PASS':'FAIL'} · {step.durationMs} ms</li>)}</ul></>}
+   {s.history?.some(h=>h.localCd)&&<p>Actividades con CD local aprobado: {s.history.filter(h=>h.localCd?.status==='PASS').length}.</p>}
    <p>Actividades con CI aprobado: {s.history?.filter(h=>h.conclusion==='success').length??0}.</p>
   </>}
   {r.error&&<p className="inline-error" role="alert">No se confirmó la lectura actual del runner. Se muestra la última evidencia disponible.</p>}

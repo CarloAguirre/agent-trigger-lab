@@ -10,7 +10,7 @@ import type {createActivityBridge} from '../execution/activity-bridge.mjs';
 import {record} from '../../shared/security/tickets.mjs';
 import type {UnifiedLinkClient} from './unified-link-client.mjs';
 export const unifiedWorkspaceUri='ui://widget/agent-control-workspace-v81.html';
-export const unifiedExecutionUri='ui://widget/agent-control-execution-v81-r2.html';
+export const unifiedExecutionUri='ui://widget/agent-control-execution-v81-r3.html';
 const idSchema={type:'string',pattern:'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'};
 const secretSchema={type:'string',pattern:'^[a-f0-9]{64}$'};
 const outputSchema={type:'object',properties:{launchId:idSchema,projectId:idSchema,phase:{type:'string',enum:['WAITING_LINK','LINKED','PLAN_VALIDATED','RUNNING','PAUSED','STOPPED','EXPIRED']},version:{type:'integer',minimum:0},expiresAt:{type:'integer'},proposalHash:{anyOf:[secretSchema,{type:'null'}]}},required:['launchId','projectId','phase','version','expiresAt','proposalHash'],additionalProperties:false};

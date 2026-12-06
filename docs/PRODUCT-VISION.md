@@ -98,3 +98,7 @@ Prioridad inmediata v7.3: sesión integrada Desktop sin transporte recurrente de
 | L4 — Promoción DEV/QA | Checkpoints, aceptación, PR y checks del código integrado | CI + validación local + política/aceptación; PR protegido, validación del resultado combinado; no liberar dependencias prematuramente |
 
 Los hitos L1–L4 son propuestas, no capacidades ya validadas. L0–L4 describen el comportamiento futuro del producto. Durante v8.0 se mantiene el proceso colaborativo actual: publicar incrementos en la rama aislada, comunicar el SHA y el estado observado de CI, entregar comandos de integración local y recibir resultados del usuario. No se obliga al usuario a consultar periódicamente si el CI terminó ni se cambia el workflow actual. Mantener documentación, revisión humana y pruebas de seguridad como condiciones de avance.
+
+### Cierre de la base backend v8.0 — 2026-12-06
+
+La base nativa local NestJS/PostgreSQL se considera completa para el alcance de la refactorización, con evidencia de 154/154 pruebas locales y Linux CI 47654551440, auditoría 3 full / 0 runtime y deuda explícita en [V8_BACKEND_CLOSURE.md](V8_BACKEND_CLOSURE.md). No equivale a completar v8.0, retirar todo JavaScript, validar ejecución distribuida ni desplegar. Siguiente: migración React TSX incremental (49), después MCP y contratos compartidos restantes, aceptación integrada de v8.0 y luego ACC Local Execution & Integration L0–L4 antes de multiagente. Se conserva el workflow colaborativo vigente, las autorizaciones humanas, la rama aislada y los controles CI.

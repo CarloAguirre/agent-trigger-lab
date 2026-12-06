@@ -10,6 +10,7 @@ import {CurrentExecutionStateRepository} from '../modules/orchestration/reposito
 import {PostgresIntegrationStore} from '../modules/integrations/repositories/postgres-integration.store.js';
 import {PostgresPlannerStore} from '../modules/planning/repositories/postgres-planner.store.js';
 import {PostgresRunnerStore,PostgresPilotRunnerStore} from '../modules/orchestration/repositories/postgres-runner.store.js';
+import {PostgresUnifiedLaunchStore} from '../modules/orchestration/repositories/postgres-unified-launch.store.js';
 import {createRunner} from '../modules/orchestration/services/pilot-runner.js';
 import {createProjectRunner} from '../modules/orchestration/services/general-runner.js';
 import {createPlanningChannel,callBridge} from '../modules/planning/services/planning-channel.js';
@@ -30,6 +31,7 @@ export async function createPostgresRuntime(options:Options){
   const planner=new PostgresPlannerStore(current,{...options.integrationOptions,generic:true});
   const rawActivity=options.runnerOptions?.bridge??createActivityBridge(),rawPlanning=options.planningBridge??callBridge;
   const owned=lease;
+  const unifiedLaunches=context.get(PostgresUnifiedLaunchStore);
   const activityBridge=async (data:Record<string,unknown>)=>{
    if(data.action==='start'||data.action==='session-reset')owned.assertOwned();
    return rawActivity(data);
@@ -45,6 +47,8 @@ export async function createPostgresRuntime(options:Options){
   }
   // Recover only after exclusive ownership. No restoration of sessions,
   // tickets, timers or turns. Every project must have a valid current pointer.
+  owned.assertOwned();
+  await unifiedLaunches.revokeActive();
   for(const {id} of await projects.list()){
    await current.get(id);
    await revoke(id);
@@ -67,6 +71,7 @@ export async function createPostgresRuntime(options:Options){
      // Wait for both engines before releasing the shared database lease.
      if(outcomes.some(x=>x.status==='rejected'))throw Error('Runner shutdown not confirmed');
      owned.assertOwned();
+     await unifiedLaunches.revokeActive();
      for(const {id} of await projects.list())await revoke(id);
     }finally{try{await owned.release();}finally{await context.close();}}
    })();

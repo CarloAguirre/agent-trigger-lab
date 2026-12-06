@@ -2,7 +2,7 @@ import {Injectable} from '@nestjs/common';
 import {InjectDataSource} from '@nestjs/typeorm';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {DataSource,EntityManager} from 'typeorm';
+import {DataSource,EntityManager,In} from 'typeorm';
 import type {UnifiedLaunchPhase} from '@agent/contracts';
 import {exact} from '@agent/contracts/planning';
 import {UnifiedLaunchEntity,UnifiedLaunchEventEntity} from '../entities/unified-launch.entity.js';
@@ -55,6 +55,22 @@ export class PostgresUnifiedLaunchStore implements UnifiedLaunchStore{
   const row=await this.db.manager.findOneBy(UnifiedLaunchEntity,{id});
   return row?decode(row):null;
  }
+ // Called during runtime recovery/shutdown only after exclusive ownership.
+ // Never restore a credential or infer that an external turn was cancelled.
+ async revokeActive():Promise<number>{
+  return this.db.transaction(async m=>{
+   const rows=await m.find(UnifiedLaunchEntity,{where:{phase:In(['WAITING_LINK','LINKED','PLAN_VALIDATED','RUNNING','PAUSED'] as UnifiedLaunchPhase[])}});
+   if(rows.length>1)throw Error('Multiple active unified launches');
+   if(!rows.length)return 0;
+   const old=decode(rows[0]);
+   const next:UnifiedLaunchRecord={...old,version:old.version+1,phase:'STOPPED',bootstrapDigest:null,sessionDigest:null};
+   const data=encode(next);
+   const result=await m.update(UnifiedLaunchEntity,{id:data.id,version:old.version},{version:data.version,phase:data.phase,recordJson:data.recordJson,recordHash:data.recordHash});
+   if(result.affected!==1)throw Error('Unified launch changed during recovery');
+   await this.event(m,next);
+   return 1;
+  });
+ }
  async compareAndSet(id:string,version:number,next:UnifiedLaunchRecord):Promise<boolean>{
   const data=encode(next);
   if(data.id!==id||data.version!==version+1)throw Error('Invalid launch transition version');
@@ -65,7 +81,7 @@ export class PostgresUnifiedLaunchStore implements UnifiedLaunchStore{
    if(!isDeepStrictEqual(old.grant,next.grant)||old.bootstrapExpiresAt!==next.bootstrapExpiresAt||
     !transitions[old.phase].includes(next.phase)||
     old.decision!==null&&!isDeepStrictEqual(old.decision,next.decision)||
-    old.phase!=='LINKED'&&!isDeepStrictEqual(old.decision,next.decision)||
+    !(old.phase==='LINKED'&&next.phase==='PLAN_VALIDATED')&&!isDeepStrictEqual(old.decision,next.decision)||
     old.phase!=='WAITING_LINK'&&!terminal(next.phase)&&old.sessionDigest!==next.sessionDigest)throw Error('Invalid launch transition');
    const result=await m.update(UnifiedLaunchEntity,{id,version},{version:data.version,phase:data.phase,recordJson:data.recordJson,recordHash:data.recordHash});
    if(result.affected!==1)return false;

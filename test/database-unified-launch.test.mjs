@@ -45,6 +45,12 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  assert.deepEqual((await db.manager.find(UnifiedLaunchEventEntity,{where:{launchId:launch},order:{version:'ASC'}})).map(e=>e.phase),['WAITING_LINK','LINKED','PLAN_VALIDATED','RUNNING','PAUSED','PLAN_VALIDATED','STOPPED']);
  await assert.rejects(()=>service.panelStatus(launch,session));
  const next=await service.issue(context,scope);assert.notEqual(next.status.launchId,launch);
- await service.stop(next.status.launchId);
+ const secondSession=await service.link(next.status.launchId,next.bootstrap);
+ const linkedRecord=await store.read(next.status.launchId);
+ await assert.rejects(()=>store.compareAndSet(next.status.launchId,linkedRecord.version,{...linkedRecord,version:linkedRecord.version+1,phase:'STOPPED',sessionDigest:null,decision:{proposalHash:hash(proposal),agentActivityIds:['a'],humanActivityIds:[]}}),/Invalid launch transition/);
+ assert.equal(await store.revokeActive(),1);
+ assert.equal(await store.revokeActive(),0);
+ assert.equal((await service.get(next.status.launchId)).phase,'STOPPED');
+ await assert.rejects(()=>service.panelStatus(next.status.launchId,secondSession.session));
  await assert.rejects(()=>db.undoLastMigration(),/evidence cannot be rolled back/);
 });

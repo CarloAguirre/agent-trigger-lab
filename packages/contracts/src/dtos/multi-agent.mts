@@ -81,3 +81,16 @@ export interface MultiIntegrationEvidence {
  localCd:import('./local-cd.mjs').LocalCdEvidence;
  integratedAt:number;
 }
+
+export interface MultiAgentBinding {
+ projectId:string;
+ executionId:string;
+ proposalHash:string;
+ repository:string;
+ agentId:string;
+ provider:AgentProviderKind;
+}
+export interface MultiAuthorizedActivity extends MultiAgentBinding {
+ lease:MultiLease;
+ activity:ScopedPlannedActivity;
+}

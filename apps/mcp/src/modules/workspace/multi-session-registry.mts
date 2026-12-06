@@ -1,0 +1,86 @@
+import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
+import {isRepository,isSha,validPaths,type MultiAgentBinding,type MultiAuthorizedActivity} from '@agent/contracts';
+const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
+const hex=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+const key=()=>randomBytes(32).toString('hex');
+const digest=(v:string)=>createHash('sha256').update(v).digest();
+const matches=(v:unknown,d:Buffer|undefined)=>hex(v)&&!!d&&timingSafeEqual(digest(v),d);
+function requireSession(condition:unknown):asserts condition{if(!condition)throw Error('Multi-agent session unavailable')}
+type Pending={context:MultiAuthorizedActivity;state:'READY'|'CLAIMING'|'CLAIMED'};
+type Session={id:string;binding:MultiAgentBinding;bootstrap?:Buffer;model?:Buffer;view?:Buffer;expiresAt:number;lastSeen:number;phase:'ISSUED'|'BOUND'|'REVOKED';pending?:Pending;used:Set<string>};
+function validBinding(b:MultiAgentBinding){
+ return uuid(b.projectId)&&uuid(b.executionId)&&hex(b.proposalHash)&&isRepository(b.repository)&&typeof b.agentId==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(b.agentId)&&['chatgpt','claude','codex'].includes(b.provider)&&Object.keys(b).length===6;
+}
+function sameRun(a:MultiAgentBinding,b:MultiAgentBinding){return a.projectId===b.projectId&&a.executionId===b.executionId&&a.proposalHash===b.proposalHash&&a.repository===b.repository}
+function sameBinding(a:MultiAgentBinding,b:MultiAgentBinding){return sameRun(a,b)&&a.agentId===b.agentId&&a.provider===b.provider}
+function validContext(c:MultiAuthorizedActivity,b:MultiAgentBinding,now:number,sessionExpiry:number){
+ const l=c.lease,a=c.activity;
+ const branch='experiment/activity-'+b.projectId+'/'+createHash('sha256').update(a.id).digest('hex')+'/'+l.attempt;
+ return sameBinding(c,b)&&uuid(l.leaseId)&&l.agentId===b.agentId&&l.activityId===a.id&&Number.isSafeInteger(l.attempt)&&l.attempt>0&&isSha(l.baseSha)&&l.branch===branch&&Number.isSafeInteger(l.expiresAt)&&l.expiresAt>now&&l.expiresAt<=sessionExpiry&&a.mode==='AGENT'&&!a.blockers.length&&validPaths(a.paths);
+}
+/** Runtime-only registry, not a public tool. The trusted coordinator must issue
+ * each bootstrap, attach persisted reservations, and durably claim the lease.
+ * No shared model/view keys and no restoration of live credentials on restart.
+ */
+export function createMultiSessionRegistry({now=Date.now,maxConcurrent=2,heartbeatMs=30000}:{now?:()=>number;maxConcurrent?:1|2;heartbeatMs?:number}={}){
+ const sessions=new Map<string,Session>();let closed=false;
+ requireSession((maxConcurrent===1||maxConcurrent===2)&&Number.isSafeInteger(heartbeatMs)&&heartbeatMs>0&&heartbeatMs<=120000);
+ function live(s:Session){return !closed&&s.phase==='BOUND'&&now()<s.expiresAt&&now()-s.lastSeen<=heartbeatMs}
+ function revoke(s:Session){s.phase='REVOKED';delete s.bootstrap;delete s.model;delete s.view;delete s.pending}
+ function expire(){
+  const lost=[...sessions.values()].filter(s=>s.phase==='ISSUED'?now()>=s.expiresAt:s.phase==='BOUND'&&!live(s));
+  // A lost session invalidates further dispatch across the execution. The
+  // coordinator must reconcile already delivered work before issuing new grants.
+  if(lost.length){for(const s of sessions.values())revoke(s);closed=true}
+  return lost.map(s=>({sessionId:s.id,agentId:s.binding.agentId,executionId:s.binding.executionId}));
+ }
+ function issue(binding:MultiAgentBinding,expiresAt:number){
+  expire();requireSession(!closed&&validBinding(binding)&&Number.isSafeInteger(expiresAt)&&expiresAt>now()&&expiresAt<=now()+3600000);
+  const existing=[...sessions.values()];
+  requireSession(existing.length<maxConcurrent&&existing.every(s=>sameRun(s.binding,binding)&&s.binding.agentId!==binding.agentId));
+  const bootstrap=key(),id=randomUUID();
+  sessions.set(id,{id,binding:structuredClone(binding),bootstrap:digest(bootstrap),expiresAt,lastSeen:now(),phase:'ISSUED',used:new Set()});
+  return {sessionId:id,bootstrap};
+ }
+ function bind(id:string,bootstrap:unknown){
+  expire();const s=sessions.get(id);requireSession(s&&s.phase==='ISSUED'&&matches(bootstrap,s.bootstrap));
+  const modelKey=key(),viewKey=key();
+  s.phase='BOUND';delete s.bootstrap;s.model=digest(modelKey);s.view=digest(viewKey);s.lastSeen=now();
+  return {sessionId:id,modelKey,viewKey,binding:structuredClone(s.binding)};
+ }
+ function session(id:string,credential:unknown,kind:'model'|'view'){
+  expire();const s=sessions.get(id);requireSession(s&&live(s)&&matches(credential,s[kind]));return s;
+ }
+ function attach(id:string,context:MultiAuthorizedActivity){
+  expire();const s=sessions.get(id);
+  requireSession(s&&live(s)&&!s.pending&&!s.used.has(context.lease.leaseId)&&validContext(context,s.binding,now(),s.expiresAt));
+  requireSession(![...sessions.values()].some(x=>x.pending&&(x.pending.context.lease.leaseId===context.lease.leaseId||x.pending.context.lease.activityId===context.lease.activityId)));
+  s.pending={context:structuredClone(context),state:'READY'};
+ }
+ function heartbeat(id:string,viewKey:unknown){
+  const s=session(id,viewKey,'view');s.lastSeen=now();
+  return {agentId:s.binding.agentId,phase:s.pending?.state??'IDLE',activityId:s.pending?.context.activity.id??null};
+ }
+ async function claim(id:string,modelKey:unknown,commitClaim:(context:MultiAuthorizedActivity)=>Promise<boolean>){
+  const s=session(id,modelKey,'model'),p=s.pending;
+  requireSession(p&&p.state==='READY'&&now()<p.context.lease.expiresAt);
+  p.state='CLAIMING';
+  try{
+   // Do not return a context until the backend has committed its claim CAS.
+   requireSession(await commitClaim(structuredClone(p.context)));
+   requireSession(live(s)&&s.pending===p&&now()<p.context.lease.expiresAt);
+   p.state='CLAIMED';s.used.add(p.context.lease.leaseId);
+   return structuredClone(p.context);
+  }catch{
+   // Ambiguous backend outcome: all further dispatch is fenced.
+   stop();throw Error('Multi-agent claim not confirmed; reconciliation required');
+  }
+ }
+ function complete(id:string,leaseId:string){
+  expire();const s=sessions.get(id);requireSession(s&&live(s)&&s.pending?.state==='CLAIMED'&&s.pending.context.lease.leaseId===leaseId&&now()<s.pending.context.lease.expiresAt);
+  delete s.pending;
+ }
+ function stop(){closed=true;for(const s of sessions.values())revoke(s)}
+ function status(){expire();return [...sessions.values()].map(s=>({sessionId:s.id,agentId:s.binding.agentId,provider:s.binding.provider,phase:s.phase,activityId:s.pending?.context.activity.id??null}))}
+ return {issue,bind,attach,heartbeat,claim,complete,expire,stop,status};
+}

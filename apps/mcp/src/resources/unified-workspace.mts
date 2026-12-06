@@ -5,11 +5,12 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
 </style></head><body><header><strong>Agent Control Center</strong><p class="muted">Workspace Desktop · v8.1</p></header><main><h2>Preparando entorno de trabajo</h2><div class="card"><p id="status" role="status"><span class="loader" aria-hidden="true"></span>Esperando vinculación segura…</p><p id="detail" class="muted">No necesitas introducir otro código.</p></div><div class="card"><strong>Roadmap</strong><p class="muted">Las actividades aparecerán cuando el plan esté validado y conectado al motor de ejecución.</p></div></main><script>
 (()=>{
 const status=document.getElementById('status'),detail=document.getElementById('detail');
-let ready=false,view=null,closed=false,seq=10,pending=null,timer=null,timeout=null,bootTimeout=null,version=-1;
+let ready=false,view=null,closed=false,seq=10,pending=null,timer=null,timeout=null,bootTimeout=null,hydrationTimer=null,version=-1;
+let preloadMeta=null,preloadOutput=null;
 const post=m=>window.parent.postMessage({jsonrpc:'2.0',...m},'*');
 const idOk=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
 const keyOk=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
-function halt(message){closed=true;view=null;pending=null;clearTimeout(timer);clearTimeout(timeout);clearTimeout(bootTimeout);status.textContent=message;detail.textContent='Consulta ACC. No se reintentará automáticamente.'}
+function halt(message){closed=true;view=null;pending=null;clearTimeout(timer);clearTimeout(timeout);clearTimeout(bootTimeout);clearTimeout(hydrationTimer);preloadMeta=null;preloadOutput=null;status.textContent=message;detail.textContent='Consulta ACC. No se reintentará automáticamente.'}
 function show(s){
  if(!view||!s||s.launchId!==view.launchId||!Number.isSafeInteger(s.version)||s.version<version||!Number.isSafeInteger(s.expiresAt)||Date.now()>=s.expiresAt||!['LINKED','PLAN_VALIDATED','RUNNING','PAUSED'].includes(s.phase)){halt('Vinculación no disponible.');return}
  version=s.version;
@@ -19,29 +20,54 @@ function show(s){
 function schedule(){if(!ready||!view||closed||pending)return;clearTimeout(timer);timer=setTimeout(()=>{if(closed||!view)return;pending=++seq;timeout=setTimeout(()=>halt('Sin respuesta del host.'),15000);post({id:pending,method:'tools/call',params:{name:'get_unified_workspace_status_v81',arguments:{launchId:view.launchId,viewKey:view.viewKey}}})},5000)}
 function accept(result){
  const meta=result?._meta?.unifiedView,s=result?.structuredContent;
- if(closed||view||!meta||!idOk(meta.launchId)||!keyOk(meta.viewKey)||s?.launchId!==meta.launchId||!['LINKED','PLAN_VALIDATED'].includes(s.phase))return;
- view={launchId:meta.launchId,viewKey:meta.viewKey};clearTimeout(bootTimeout);show(s);schedule();
+ if(closed||view||!meta||!idOk(meta.launchId)||!keyOk(meta.viewKey)||s?.launchId!==meta.launchId||!idOk(s.projectId)||!Number.isSafeInteger(s.version)||s.version<0||!Number.isSafeInteger(s.expiresAt)||Date.now()>=s.expiresAt||!['LINKED','PLAN_VALIDATED','RUNNING','PAUSED'].includes(s.phase))return;
+ view={launchId:meta.launchId,viewKey:meta.viewKey};clearTimeout(bootTimeout);clearTimeout(hydrationTimer);preloadMeta=null;preloadOutput=null;show(s);schedule();
+}
+// Host globals can arrive in separate notifications or inside the canonical
+// MCP result envelopes. Never derive a capability from a project id or tool
+// input; a valid, private viewKey and matching status are both required.
+function envelopes(value){
+ const out=[],queue=[value],seen=new Set();
+ while(queue.length&&out.length<24){
+  const v=queue.shift();
+  if(!v||typeof v!=='object'||seen.has(v))continue;
+  seen.add(v);out.push(v);
+  for(const k of ['call_tool_result','mcp_tool_result','result','_meta','structuredContent'])if(v[k]&&typeof v[k]==='object')queue.push(v[k]);
+ }
+ return out;
+}
+function hydrate(globals){
+ if(closed||view||!globals)return;
+ if(globals.toolResponseMetadata!==undefined&&globals.toolResponseMetadata!==null)preloadMeta=globals.toolResponseMetadata;
+ if(globals.toolOutput!==undefined&&globals.toolOutput!==null)preloadOutput=globals.toolOutput;
+ const all=[...envelopes(preloadMeta),...envelopes(preloadOutput)];
+ const metas=all.filter(v=>idOk(v.unifiedView?.launchId)&&keyOk(v.unifiedView?.viewKey));
+ const statuses=all.filter(v=>idOk(v.launchId)&&idOk(v.projectId)&&Number.isSafeInteger(v.version)).sort((a,b)=>b.version-a.version);
+ for(const m of metas)for(const state of statuses){
+  accept({_meta:m,structuredContent:state});
+  if(view||closed)return;
+ }
+}
+function checkHydration(){
+ if(closed||view)return;
+ hydrate(window.openai);
+ if(!closed&&!view)hydrationTimer=setTimeout(checkHydration,250);
 }
 window.addEventListener('message',e=>{
  if(e.source!==window.parent||e.data?.jsonrpc!=='2.0')return;
  const m=e.data;
  if(m.method==='ui/resource-teardown'){halt('Workspace cerrado.');if(m.id!==undefined)post({id:m.id,result:{}});return}
- if(m.id===1&&!ready){if(m.error||!m.result){halt('Inicialización rechazada.');return}ready=true;post({method:'ui/notifications/initialized',params:{}});schedule();return}
- if(m.method==='ui/notifications/tool-result'){accept(m.params);return}
+ if(m.id===1&&!ready){if(m.error||!m.result){halt('Inicialización rechazada.');return}ready=true;post({method:'ui/notifications/initialized',params:{}});hydrate(window.openai);schedule();return}
+ if(m.method==='ui/notifications/tool-result'){accept(m.params);if(!view)hydrate({toolResponseMetadata:m.params,toolOutput:m.params?.structuredContent});return}
  if(pending!==null&&m.id===pending){pending=null;clearTimeout(timeout);if(m.error||m.result?.isError){halt('Sesión no disponible.');return}show(m.result?.structuredContent);schedule()}
 });
 window.addEventListener('pagehide',()=>halt('Workspace cerrado.'));
 post({id:1,method:'ui/initialize',params:{appInfo:{name:'agent-control-workspace',version:'8.1.0'},appCapabilities:{},protocolVersion:'2026-01-26'}});
-// Compatibility fallback for ChatGPT hosts that preload tool results.
-function hydrate(globals){
- const preload=globals?.toolResponseMetadata,output=globals?.toolOutput;
- for(const envelope of [preload,preload?.call_tool_result,preload?.mcp_tool_result]){
-  if(envelope)accept({...envelope,_meta:envelope._meta??envelope,structuredContent:envelope.structuredContent??output});
- }
-}
+// Bounded, local-only hydration checks. No tool invocation until the host
+// provides the matching private capability. No automatic re-link.
 bootTimeout=setTimeout(()=>{if(!view)halt('El host no entregó la vinculación del workspace.')},30000);
-window.addEventListener('openai:set_globals',e=>hydrate(e.detail?.globals));
-hydrate(window.openai);
+window.addEventListener('openai:set_globals',e=>{hydrate(window.openai);hydrate(e.detail?.globals)});
+checkHydration();
 })();
 </script></body></html>`;
 const executionHtml=html

@@ -18,6 +18,11 @@ test('Unified planning preview is explicit and the private process key is not fo
  assert.match(page,/usePlanningChannel\(p,planner,!unifiedPreviewEnabled\)/);
  assert.match(page,/canPrepareUnifiedLaunch\(planner.state\)&&runner.state===null/);
  assert.match(page,/!preview&&<><RunnerNotice/);
+ assert.match(page,/preview&&<UnifiedRunnerNotice runner=\{runner\}/);
+ assert.match(page,/canResumeUnifiedRunner\(runner.state.phase\)/);
+ const notice=read('apps/web/src/modules/orchestration/components/UnifiedRunnerNotice.tsx');
+ assert.match(notice,/readObservation\(s\?\.contextObservation\)/);
+ assert.match(notice,/Recuperar contexto no confirma cambios de código/);
  assert.match(read('apps/api/src/bootstrap.ts'),/previewOnly\?\{dispatch:rejectLegacy,sync:rejectLegacy\}/);
  assert.match(read('apps/api/src/modules/orchestration/orchestration.service.ts'),/this.port.previewOnly&&action!=='stop'/);
  const component=read('apps/web/src/modules/orchestration/components/UnifiedLaunchControls.tsx');

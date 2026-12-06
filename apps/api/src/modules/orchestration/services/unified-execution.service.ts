@@ -22,9 +22,10 @@ export function createUnifiedExecutionService(d:Dependencies){
  let starting:string|null=null;
  let cancelled=false;
  const reconcilingLaunches=new Set<string>();
+ const ending=new Map<string,Promise<UnifiedLaunchStatus>>();
  const unavailable=():never=>{throw Error('Ejecución unificada no disponible')};
  async function start(id:string,session:string):Promise<UnifiedExecutionStart>{
-  if(starting)return unavailable();
+  if(starting||ending.size)return unavailable();
   starting=id;cancelled=false;
   let projectId:string|undefined,runnerInvoked=false;
   const check=()=>{d.assertOwned();if(cancelled)unavailable()};
@@ -62,7 +63,11 @@ export function createUnifiedExecutionService(d:Dependencies){
    throw e;
   }finally{starting=null;cancelled=false}
  }
- async function stop(id:string):Promise<UnifiedLaunchStatus>{
+ function stop(id:string):Promise<UnifiedLaunchStatus>{
+  const existing=ending.get(id);if(existing)return existing;
+  const task=stopInternal(id).finally(()=>{ending.delete(id)});ending.set(id,task);return task;
+ }
+ async function stopInternal(id:string):Promise<UnifiedLaunchStatus>{
   if(starting===id)cancelled=true;
   const record=await d.read(id);
   reconcilingLaunches.delete(id);

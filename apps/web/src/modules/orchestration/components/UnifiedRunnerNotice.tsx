@@ -1,0 +1,26 @@
+import React from 'react';
+import type {RunnerView} from '../hooks/useRunner';
+import {readObservation,runnerLabels} from '../domain/runner-view';
+
+// A durable runner projection is not evidence of a running model turn.
+// Separate authorization, delivery, remote commit and CI explicitly.
+export function UnifiedRunnerNotice({runner:r}:{runner:RunnerView}){
+ const s=r.state;
+ if(!s&&!r.error)return null;
+ const liveObservation=readObservation(r.sessionInfo?.contextObservation);
+ const observation=liveObservation??readObservation(s?.contextObservation);
+ return <div className="callout" role="status">
+  <strong>{s?runnerLabels[s.phase]:'Estado de ejecución no disponible'}</strong>
+  {s&&<><p>{s.wbs||s.next?.wbs||'Proyecto'} · {s.title||s.next?.title||'Ejecución'} · <code>{s.branch}</code></p>
+   {s.message&&<p>{s.message}</p>}
+   <p>Sesión MCP: {r.session}{r.sessionInfo?.reason?' · '+r.sessionInfo.reason:''}</p>
+   {observation&&<p>{liveObservation?'Sesión consultada':'Última sesión registrada'}: {observation.requests} solicitudes emitidas, {observation.claimed} contextos recuperados. Recuperar contexto no confirma cambios de código.</p>}
+   {s.phase==='WAITING_COMMIT'&&<p>{s.reconcileOnly?'Verificando commit existente, sin emitir otro trabajo.':observation&&liveObservation&&observation.claimed>0?'Contexto entregado a ChatGPT. Esperando un commit verificable.':'Esperando entrega de actividad y commit. No se ha confirmado desarrollo.'}</p>}
+   {s.phase==='INTERRUPTED'&&<p>La sesión anterior no se recupera. Reanudar prepara una nueva autorización conservando el plan y la rama. Antes de hacerlo, comprueba que no haya un turno anterior todavía en curso.</p>}
+   {s.commit&&<p>Commit observado: <a href={'https://github.com/'+s.repository+'/commit/'+s.commit} target="_blank" rel="noreferrer"><code>{s.commit.slice(0,7)}</code></a></p>}
+   {s.runId&&<p>CI: <a href={'https://github.com/'+s.repository+'/actions/runs/'+s.runId} target="_blank" rel="noreferrer">{s.runId}</a> · {s.conclusion||'En verificación'}</p>}
+   <p>Actividades con CI aprobado: {s.history?.filter(h=>h.conclusion==='success').length??0}.</p>
+  </>}
+  {r.error&&<p className="inline-error" role="alert">No se confirmó la lectura actual del runner. Se muestra la última evidencia disponible.</p>}
+ </div>;
+}

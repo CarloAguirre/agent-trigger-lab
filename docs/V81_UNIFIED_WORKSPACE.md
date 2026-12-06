@@ -113,3 +113,7 @@ Reuse the exact promoted plan revision and prior execution-authorized grant with
 ## 81.5b — Recovery evidence and CI correction
 
 81.5a first CI failed two TypeScript checks because the shared runner port returns RunnerState rather than GeneralRunnerState. The review fence now accepts that base projection and checks schema 2 explicitly. Preserve whitelisted context-observation counters at graceful shutdown before revocation. Old terminal launch Stop/expiry cannot revoke a successor. Do not stop a recovered live runner during transient NEXT_READY; reconcile-only NEXT_READY is final for that authorization. PostgreSQL test covers absence of runner, interrupted durable state, concurrent recovery grants, consumed bootstrap, unchanged plan/current execution, revoked predecessor and configuration fence. Synthetic integration exercises existing commit reconciliation without duplicate dispatch and shutdown evidence. CI pending.
+
+## 81.5c — Explicit runner and delivery status
+
+Expose the existing runner phase, session status, last non-secret observation counters, commit and CI evidence in the unified web page; do not confuse claim with active programming. Remove irrelevant existing-plan warning while a launch is active. Coalesce concurrent Stop calls and block new coordinator start until the previous revocation finishes. No additional approvals, route, schema or repository permissions. Tests assert source boundary and diagnostics. Live Desktop still needs acceptance; a fresh Play after interruption requires the earlier model turn to have ended.

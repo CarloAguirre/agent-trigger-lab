@@ -1,0 +1,5 @@
+import React from 'react';
+import {Empty,Badge} from '../../../shared/components';
+import type {LegacyTaskSummary} from '../types';
+const phase:Record<string,string>={WAITING_CI:'Esperando CI',FAILURE_DETECTED:'Fallo detectado',ANALYSIS_REQUESTED:'Análisis solicitado',AWAITING_APPROVAL:'Por aprobar',APPLYING:'Aplicando',PATCH_APPLIED:'Parche publicado',VERIFYING:'Verificando',COMPLETED:'Completada',STOPPED:'Detenida'};
+export function TaskTable({tasks}:{tasks:LegacyTaskSummary[]}){return tasks.length?<div className="table-wrap"><table><thead><tr><th>Tarea</th><th>Estado</th><th>Rama</th><th>QA</th></tr></thead><tbody>{tasks.map(t=><tr key={t.task.id}><td><strong>{t.task.id}</strong><span className="muted">{t.objective}</span></td><td><Badge tone={t.phase==='COMPLETED'?'good':t.phase==='AWAITING_APPROVAL'?'warn':''}>{phase[t.phase]||t.phase}</Badge></td><td><code>{t.task.branch}</code></td><td>{t.verification?t.verification.pass+'/'+t.verification.tests:t.failure?t.failure.pass+'/'+t.failure.tests:'—'}</td></tr>)}</tbody></table></div>:<Empty title="Sin tareas históricas">No hay registros locales.</Empty>}

@@ -6,6 +6,6 @@ test('Typed roadmap remains bundled for the MCP host and keeps snapshot scope bi
  const read=name=>readFileSync(new URL('../apps/web/src/'+name,import.meta.url),'utf8');
  assert.match(read('Projects.jsx'),/from '\.\/Projects\.tsx'/);
  assert.match(read('workspace-roadmap.jsx'),/import '\.\/workspace-roadmap\.tsx'/);
- assert.match(read('workspace-roadmap.tsx'),/details\.projectId===view\.projectId&&details\.proposalHash===view\.proposalHash&&details\.repository===view\.repository/);
+ assert.match(read('modules/workspace/domain/snapshots.ts'),/details\.projectId===view\.projectId&&details\.proposalHash===view\.proposalHash&&details\.repository===view\.repository/);
  assert.ok(workspaceReactBundle().includes('renderWorkspaceRoadmap'));
 });

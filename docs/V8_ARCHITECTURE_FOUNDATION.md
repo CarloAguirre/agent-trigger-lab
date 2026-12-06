@@ -346,3 +346,7 @@ Separate planner/channel hooks, endpoint service and projections from visual con
 ### Increment 62 — Orchestration and launch responsibilities
 
 Separate runner hook, endpoint service, action types and projections from visual notices. Extract human-resolution and dependency review controls, context observation/handoff, shared copy field and launch modal; keep existing polling, lock identity, confirmations and authorization handling. Move presentation-only feature flag to config. Legacy paths forward to native modules. No changes to backend execution or permission policies. Batch validation pending.
+
+### Increment 63 — Application, authentication, legacy and workspace modules
+
+Move App composition, navigation/layout, refresh state, legacy task view/service and local session gate/hook/service into real modules. Keep main.tsx as bootstrap only. Extract shared workspace detail modal, roadmap and scoped snapshot store; MCP builds the native workspace entry directly. Add snapshot behavior regression. Preserve read-only Desktop bundle's pure planning projection import; do not pull HTTP/session or application state into that bundle. Keep CSS in original paths because the legacy API serves the raw style/session assets. No backend, dependency, lock, permission or DB changes. Batch validation pending.

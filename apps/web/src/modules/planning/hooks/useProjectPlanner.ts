@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import type {ProjectDetail,PlannerState,Integrations,PlanReview} from '@agent/contracts';
 import {getPlanner,preparePlan,submitProposal,approvePlan} from '../services/planning.service';
-import {getIntegrations} from '../../integrations/services/integrations.service';
+import {getIntegrations} from '../../integrations/services';
 import {phaseLabel,isCurrentPlan} from '../domain/plan-view';
 type PlannerAction=['context',Record<string,never>]|['proposal',unknown]|['approve',PlanReview];
 const errorMessage=(error:unknown)=>error instanceof Error?error.message:String(error);

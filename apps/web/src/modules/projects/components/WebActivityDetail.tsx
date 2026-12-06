@@ -4,7 +4,7 @@ import type {ProjectPlanner} from '../../planning';
 import type {RunnerView} from '../../orchestration';
 import {activityExecution} from '../../orchestration';
 import {roadmapActivity} from '../../planning';
-import {ActivityDetailModal} from '../../../ActivityDetailModal';
+import {ActivityDetailModal} from '../../workspace';
 export function WebActivityDetail({activity,planner,runner,onClose}:{activity:ProjectActivity;planner:ProjectPlanner;runner:RunnerView;onClose:()=>void}){
  const detail=roadmapActivity(activity,planner.state,planner.current),approved=planner.current?planner.state?.plan:undefined;
  const index=approved?.activities.findIndex(a=>a.id===activity.id)??-1;

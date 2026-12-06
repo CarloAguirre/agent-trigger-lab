@@ -1,5 +1,5 @@
 import type {Activity,RunnerState,RunnerSessionInfo,PilotCompletedActivity,PilotRunnerState,GeneralRunnerState,PilotReviewCandidate} from '@agent/contracts';
-import type {RoadmapProjection} from '../../planning/domain/plan-view';
+import type {RoadmapProjection} from '../../planning/projections';
 
 export interface RunnerViewState extends RunnerState {
  activityId?:string;wbs?:string;title?:string;message?:string|null;

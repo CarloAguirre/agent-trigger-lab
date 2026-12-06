@@ -1,10 +1,15 @@
-name: Lab CI
-on: [push, pull_request, workflow_dispatch]
+name: React TSX candidate (experimental)
+on:
+  push:
+    branches: [experiment/v8-react-types]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   test:
+    if: github.ref == 'refs/heads/experiment/v8-react-types'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:16
@@ -24,13 +29,21 @@ jobs:
       ACC_REQUIRE_DB_TESTS: '1'
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Generate exact React type candidate
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-dev --save-exact -w @agent/web @types/react@19.2.7 @types/react-dom@19.2.3
+      - name: Verify only development type entries changed
+        run: node scripts/review-react-types-candidate.mjs
       - name: Verify portable lockfile
         run: npm run lock:check
       - name: Install locked dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify React type resolution
+        run: npm ls -w @agent/web react react-dom @types/react @types/react-dom typescript
       - name: Typecheck shared contract client and build React UI
         run: npm run build
       - name: Test
@@ -59,8 +72,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ci-report
+          name: react-types-candidate-evidence
           path: |
             reports/ci-report.json
             reports/npm-audit-all.json
             reports/npm-audit-runtime.json
+            reports/react-types-diff.json
+            package-lock.json
+            apps/web/package.json
+            apps/web/tsconfig.json

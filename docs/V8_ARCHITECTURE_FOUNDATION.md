@@ -223,3 +223,7 @@ Based on the user's full/runtime npm audit reports, pin Vite 6.4.6 in root and W
 ### Increment 38 — Portable lockfile validation
 
 Confirmed post-remediation audit evidence: no high/critical entries, three moderate runtime entries in the TypeORM/glob/minimatch chain. The supplied local lock is Windows-specific and lacks Linux esbuild/Rollup optional packages. Add a standalone lockfile portability check and synthetic tests; do not version the incomplete lock or change the CI install mode yet. See DEPENDENCY_AUDIT.md. No runtime or permission changes.
+
+### Increment 39 — Reproducible dependency installation
+
+Track the reviewed portable npm v3 candidate and enforce npm run lock:check followed by npm ci in Linux CI, preserving ignore-scripts and mandatory PostgreSQL integration tests. The previous increment passed 139/139 locally and CI. Candidate static validation passed; effective Windows/Linux installations and audit evidence are pending on this increment. No dependency major upgrades, runtime behavior, database or permission changes. See DEPENDENCY_AUDIT.md.

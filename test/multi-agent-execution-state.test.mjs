@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {initialMultiExecution,reserveReady,advanceLease,fenceExecution,cancelReconciledLease,activityBranch,integrationBranch} from '../apps/api/dist/modules/multi-agent/domain/execution-state.js';
+const id='12345678-1234-1234-1234-123456789abc',sha='a'.repeat(40),hash='b'.repeat(64);
+const caps={readRepository:true,writeRepository:true,scopedContext:true,automaticContinuation:true,heartbeat:true,stopDispatch:true};
+const agents=['a','b'].map(id=>({id,provider:'chatgpt',state:'AVAILABLE',capabilities:caps}));
+const activities=['api','web'].map(id=>({id,paths:['src/'+id+'.ts'],dependencies:[],mode:'AGENT',blockers:[],objective:id,acceptance:['CI'],validation:'CI',principles:['prove-it-works']}));
+const plan={activities,order:activities.map(a=>a.id),agents};
+const initial=()=>initialMultiExecution(id,id,hash,sha,2);
+test('Reservation creates two unique leases at one integration SHA without mutating input',()=>{
+ const s=initial(),r=reserveReady(s,0,plan,1000,5000);
+ assert.equal(s.version,0);assert.equal(s.records.length,0);assert.equal(r.snapshot.version,2);
+ assert.equal(r.leases.length,2);assert.equal(new Set(r.leases.map(l=>l.branch)).size,2);
+ assert.ok(r.leases.every(l=>l.baseSha===sha&&l.expiresAt===6000));
+ assert.equal(reserveReady(r.snapshot,2,plan,1001,5000).leases.length,0);
+ assert.throws(()=>reserveReady(r.snapshot,0,plan,1001,5000),/Stale/);
+ assert.equal(integrationBranch(id),'experiment/integration-'+id);
+ assert.ok(!activityBranch(id,'../../main',1).includes('..'));
+});
+test('Lease identity, versions, order and serialized integration are enforced',()=>{
+ const r=reserveReady(initial(),0,plan,1000,5000),[a,b]=r.leases;let s=r.snapshot;
+ assert.throws(()=>advanceLease(s,s.version,a.leaseId,b.agentId,'DEVELOPING',1001),/unavailable/);
+ assert.throws(()=>advanceLease(s,s.version,a.leaseId,a.agentId,'PR_OPEN',1001),/transition/);
+ for(const l of [a,b])for(const phase of ['DEVELOPING','PR_OPEN','VERIFYING'])s=advanceLease(s,s.version,l.leaseId,l.agentId,phase,1001);
+ s=advanceLease(s,s.version,a.leaseId,a.agentId,'INTEGRATING',1002);
+ assert.throws(()=>advanceLease(s,s.version,b.leaseId,b.agentId,'INTEGRATING',1002),/busy/);
+ assert.throws(()=>advanceLease(s,s.version,b.leaseId,b.agentId,'INTEGRATING',6000),/unavailable/);
+});
+test('Expiry and stop fence all leases, retain locks, and reject stale claims',()=>{
+ const r=reserveReady(initial(),0,plan,1000,5000),[a]=r.leases,s=r.snapshot;
+ assert.throws(()=>reserveReady(s,s.version,plan,6000,5000),/Expired/);
+ assert.throws(()=>fenceExecution(s,s.version,1001),/No expired/);
+ const fenced=fenceExecution(s,s.version,6000);
+ assert.equal(fenced.phase,'RECONCILING');assert.equal(fenced.leases.length,2);
+ assert.ok(fenced.records.every(r=>r.phase==='RECONCILING'));
+ assert.throws(()=>advanceLease(fenced,fenced.version,a.leaseId,a.agentId,'DEVELOPING',6000),/not running/);
+ assert.throws(()=>reserveReady(fenced,fenced.version,plan,6000,5000),/not running/);
+ const cancelled=cancelReconciledLease(fenced,fenced.version,a.leaseId,6001);
+ assert.equal(cancelled.leases.length,1);assert.equal(cancelled.records.find(r=>r.activityId===a.activityId).phase,'CANCELLED');
+ assert.equal(fenceExecution(s,s.version,1001,true).phase,'STOPPED');
+});

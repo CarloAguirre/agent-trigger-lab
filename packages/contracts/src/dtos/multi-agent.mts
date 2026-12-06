@@ -35,3 +35,34 @@ export interface MultiAssignment {activityId:string;agentId:string;paths:string[
 export type MultiWaitReason='DEPENDENCIES'|'HUMAN'|'BLOCKER'|'PATH_CONFLICT'|'CAPACITY'|'NO_AGENT'|'RECONCILIATION'|'CANCELLED';
 export interface MultiWaiting {activityId:string;reason:MultiWaitReason;relatedIds:string[]}
 export interface MultiScheduleResult {assignments:MultiAssignment[];waiting:MultiWaiting[];activeCount:number;completed:boolean}
+
+/** Public lease identity is an audit correlation, not a bearer capability. */
+export interface MultiLease {
+ leaseId:string;
+ activityId:string;
+ agentId:string;
+ attempt:number;
+ baseSha:string;
+ branch:string;
+ expiresAt:number;
+}
+export interface MultiExecutionSnapshot {
+ schema:3;
+ projectId:string;
+ executionId:string;
+ proposalHash:string;
+ integrationSha:string;
+ phase:'RUNNING'|'STOPPED'|'RECONCILING'|'COMPLETED';
+ version:number;
+ maxConcurrent:1|2;
+ records:MultiActivityRecord[];
+ leases:MultiLease[];
+ audit:MultiAuditEvent[];
+}
+export interface MultiAuditEvent {
+ version:number;
+ at:number;
+ action:'RESERVE'|'CLAIM'|'PR_OPEN'|'VERIFYING'|'INTEGRATING'|'RECONCILE'|'INTEGRATED'|'CANCEL'|'STOP'|'HUMAN_ACCEPTED'|'RESUME';
+ activityId?:string;
+ leaseId?:string;
+}

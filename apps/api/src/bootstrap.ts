@@ -41,6 +41,8 @@ export async function createNestControl(options:Options={}){
  const integrations=pg?.integrations??createIntegrations(stateRoot,options.integrationOptions);
  const planner=pg?.planner??createPlanner(stateRoot,{...options.integrationOptions,generic:true});
  const channel=pg?.channel??createPlanningChannel(planner,options.planningBridge,{generic:true});
+ const previewOnly=!!(pg&&options.unifiedBridgeKey);
+ const rejectLegacy=async()=>{throw Error('Modo v8.1: usa Play del workspace unificado; planificación histórica deshabilitada.');};
  const runnerOptions={planner,projects:store,integrations,...options.integrationOptions,...options.runnerOptions};
  const legacy=pg?.legacy??createRunner(stateRoot,{...runnerOptions,sequence:true});
  const general=pg?.general??createProjectRunner(stateRoot,runnerOptions);
@@ -66,9 +68,10 @@ export async function createNestControl(options:Options={}){
   repositories:()=>integrations.repositories(),options:repo=>integrations.options(repo),health:()=>integrations.health(),configureGithub:(id,data)=>integrations.configureGithub(id,data),get:async id=>integrations.get(id),
   configureChat:async(id,data)=>integrations.configureChat(id,data),
   configurePstack:async(id,data)=>integrations.configurePstack(id,data),
- },{assertExists:async id=>{await store.get(id);}},{project:async id=>store.get(id),config:async id=>integrations.get(id),prepare:(p,c)=>planner.prepare(p,c),...channel,
-  get:async id=>planner.get(id),propose:async(p,c,data)=>planner.propose(p,c,data),approve:async(p,c,data)=>planner.approve(p,c,data)
- },{project:async id=>store.get(id),config:async id=>integrations.get(id),plan:async id=>planner.get(id),legacy,general},security,lifecycle,{stateRoot,databaseUrl:options.database?.url??null}),{bodyParser:false,logger:false,abortOnError:false}).catch(async error=>{await closeRuntime();throw error;});
+ },{assertExists:async id=>{await store.get(id);}},{project:async id=>store.get(id),config:async id=>integrations.get(id),prepare:previewOnly?rejectLegacy:(p,c)=>planner.prepare(p,c),...channel,
+  ...(previewOnly?{dispatch:rejectLegacy,sync:rejectLegacy}:{}),
+  get:async id=>planner.get(id),propose:previewOnly?rejectLegacy:async(p,c,data)=>planner.propose(p,c,data),approve:previewOnly?rejectLegacy:async(p,c,data)=>planner.approve(p,c,data)
+ },{project:async id=>store.get(id),config:async id=>integrations.get(id),plan:async id=>planner.get(id),legacy,general,previewOnly},security,lifecycle,{stateRoot,databaseUrl:options.database?.url??null}),{bodyParser:false,logger:false,abortOnError:false}).catch(async error=>{await closeRuntime();throw error;});
  try{
   app.useGlobalPipes(new ValidationPipe({
    whitelist:true,forbidNonWhitelisted:true,transform:true,

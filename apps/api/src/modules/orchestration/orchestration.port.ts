@@ -5,6 +5,7 @@ export interface OrchestrationPort {
  project(id:string):Promise<ProjectDetail>;
  config(id:string):Promise<Integrations>;
  plan(id:string):Promise<PlannerState|null>;
+ previewOnly?:boolean;
  general:GeneralRunnerEngine;
  legacy:LegacyRunnerEngine;
 }

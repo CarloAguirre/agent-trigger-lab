@@ -16,9 +16,9 @@ function fixture(){
  const context={...snapshot,contextHash:hash(snapshot)},prepared={phase:'CONTEXT_READY',context,pstackRef:methodology.commit,createdAt:new Date().toISOString()};
  const records=new Map(),snapshots=new Map(),store={async insert(s,p){records.set(s.grant.id,structuredClone(s));snapshots.set(s.contextRevisionHash,structuredClone(p))},async read(id){return structuredClone(records.get(id)??null)},async readPlanning(id,rev){return structuredClone(snapshots.get(rev)??null)},async compareAndSet(id,version,next,plan){if(records.get(id)?.version!==version)return false;records.set(id,structuredClone(next));if(plan)snapshots.set(next.planRevisionHash,structuredClone(plan));return true}};
  const lifecycle=createUnifiedLaunchLifecycle(store);
- let calls=0,idle=true;
- const service=createUnifiedLocalService({lifecycle,active:async()=>[...records.values()].find(r=>!['STOPPED','EXPIRED'].includes(r.phase))??null,project:async()=>project,current:async()=>({version:7,integrations:{},planner:null}),prepare:async()=>{calls++;return prepared},assertIdle:async()=>{if(!idle)throw Error('Busy')},assertOwned:()=>{}});
- return {service,lifecycle,scope,records,calls:()=>calls,busy:()=>idle=false};
+ let calls=0,idle=true,prior=null;
+ const service=createUnifiedLocalService({lifecycle,active:async()=>[...records.values()].find(r=>!['STOPPED','EXPIRED'].includes(r.phase))??null,project:async()=>project,current:async()=>({version:7,integrations:{},planner:prior}),prepare:async()=>{calls++;return prepared},assertIdle:async()=>{if(!idle)throw Error('Busy')},assertOwned:()=>{}});
+ return {service,lifecycle,scope,records,prepared,calls:()=>calls,busy:()=>idle=false,setPrior:s=>{prior=s}};
 }
 test('Local Play builds one prompt from server context, retains exact project revision and cannot replace active launch',async()=>{
  const f=fixture();
@@ -91,4 +91,12 @@ test('One prompt integrates local Play, private relay, MCP context and staged pr
  assert.equal((await localPost(url+'/'+launchId+'/stop',{})).status,200);
  assert.equal(await active(),null);
  assert.equal((await rpc('get_unified_workspace_status_v81',{launchId,viewKey})).isError,true);
+});
+
+test('One Play accepts an abandoned legacy context but never replaces an existing proposal or reviewed plan',async()=>{
+ const f=fixture();f.setPrior(f.prepared);
+ const issued=await f.service.issue(id);assert.match(issued.prompt,/open_project_workspace_v81/);assert.doesNotMatch(issued.prompt,/submit_project_plan_v7/);
+ await f.service.stop(id,issued.status.launchId);
+ for(const phase of ['AWAITING_REVIEW','PLAN_REVIEWED']){f.setPrior({...f.prepared,phase});await assert.rejects(()=>f.service.issue(id),/ya tiene un plan/)}
+ assert.equal(f.calls(),1);
 });

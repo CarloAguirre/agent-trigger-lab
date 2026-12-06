@@ -29,6 +29,7 @@ export class OrchestrationService {
  }
 
  private async action(id:string,action:'start'|'resume'|'stop'|'repair'|'resolve-human'|'review-dependencies',data?:ResolveHumanRequest|ReviewDependenciesRequest):Promise<RunnerActionResponse>{
+  if(this.port.previewOnly&&action!=='stop')throw new BadRequestException({error:'Modo v8.1: ejecución histórica deshabilitada durante la vista previa.'});
   const {project,engine}=await this.load(id);
   try{
    // Do not introduce another lock: engines own concurrency and Stop must

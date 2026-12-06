@@ -86,5 +86,17 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  await current.updateIntegrations(id,freshVersion,before.integrations);
  await assert.rejects(()=>service.registerPlan(fresh.status.launchId,freshSession.session,proposal),/Project state changed/);
  await service.stop(fresh.status.launchId);
+ // A rejected/abandoned v7 context is retained, not treated as a plan.
+ const saved=await current.updatePlan(id,(await current.get(id)).version,prepare(context));
+ const retried=await service.issue(prepare(context),scope,saved.version);
+ const retrySession=await service.link(retried.status.launchId,retried.bootstrap);
+ await service.registerPlan(retried.status.launchId,retrySession.session,proposal);
+ assert.equal((await current.get(id)).planRevisionHash,saved.planRevisionHash);
+ assert.equal((await current.get(id)).planner.phase,'CONTEXT_READY');
+ await service.stop(retried.status.launchId);
+ const stagedRetry=await store.read(retried.status.launchId);
+ const awaiting=await plans.get(id,stagedRetry.planRevisionHash);
+ const reviewed=await current.updatePlan(id,saved.version,awaiting);
+ await assert.rejects(()=>service.issue(prepare(context),scope,reviewed.version),/already has a plan/);
  await assert.rejects(()=>db.undoLastMigration(),/evidence cannot be rolled back/);
 });

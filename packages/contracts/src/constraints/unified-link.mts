@@ -1,5 +1,5 @@
 import type {UnifiedLaunchPhase,UnifiedLaunchStatus,UnifiedLaunchScope} from '../dtos/unified-launch.mjs';
-import type {PlanningContext} from '../dtos/planning.mjs';
+import type {PlanningContext,PlannerState} from '../dtos/planning.mjs';
 import {validGeneralContext,safePath} from '../policies/project-policy.mjs';
 export const UNIFIED_PLANNING_BYTES=150000;
 export const UNIFIED_LINK_PATH='/internal/unified-workspace';
@@ -29,4 +29,10 @@ export function validUnifiedPlanningContext(v:unknown):v is UnifiedPlanningConte
  if(!exact(v,['context','scope'])||!validGeneralContext(v.context)||!exact(v.context,['schema','projectId','projectName','edtSha','repository','methodology','activities','assumptions','stages','contextHash'])||!unifiedId(v.context.projectId)||!exact(v.scope,['files','directories','maxAgentActivities']))return false;
  const {files,directories,maxAgentActivities}=v.scope;
  return Array.isArray(files)&&Array.isArray(directories)&&files.length+directories.length>0&&files.length+directories.length<=200&&files.every(safePath)&&directories.every(safePath)&&new Set(files).size===files.length&&new Set(directories).size===directories.length&&typeof maxAgentActivities==='number'&&Number.isSafeInteger(maxAgentActivities)&&maxAgentActivities>=1&&maxAgentActivities<=100;
+}
+
+// An abandoned context is not a reviewed plan. Preserve its immutable
+// revision; the unified launch will prepare and stage a separate snapshot.
+export function canPrepareUnifiedLaunch(state:PlannerState|null):boolean{
+ return state===null||(state.phase==='CONTEXT_READY'&&!state.plan&&!state.reviewedAt);
 }

@@ -11,7 +11,13 @@ test('Unified planning preview is explicit and the private process key is not fo
  assert.match(dev,/unifiedPreview&&name==='WEB'/);
  for(const path of ['apps/api/src/bootstrap.ts','apps/mcp/src/main.mts'])assert.match(read(path),/delete process\.env\.ACC_UNIFIED_BRIDGE_KEY/);
  assert.doesNotMatch(read('apps/web/vite.config.mjs'),/ACC_UNIFIED_BRIDGE_KEY/);
- assert.match(read('apps/web/src/modules/projects/pages/ProjectDetail.tsx'),/unifiedPreviewEnabled&&planner\.state===null&&runner\.state===null/);
+ const page=read('apps/web/src/modules/projects/pages/ProjectDetail.tsx');
+ assert.match(page,/const preview=unifiedPreviewEnabled;/);
+ assert.match(page,/usePlanningChannel\(p,planner,!unifiedPreviewEnabled\)/);
+ assert.match(page,/canPrepareUnifiedLaunch\(planner.state\)&&runner.state===null/);
+ assert.match(page,/!preview&&<><RunnerNotice/);
+ assert.match(read('apps/api/src/bootstrap.ts'),/previewOnly\?\{dispatch:rejectLegacy,sync:rejectLegacy\}/);
+ assert.match(read('apps/api/src/modules/orchestration/orchestration.service.ts'),/this.port.previewOnly&&action!=='stop'/);
  const component=read('apps/web/src/modules/orchestration/components/UnifiedLaunchControls.tsx');
  assert.match(component,/await launch\.issue\(\)/);
  assert.match(component,/onClick=\{\(\)=>\{void start\(\)\}\}/);

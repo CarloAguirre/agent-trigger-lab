@@ -1,4 +1,4 @@
-import {unifiedId,type UnifiedLaunchStatus,type ProjectDetail,type Integrations,type PlannerState} from '@agent/contracts';
+import {canPrepareUnifiedLaunch,unifiedId,type UnifiedLaunchStatus,type ProjectDetail,type Integrations,type PlannerState} from '@agent/contracts';
 import {deriveUnifiedScope} from '../domain/unified-launch-policy.js';
 import type {createUnifiedLaunchLifecycle,UnifiedLaunchRecord} from './unified-launch-lifecycle.js';
 type Lifecycle=ReturnType<typeof createUnifiedLaunchLifecycle>;
@@ -35,7 +35,7 @@ export function createUnifiedLocalService(d:Dependencies):UnifiedLocalPort{
    d.assertOwned();
    if(await activeRecord())throw Error('Existe una autorización activa');
    const project=await d.project(projectId),current=await d.current(projectId);
-   if(current.planner)throw Error('Usa un proyecto nuevo sin plan previo');
+   if(!canPrepareUnifiedLaunch(current.planner))throw Error('El proyecto ya tiene un plan; no se reemplaza automáticamente');
    await d.assertIdle(projectId);
    const prepared=await d.prepare(project,current.integrations);
    if(prepared.context.projectId!==projectId||prepared.context.edtSha!==project.source.sha256)throw Error('Contexto no corresponde al proyecto');

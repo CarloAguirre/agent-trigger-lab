@@ -1,11 +1,13 @@
 import {timingSafeEqual} from 'node:crypto';
 import type {IncomingMessage,ServerResponse} from 'node:http';
-import {UNIFIED_LINK_PATH,UNIFIED_PLANNING_BYTES,unifiedSecret,validUnifiedLinkRequest,validUnifiedLinkReply,validUnifiedStatus,validUnifiedPlanningContext,type UnifiedLinkReply,type UnifiedLaunchStatus,type UnifiedPlanningContext} from '@agent/contracts';
+import {UNIFIED_LINK_PATH,UNIFIED_PLANNING_BYTES,unifiedSecret,validUnifiedLinkRequest,validUnifiedLinkReply,validUnifiedStatus,validUnifiedPlanningContext,validUnifiedExecutionStart,type UnifiedExecutionStart,type UnifiedLinkReply,type UnifiedLaunchStatus,type UnifiedPlanningContext} from '@agent/contracts';
 export interface UnifiedLinkPort {
  link(id:string,bootstrap:string):Promise<UnifiedLinkReply>;
  panelStatus(id:string,session:string):Promise<UnifiedLaunchStatus>;
  planningContext(id:string,session:string):Promise<UnifiedPlanningContext>;
  registerPlan(id:string,session:string,proposal:unknown):Promise<{status:UnifiedLaunchStatus}>;
+ start?(id:string,session:string):Promise<UnifiedExecutionStart>;
+ stopLinked?(id:string,session:string):Promise<UnifiedLaunchStatus>;
 }
 const unavailable={error:'Unified workspace unavailable'};
 function reply(res:ServerResponse,status:number,body:unknown){
@@ -18,7 +20,7 @@ function authorized(req:IncomingMessage,port:number,key:string){
  typeof provided==='string'&&Buffer.byteLength(provided)===Buffer.byteLength(expected)&&timingSafeEqual(Buffer.from(provided),Buffer.from(expected));
 }
 // Internal, loopback-only, narrowly scoped transport. This cannot issue grants,
-// promote staged plans or initiate execution, even with the process credential.
+// promote a preview grant; execution routes exist only in explicit runtime mode.
 export function createUnifiedLinkHandler(port:number,key:string,service:UnifiedLinkPort,assertOwned:()=>void){
  if(!unifiedSecret(key)||!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid unified link configuration');
  return (req:IncomingMessage,res:ServerResponse):boolean=>{
@@ -39,6 +41,8 @@ export function createUnifiedLinkHandler(port:number,key:string,service:UnifiedL
      case 'link':value=await service.link(data.launchId,data.bootstrap);if(!validUnifiedLinkReply(value)||value.status.launchId!==data.launchId)throw Error('Invalid unified reply');break;
      case 'context':value=await service.planningContext(data.launchId,data.session);if(!validUnifiedPlanningContext(value))throw Error('Invalid unified context');break;
      case 'submit':value=(await service.registerPlan(data.launchId,data.session,data.proposal)).status;if(!validUnifiedStatus(value)||value.launchId!==data.launchId||value.phase!=='PLAN_VALIDATED')throw Error('Invalid unified reply');break;
+     case 'start':if(!service.start)throw Error('Execution disabled');value=await service.start(data.launchId,data.session);if(!validUnifiedExecutionStart(value)||value.status.launchId!==data.launchId)throw Error('Invalid execution reply');break;
+     case 'stop':if(!service.stopLinked)throw Error('Execution disabled');value=await service.stopLinked(data.launchId,data.session);if(!validUnifiedStatus(value)||value.launchId!==data.launchId||value.phase!=='STOPPED')throw Error('Invalid stop reply');break;
      case 'status':value=await service.panelStatus(data.launchId,data.session);if(!validUnifiedStatus(value)||value.launchId!==data.launchId)throw Error('Invalid unified reply');break;
     }
     assertOwned();

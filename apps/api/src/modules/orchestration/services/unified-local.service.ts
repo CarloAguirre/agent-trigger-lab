@@ -10,6 +10,7 @@ interface Dependencies{
  prepare(project:ProjectDetail,config:Integrations):Promise<PlannerState>;
  assertIdle(id:string):Promise<void>;
  assertOwned():void;
+ execution?:{stop(id:string):Promise<UnifiedLaunchStatus>;expire(id:string):Promise<UnifiedLaunchStatus>};
 }
 export interface UnifiedLocalPort{
  issue(projectId:string):Promise<{status:UnifiedLaunchStatus;prompt:string}>;
@@ -24,7 +25,7 @@ export function createUnifiedLocalService(d:Dependencies):UnifiedLocalPort{
  function id(value:string){if(!unifiedId(value))throw Error('Proyecto inválido')}
  async function activeRecord(){
   d.assertOwned();const record=await d.active();if(!record)return null;
-  const s=await d.lifecycle.expire(record.grant.id);
+  const s=await (d.execution??d.lifecycle).expire(record.grant.id);
   return s.phase==='EXPIRED'||s.phase==='STOPPED'?null:s;
  }
  async function issue(projectId:string){
@@ -41,8 +42,8 @@ export function createUnifiedLocalService(d:Dependencies):UnifiedLocalPort{
    if(prepared.context.projectId!==projectId||prepared.context.edtSha!==project.source.sha256)throw Error('Contexto no corresponde al proyecto');
    const scope=deriveUnifiedScope(prepared.context);
    d.assertOwned();await d.assertIdle(projectId);
-   const {status,bootstrap}=await d.lifecycle.issue(prepared,scope,current.version);
-   const prompt='Vincula el workspace ACC v8.1 mediante open_project_workspace_v81 con launchId '+status.launchId+' y bootstrap '+bootstrap+'. Recupera el contexto mediante get_unified_plan_context_v81 usando planningKey devuelta. Planifica todas las actividades según Pstack y el alcance explícito, registra una sola propuesta con submit_unified_plan_v81. dependencies contiene IDs; blockers solo impedimentos reales. Usa el contextHash exacto y activity.id (no WBS salvo coincidencia exacta), también en dependencies. Si scope es EXTERNAL, usa mode EXTERNAL y paths [] aunque la aceptación sea humana; conserva esa aceptación. Solo AGENT declara paths exactos dentro del alcance y usa IDs de principios auditados. Si submit devuelve PREVALIDATION_REJECTED, corrige únicamente el motivo y envía una vez más con la misma planningKey; no reintentes otros errores. Esta etapa es una vista previa de planificación: no modifiques repositorios, no ejecutes actividades ni abras un runner histórico. No muestres credenciales ni repitas vinculación automáticamente. Respeta las confirmaciones del host.';
+   const {status,bootstrap}=await d.lifecycle.issue(prepared,scope,current.version,!!d.execution);
+   const prompt='Vincula el workspace ACC v8.1 mediante open_project_workspace_v81 con launchId '+status.launchId+' y bootstrap '+bootstrap+'. Recupera el contexto mediante get_unified_plan_context_v81 usando planningKey devuelta. Planifica todas las actividades según Pstack y el alcance explícito, registra una sola propuesta con submit_unified_plan_v81. dependencies contiene IDs; blockers solo impedimentos reales. Usa el contextHash exacto y activity.id (no WBS salvo coincidencia exacta), también en dependencies. Si scope es EXTERNAL, usa mode EXTERNAL y paths [] aunque la aceptación sea humana; conserva esa aceptación. Solo AGENT declara paths exactos dentro del alcance y usa IDs de principios auditados. Si submit devuelve PREVALIDATION_REJECTED, corrige únicamente el motivo y envía una vez más con la misma planningKey; no reintentes otros errores. No muestres credenciales ni repitas vinculación automáticamente. Respeta las confirmaciones del host. '+(d.execution?'Play autoriza únicamente las actividades AGENT del plan validado en la rama aislada, con CI obligatorio. Tras PLAN_VALIDATED llama start_unified_execution_v81 con launchId y planningKey en este mismo turno. Ejecuta solo el contexto de actividad que devuelva; un commit directo sobre el SHA indicado, archivos exactos, conserva main, CI y pruebas; no despliegues. Continúa solo cuando ACC entregue otra actividad autorizada. No abras un runner histórico ni solicites una segunda aprobación rutinaria.':'Esta etapa es una vista previa de planificación: no modifiques repositorios, no ejecutes actividades ni abras un runner histórico.');
    return {status,prompt};
   }finally{issuing=false}
  }
@@ -50,7 +51,7 @@ export function createUnifiedLocalService(d:Dependencies):UnifiedLocalPort{
  async function stop(projectId:string,launchId:string){
   id(projectId);id(launchId);d.assertOwned();
   const s=await d.lifecycle.get(launchId);if(s.projectId!==projectId)throw Error('Solicitud no disponible');
-  d.assertOwned();return d.lifecycle.stop(launchId);
+  d.assertOwned();return (d.execution??d.lifecycle).stop(launchId);
  }
  return {issue,active,stop};
 }

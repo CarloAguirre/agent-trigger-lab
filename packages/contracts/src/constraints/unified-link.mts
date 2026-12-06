@@ -10,10 +10,10 @@ const exact=(v:unknown,keys:readonly string[]):v is Record<string,unknown>=>v!==
 export function validUnifiedStatus(v:unknown):v is UnifiedLaunchStatus{
  return exact(v,['launchId','projectId','phase','version','expiresAt','proposalHash'])&&unifiedId(v.launchId)&&unifiedId(v.projectId)&&typeof v.phase==='string'&&phases.some(p=>p===v.phase)&&typeof v.version==='number'&&Number.isSafeInteger(v.version)&&v.version>=0&&typeof v.expiresAt==='number'&&Number.isSafeInteger(v.expiresAt)&&v.expiresAt>0&&(v.proposalHash===null||unifiedSecret(v.proposalHash));
 }
-export type UnifiedLinkRequest={action:'link';launchId:string;bootstrap:string}|{action:'status'|'context';launchId:string;session:string}|{action:'submit';launchId:string;session:string;proposal:unknown};
+export type UnifiedLinkRequest={action:'link';launchId:string;bootstrap:string}|{action:'status'|'context'|'start'|'stop';launchId:string;session:string}|{action:'submit';launchId:string;session:string;proposal:unknown};
 export function validUnifiedLinkRequest(v:unknown):v is UnifiedLinkRequest{
  if(exact(v,['action','launchId','bootstrap']))return v.action==='link'&&unifiedId(v.launchId)&&unifiedSecret(v.bootstrap);
- if(exact(v,['action','launchId','session']))return (v.action==='status'||v.action==='context')&&unifiedId(v.launchId)&&unifiedSecret(v.session);
+ if(exact(v,['action','launchId','session']))return (v.action==='status'||v.action==='context'||v.action==='start'||v.action==='stop')&&unifiedId(v.launchId)&&unifiedSecret(v.session);
  if(exact(v,['action','launchId','session','proposal']))return v.action==='submit'&&unifiedId(v.launchId)&&unifiedSecret(v.session)&&exact(v.proposal,['contextHash','activities'])&&unifiedSecret(v.proposal.contextHash)&&Array.isArray(v.proposal.activities)&&v.proposal.activities.length>0&&v.proposal.activities.length<=100;
  return false;
 }
@@ -40,4 +40,10 @@ export function canPrepareUnifiedLaunch(state:PlannerState|null):boolean{
 // Shared pure scope predicate. The API independently validates the grant.
 export function withinUnifiedScope(scope:UnifiedLaunchScope,path:unknown):boolean{
  return safePath(path)&&(scope.files.includes(path)||scope.directories.some(d=>path.startsWith(d+'/')));
+}
+
+// Private relay response only. Activity ticket never enters the UI or prompt.
+export interface UnifiedExecutionStart {status:UnifiedLaunchStatus;ticket:string|null;runnerPhase:string}
+export function validUnifiedExecutionStart(v:unknown):v is UnifiedExecutionStart{
+ return exact(v,['status','ticket','runnerPhase'])&&validUnifiedStatus(v.status)&&v.status.phase==='RUNNING'&&typeof v.runnerPhase==='string'&&v.runnerPhase.length>0&&v.runnerPhase.length<=40&&(v.runnerPhase==='WAITING_COMMIT'?unifiedSecret(v.ticket):v.ticket===null);
 }

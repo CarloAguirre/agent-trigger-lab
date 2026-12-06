@@ -7,6 +7,7 @@ import type {GeneralRunnerOptions} from '../modules/orchestration/ports/runner-p
 export interface RuntimeOptions {
  // Explicitly injected by the trusted supervisor; never the dashboard token.
  unifiedBridgeKey?:string;
+ unifiedExecution?:boolean;
  integrationOptions?:IntegrationOptions;
  planningBridge?:PlanningBridge;
  runnerOptions?:Pick<GeneralRunnerOptions,'bridge'|'interval'>;

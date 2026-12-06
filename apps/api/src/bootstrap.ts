@@ -108,9 +108,9 @@ export async function createNestControl(options:Options={}){
 export async function startNestControl(){
  const {stateRoot,databaseUrl:url}=loadApiConfig();
  if(!readActivation(stateRoot))throw Error('PostgreSQL activation required. Run npm run db:activate offline.');
- const unifiedBridgeKey=process.env.ACC_UNIFIED_BRIDGE_KEY;
- delete process.env.ACC_UNIFIED_BRIDGE_KEY;
- const {server,token,origin,app}=await createNestControl({stateRoot,database:{url,requireActivation:true},unifiedBridgeKey});
+ const unifiedBridgeKey=process.env.ACC_UNIFIED_BRIDGE_KEY,unifiedExecution=process.env.ACC_UNIFIED_EXECUTION==='1';
+ delete process.env.ACC_UNIFIED_BRIDGE_KEY;delete process.env.ACC_UNIFIED_EXECUTION;
+ const {server,token,origin,app}=await createNestControl({stateRoot,database:{url,requireActivation:true},unifiedBridgeKey,unifiedExecution});
  try{await app.listen(PORTS.api,'127.0.0.1');}
  catch(error){await app.close().catch(()=>{});throw error;}
  console.log('API local (NestJS / PostgreSQL): '+origin+'\nFrontend: '+WEB_ORIGIN+'\nCódigo de sesión local: '+token+'\nNo compartas este código ni expongas la API.');

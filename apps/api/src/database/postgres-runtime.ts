@@ -12,6 +12,7 @@ import {PostgresPlannerStore} from '../modules/planning/repositories/postgres-pl
 import {PostgresRunnerStore,PostgresPilotRunnerStore} from '../modules/orchestration/repositories/postgres-runner.store.js';
 import {PostgresUnifiedLaunchStore} from '../modules/orchestration/repositories/postgres-unified-launch.store.js';
 import {createUnifiedLaunchLifecycle} from '../modules/orchestration/services/unified-launch-lifecycle.js';
+import {createUnifiedExecutionService} from '../modules/orchestration/services/unified-execution.service.js';
 import {createUnifiedLocalService} from '../modules/orchestration/services/unified-local.service.js';
 import {preparePlannerState} from '../modules/planning/services/planner-state.js';
 import {createRunner} from '../modules/orchestration/services/pilot-runner.js';
@@ -37,6 +38,13 @@ export async function createPostgresRuntime(options:Options){
   const unifiedLaunches=context.get(PostgresUnifiedLaunchStore);
   const activityBridge=async (data:Record<string,unknown>)=>{
    if(data.action==='start'||data.action==='session-reset')owned.assertOwned();
+   if(options.unifiedExecution&&data.action==='start'){
+    const launch=await unifiedLaunches.active(),c=data.context as Record<string,unknown>|undefined;
+    if(!launch||!c||launch.executionAuthorized!==true||!launch.promotedRevisionHash||!['PLAN_VALIDATED','RUNNING'].includes(launch.phase)||Date.now()>=launch.grant.expiresAt||c.projectId!==launch.grant.projectId||c.proposalHash!==launch.decision?.proposalHash||c.repository!==launch.grant.repository||c.branch!==launch.grant.developmentBranch)throw Error('No hay autorización de despacho unificada');
+    const live=await current.get(launch.grant.projectId);
+    if(live.planRevisionHash!==launch.promotedRevisionHash||live.version!==launch.projectVersion+1)throw Error('Revisión de ejecución cambió');
+    owned.assertOwned();
+   }
    return rawActivity(data);
   };
   const planningBridge:typeof callBridge=async data=>{
@@ -66,8 +74,10 @@ export async function createPostgresRuntime(options:Options){
   const runnerOptions={...options.integrationOptions,...options.runnerOptions,planner,projects,integrations,bridge:activityBridge};
   const general=createProjectRunner(options.stateRoot,{...runnerOptions,storage:generalStore,loadContext:id=>generalStore.loadContext(id)});
   const legacy=createRunner(options.stateRoot,{...runnerOptions,storage:pilotStore,loadContext:id=>pilotStore.loadContext(id),sequence:true});
-  const unifiedLink=createUnifiedLaunchLifecycle(unifiedLaunches);
-  const unifiedLocal=createUnifiedLocalService({lifecycle:unifiedLink,active:()=>unifiedLaunches.active(),project:id=>projects.get(id),current:id=>current.get(id),prepare:(project,config)=>preparePlannerState(project,config,{...options.integrationOptions,generic:true}),assertOwned:()=>owned.assertOwned(),assertIdle:async id=>{
+  const lifecycle=createUnifiedLaunchLifecycle(unifiedLaunches);
+  const execution=options.unifiedExecution&&options.unifiedBridgeKey?createUnifiedExecutionService({lifecycle,read:id=>unifiedLaunches.read(id),readPlanning:(id,rev)=>unifiedLaunches.readPlanning(id,rev),promote:(id,v,h,now)=>unifiedLaunches.promoteForExecution(id,v,h,now),project:id=>projects.get(id),current:id=>current.get(id),runner:general,assertOwned:()=>owned.assertOwned()}):undefined;
+  const unifiedLink={...lifecycle,...(execution?{start:execution.start,stopLinked:async(id:string,session:string)=>{await lifecycle.panelStatus(id,session);return execution.stop(id)}}:{})};
+  const unifiedLocal=createUnifiedLocalService({lifecycle,execution,active:()=>unifiedLaunches.active(),project:id=>projects.get(id),current:id=>current.get(id),prepare:(project,config)=>preparePlannerState(project,config,{...options.integrationOptions,generic:true}),assertOwned:()=>owned.assertOwned(),assertIdle:async id=>{
    const session=await general.getSession(id);
    const phase=typeof session==='string'?session:session.phase;
    if((typeof session==='object'&&(session.busy||session.authorizationPending))||!['NONE','STOPPED','EXPIRED'].includes(phase))throw Error('Sesión MCP no disponible');

@@ -9,7 +9,7 @@ export interface ApiRuntimeSettings {stateRoot:string;databaseUrl:string|null}
 export interface ApiConfig extends ApiRuntimeSettings {databaseUrl:string}
 type Mode='runtime'|'test';
 const keys={runtime:['ACC_DATABASE_URL','ACC_STATE_ROOT'],test:['ACC_TEST_DATABASE_URL','ACC_REQUIRE_DB_TESTS']} as const;
-function readEnv(path:string):Record<string,string>|null{
+function readEnv(path:string):ReturnType<typeof parseEnv>|null{
  try{return parseEnv(readFileSync(path,'utf8'));}
  catch(error:unknown){if(error instanceof Error&&(error as NodeJS.ErrnoException).code==='ENOENT')return null;throw Error('Cannot read ACC environment configuration');}
 }

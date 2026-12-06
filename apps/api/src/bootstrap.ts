@@ -23,6 +23,7 @@ import {AppModule} from './app.module.js';
 import {loadApiConfig} from './config/api-config.js';
 import {LocalSecurityPolicy} from './security/local-security.policy.js';
 import {createLocalHttpMiddleware} from './security/local-http.middleware.js';
+import {createUnifiedLinkHandler} from './modules/orchestration/infrastructure/unified-link-http.js';
 
 type Options=LocalControlOptions&{database?:{url:string;schema?:string;requireActivation?:boolean}};
 type ExpressInstance={disable(name:string):void;set(name:string,value:unknown):void};
@@ -81,6 +82,10 @@ export async function createNestControl(options:Options={}){
    next();
   });
   let document:OpenAPIObject|undefined;
+  if(pg&&options.unifiedBridgeKey){
+   const internal=createUnifiedLinkHandler(port,options.unifiedBridgeKey,pg.unifiedLink,pg.assertOwned);
+   app.use((req:import('node:http').IncomingMessage,res:import('node:http').ServerResponse,next:()=>void)=>{if(!internal(req,res))next();});
+  }
   app.use(createLocalHttpMiddleware(security,compatibility.handle,()=>document));
   await app.init();
   document=createApiDocument(app);

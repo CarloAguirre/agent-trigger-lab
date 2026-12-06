@@ -5,6 +5,8 @@ import type {GeneralRunnerOptions} from '../modules/orchestration/ports/runner-p
 // Runtime composition owns these options; the legacy HTTP adapter consumes
 // them rather than defining the native backend's public configuration.
 export interface RuntimeOptions {
+ // Explicitly injected by the trusted supervisor; never the dashboard token.
+ unifiedBridgeKey?:string;
  integrationOptions?:IntegrationOptions;
  planningBridge?:PlanningBridge;
  runnerOptions?:Pick<GeneralRunnerOptions,'bridge'|'interval'>;

@@ -37,3 +37,7 @@ Add a non-destructive PostgreSQL migration for unified launch records and versio
 ## 81.1d — Recovery and shutdown fence
 
 After acquiring exclusive PostgreSQL runtime ownership and checking migrations, revoke any nonterminal unified grant rather than restoring bearer credentials. Repeat on normal shutdown after existing engines drain and before releasing ownership. Recovery persists STOPPED with a versioned event; a conflicting transition fails closed. A terminal transition cannot introduce a previously absent plan decision. Extend the PostgreSQL regression with recovery idempotence, revoked session and decision tampering. No production launch route yet; the existing runner and unified lifecycle still need a shared dispatch gate before activation.
+
+## 81.2a — Private MCP link transport
+
+81.1d CI 47669113780 passed 189/189, no skipped tests, audit 3 full / 0 runtime. Introduce shared exact wire guards and a fixed-loopback MCP client. API internal route is registered only when a separate process credential is explicitly injected and PostgreSQL runtime is present; authenticate before reading, reject browser Origin, exact loopback host/peer, bounded JSON, ownership check before and after request. Only link and status are supported. No grant issuance, plan registration, execution or control routes added. Default startup does not inject this credential yet; no change to public MCP catalog. Two regressions cover actual HTTP relay, replay, revocation, invalid responses and bounds. No DB changes in this increment.

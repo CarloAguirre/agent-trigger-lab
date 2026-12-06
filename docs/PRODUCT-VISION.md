@@ -122,3 +122,7 @@ Se completó la implementación prevista de NestJS/PostgreSQL, React TSX modular
 ### Evidencia automatizada integrada v8.0
 
 Incremento 73: CI Linux 47664905585 y pruebas Windows reportadas por el usuario, ambos 183/183 sin omisiones, auditoría 3 full / 0 runtime. La base técnica prevista se valida mediante gates automatizados; queda aceptación interactiva Web/Desktop y reinicio local antes del cierre formal. Ver V8_INTEGRATED_ACCEPTANCE.md. No iniciar ejecución real ni ampliar permisos por este resultado.
+
+### v8.1 — One-Play workspace
+
+Priorizar la vinculación y ejecución con un solo Play antes del Local Runner. Ver [V81_UNIFIED_WORKSPACE.md](V81_UNIFIED_WORKSPACE.md). Mantener alcance explícito, decisiones y excepciones humanas, CI y revocación. Desarrollo aislado en feature/v8.1-unified-workspace.

@@ -1,0 +1,27 @@
+# ACC v8.1 — One-Play workspace
+
+Baseline v8.0: 777703b; 183 automated tests passed locally and in Linux CI at the implementation baseline. User observed successful Web login, project detail, roadmap, integration display and theme change. Desktop v7.4 resource rendered and opened in the side tab; no authorization or dispatch. Restart and populated synthetic session acceptance remain open.
+
+## Target experience
+
+Configure EDT, GitHub, audited Pstack and permitted write scope once. Play explicitly authorizes a bounded run; ACC produces one launch prompt. ChatGPT calls a new MCP bootstrap tool, opens the workspace, shows initialization progress, obtains the planning context and submits the plan. ACC validates it against the operator's prior grant, registers the decision and starts the existing verified runner without a second routine approval or code. Both interfaces observe one durable state. Human checkpoints and permission expansion remain explicit. Host-required tool/GitHub confirmations are not bypassed.
+
+## Authority model
+
+- Play is the only routine operator authorization, not a model-issued grant. Capture the actual operator-approved file/directory scope independently of the proposed plan; the repository inventory and Pstack do not themselves grant write authority. No implicit repository-wide scope. Allow explicitly selected directory prefixes for new files, with exact slash boundaries and existing protected-path denial.
+- Bind the grant to project, EDT hash, exact context digest, repository, base SHA/ref, isolated development branch, workflow ID/path and audited methodology commit. Limit activity count, grant lifetime, and existing per-activity exact file lists. Keep a server-owned record; its ID is not a bearer token.
+- One-use bootstrap credential exchanges for scoped session credentials, no grant creation from MCP or chat. Separate read/control/dispatch authority, no secrets in visible tool results or logs. Durable compare-and-set lifecycle and revocation must be implemented before enabling automated execution.
+- Revalidate live project/config, grant expiry/revocation, plan hash, scope and runner fences before dispatch; keep CI and GitHub checks. Reject the entire out-of-scope plan; do not expand permissions or fabricate approvals. A blocked AGENT activity or non-agent activity remains a human checkpoint.
+- Pause blocks new dispatch; allow reconciliation of already-issued work without claiming remote cancellation. Stop revokes authorization. Resume reconciles commit/CI and must not silently renew an expired/revoked grant.
+- Actual side-tab placement remains controlled by the host. Request supported presentation mode if available; keep Open app in tab as fallback. Do not promise forced host UI behavior.
+
+## Implementation sequence
+
+81.1: scope/decision policy and tests (this commit); authenticated local Play integration, durable grant storage, revocation and audit (next).
+81.2: scoped MCP bootstrap and resource initialization, one-use exchange.
+81.3: planning synchronization and durable auto-approval decision; connect to existing runner only after authority checks.
+81.4: synchronized pause/resume/stop, reconcile, expiry, reconnection.
+81.5: React workspace loader, roadmap/details, exception handling and progress.
+81.6: end-to-end synthetic tests, real Desktop host acceptance, restart acceptance.
+
+The first commit is intentionally not wired to production routes. No behavior or authority change in v8.0; no new tool, database schema, or dependency changes. Do not use the policy as a standalone bearer authorization. Full launch feature remains disabled until lifecycle and integration tests pass. No production or main merge.

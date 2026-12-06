@@ -43,3 +43,7 @@ After acceptance, use the documented L0–L4 ACC Local Execution & Integration r
 - [ ] With the existing MCP tunnel/plugin configured, open the v7.4 workspace in ChatGPT Desktop; verify it opens inert without authorization or dispatch. Scoped populated workspace testing requires a separate authorized synthetic session; do not claim it from panel opening alone.
 - [ ] With no live execution, stop the supervisor and restart; confirm readiness again and check that no duplicate processes or stale active session remain.
 - [ ] Record observed results and any issues before formal v8.0 acceptance.
+
+### User-observed smoke evidence
+
+User reported successful local startup of Web, API, MCP and emitter, session login, project detail/roadmap/integration display and theme change. Screenshots show v7.4 Desktop resource rendered and opened in the host side tab, with no authorized session and empty roadmap. Scoped populated session and shutdown/restart acceptance remain outstanding. v8.1 development proceeds on a separate feature branch; no formal production acceptance inferred.

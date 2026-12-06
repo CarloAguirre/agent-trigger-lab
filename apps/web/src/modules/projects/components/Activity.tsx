@@ -1,6 +1,6 @@
 import React from 'react';
 import type {Activity as ProjectActivity} from '@agent/contracts';
-import type {ActivityExecutionProjection} from '../../../runner-view';
+import type {ActivityExecutionProjection} from '../../orchestration';
 import {modeLabel} from '../../planning';
 import {hh} from '../../../shared/utils/format-hours';
 import {Badge,Icon} from '../../../shared/components';

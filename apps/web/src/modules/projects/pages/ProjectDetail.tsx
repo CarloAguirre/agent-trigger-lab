@@ -4,8 +4,7 @@ import {Heading,Metric,Panel,Empty,Badge,Modal,KV,Icon} from '../../../shared/co
 import {hh} from '../../../shared/utils/format-hours';
 import {Integrations} from '../../integrations';
 import {Planner,useProjectPlanner,usePlanningChannel,PlanningNotice} from '../../planning';
-import {useRunner,RunnerNotice,runnerLabels} from '../../../Runner';
-import {ProjectLaunchModal} from '../../../LaunchModal';
+import {useRunner,RunnerNotice,runnerLabels,ProjectLaunchModal} from '../../orchestration';
 import {Roadmap} from '../components/Roadmap';
 export function ProjectDetail({project:p,onBack}:{project:ProjectModel;onBack:()=>void}){
  const [tab,setTab]=useState<'roadmap'|'assumptions'|'weekly'|'connections'>('roadmap'),[diagnostic,setDiagnostic]=useState(false);const planner=useProjectPlanner(p);const channel=usePlanningChannel(p,planner);const runner=useRunner(p,planner,channel.eligible);const dev=p.activities.filter(a=>a.scope==='DEVELOPMENT'),weeks=Math.max(0,...p.stages.map(s=>s.end||0));

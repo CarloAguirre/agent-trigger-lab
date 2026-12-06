@@ -1,7 +1,7 @@
 import React,{useState} from 'react';
 import type {ProjectDetail} from '@agent/contracts';
 import type {ProjectPlanner} from '../hooks/useProjectPlanner';
-import {clientFeatures} from '../../../feature-flags';
+import {clientFeatures} from '../../../config/feature-flags';
 import {Badge,Icon} from '../../../shared/components';
 import {phaseLabel,buildPrompt} from '../domain/plan-view';
 import {PlanFeedback} from './PlanFeedback';

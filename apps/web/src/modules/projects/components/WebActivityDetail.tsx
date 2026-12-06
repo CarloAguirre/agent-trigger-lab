@@ -1,8 +1,8 @@
 import React from 'react';
 import type {Activity as ProjectActivity} from '@agent/contracts';
 import type {ProjectPlanner} from '../../planning';
-import type {RunnerView} from '../../../Runner';
-import {activityExecution} from '../../../Runner';
+import type {RunnerView} from '../../orchestration';
+import {activityExecution} from '../../orchestration';
 import {roadmapActivity} from '../../planning';
 import {ActivityDetailModal} from '../../../ActivityDetailModal';
 export function WebActivityDetail({activity,planner,runner,onClose}:{activity:ProjectActivity;planner:ProjectPlanner;runner:RunnerView;onClose:()=>void}){

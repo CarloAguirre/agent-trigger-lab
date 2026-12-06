@@ -342,3 +342,7 @@ Extract project import/list/detail, activity row, roadmap and detail composition
 ### Increment 61 — Planning and integrations boundaries
 
 Separate planner/channel hooks, endpoint service and projections from visual controls; separate integration forms, connection status hooks, endpoint service, typed props and selection logic. Retain exact existing confirmations, polling and backend request semantics. Project detail consumes module public entrypoints. Legacy paths remain facades. No dependency, permission, DB or main changes. Batch validation pending.
+
+### Increment 62 — Orchestration and launch responsibilities
+
+Separate runner hook, endpoint service, action types and projections from visual notices. Extract human-resolution and dependency review controls, context observation/handoff, shared copy field and launch modal; keep existing polling, lock identity, confirmations and authorization handling. Move presentation-only feature flag to config. Legacy paths forward to native modules. No changes to backend execution or permission policies. Batch validation pending.

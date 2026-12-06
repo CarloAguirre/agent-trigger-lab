@@ -1,8 +1,8 @@
 import React from 'react';
 import type {ProjectDetail as ProjectModel} from '@agent/contracts';
 import type {ProjectPlanner} from '../../planning';
-import type {RunnerView} from '../../../Runner';
-import {activityExecution} from '../../../Runner';
+import type {RunnerView} from '../../orchestration';
+import {activityExecution} from '../../orchestration';
 import {roadmapActivity} from '../../planning';
 import {Icon,Empty} from '../../../shared/components';
 import {hh} from '../../../shared/utils/format-hours';

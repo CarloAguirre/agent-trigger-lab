@@ -1,5 +1,5 @@
 import React from 'react';
-import {clientFeatures} from '../../../feature-flags';
+import {clientFeatures} from '../../../config/feature-flags';
 import {Icon,KV} from '../../../shared/components';
 import type {DialogKind,IntegrationsProps} from '../types';
 import {runnerCommitLabel} from '../domain/integration-view';

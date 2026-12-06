@@ -1,0 +1,5 @@
+import {validLaunchCode} from './launch-view';
+export function planningRequest(ticket:unknown):string{
+ if(!validLaunchCode(ticket))return '';
+ return 'Recupera el contexto con get_project_plan_context_v7 y registra el plan con submit_project_plan_v7. Incluye paths: lista de archivos exactos a modificar o crear por actividad AGENT; [] en otros modos. No incluyas credenciales, configuración de CI ni rutas protegidas. Código temporal: '+ticket+'. Solo planificación; no modifiques repositorios. Registra los prerrequisitos entre actividades únicamente en dependencies (IDs de actividades), no en blockers. Usa blockers solo para impedimentos concretos no resueltos que necesitan intervención externa; si no existen, devuelve []. No inventes impedimentos ni elimines aprobaciones humanas reales. Si submit_project_plan_v7 confirma RECEIVED, informa que el plan está listo para revisión local; no abras otro Runner automáticamente. No autorices ni inicies desarrollo; la aprobación y Play ocurren en el dashboard. Si el usuario trabaja en Desktop y ya tiene el Conversation Panel abierto, no abras otro Runner.';
+}

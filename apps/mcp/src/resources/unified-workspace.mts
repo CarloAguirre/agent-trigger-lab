@@ -5,11 +5,11 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
 </style></head><body><header><strong>Agent Control Center</strong><p class="muted">Workspace Desktop · v8.1</p></header><main><h2>Preparando entorno de trabajo</h2><div class="card"><p id="status" role="status"><span class="loader" aria-hidden="true"></span>Esperando vinculación segura…</p><p id="detail" class="muted">No necesitas introducir otro código.</p></div><div class="card"><strong>Roadmap</strong><p class="muted">Las actividades aparecerán cuando el plan esté validado y conectado al motor de ejecución.</p></div></main><script>
 (()=>{
 const status=document.getElementById('status'),detail=document.getElementById('detail');
-let ready=false,view=null,closed=false,seq=10,pending=null,timer=null,timeout=null,version=-1;
+let ready=false,view=null,closed=false,seq=10,pending=null,timer=null,timeout=null,bootTimeout=null,version=-1;
 const post=m=>window.parent.postMessage({jsonrpc:'2.0',...m},'*');
 const idOk=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
 const keyOk=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
-function halt(message){closed=true;view=null;pending=null;clearTimeout(timer);clearTimeout(timeout);status.textContent=message;detail.textContent='Consulta ACC. No se reintentará automáticamente.'}
+function halt(message){closed=true;view=null;pending=null;clearTimeout(timer);clearTimeout(timeout);clearTimeout(bootTimeout);status.textContent=message;detail.textContent='Consulta ACC. No se reintentará automáticamente.'}
 function show(s){
  if(!view||!s||s.launchId!==view.launchId||!Number.isSafeInteger(s.version)||s.version<version||!Number.isSafeInteger(s.expiresAt)||Date.now()>=s.expiresAt||!['LINKED','PLAN_VALIDATED','RUNNING','PAUSED'].includes(s.phase)){halt('Vinculación no disponible.');return}
  version=s.version;
@@ -20,7 +20,7 @@ function schedule(){if(!ready||!view||closed||pending)return;clearTimeout(timer)
 function accept(result){
  const meta=result?._meta?.unifiedView,s=result?.structuredContent;
  if(closed||view||!meta||!idOk(meta.launchId)||!keyOk(meta.viewKey)||s?.launchId!==meta.launchId||s.phase!=='LINKED')return;
- view={launchId:meta.launchId,viewKey:meta.viewKey};show(s);schedule();
+ view={launchId:meta.launchId,viewKey:meta.viewKey};clearTimeout(bootTimeout);show(s);schedule();
 }
 window.addEventListener('message',e=>{
  if(e.source!==window.parent||e.data?.jsonrpc!=='2.0')return;
@@ -33,10 +33,15 @@ window.addEventListener('message',e=>{
 window.addEventListener('pagehide',()=>halt('Workspace cerrado.'));
 post({id:1,method:'ui/initialize',params:{appInfo:{name:'agent-control-workspace',version:'8.1.0'},appCapabilities:{},protocolVersion:'2026-01-26'}});
 // Compatibility fallback for ChatGPT hosts that preload tool results.
-const preload=window.openai?.toolResponseMetadata;
-for(const envelope of [preload,preload?.call_tool_result,preload?.mcp_tool_result]){
- if(envelope)accept({...envelope,structuredContent:envelope.structuredContent??window.openai?.toolOutput});
+function hydrate(globals){
+ const preload=globals?.toolResponseMetadata,output=globals?.toolOutput;
+ for(const envelope of [preload,preload?.call_tool_result,preload?.mcp_tool_result]){
+  if(envelope)accept({...envelope,_meta:envelope._meta??envelope,structuredContent:envelope.structuredContent??output});
+ }
 }
+bootTimeout=setTimeout(()=>{if(!view)halt('El host no entregó la vinculación del workspace.')},30000);
+window.addEventListener('openai:set_globals',e=>hydrate(e.detail?.globals));
+hydrate(window.openai);
 })();
 </script></body></html>`;
 export const unifiedWorkspaceResource={uri:unifiedWorkspaceUri,name:'Agent Control Workspace v8.1',mimeType};

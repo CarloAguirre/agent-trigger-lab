@@ -1,4 +1,4 @@
-// The operator selects this scope before Play. A model proposal cannot enlarge it.
+// Server-derived bounded scope, authorized by Play. A model proposal cannot enlarge it.
 export interface UnifiedLaunchScope {
  files: string[];
  directories: string[];
@@ -37,6 +37,6 @@ export interface UnifiedLaunchStatus {
  proposalHash:string|null;
 }
 
-export interface UnifiedLaunchRequest {scope:UnifiedLaunchScope}
+export type UnifiedLaunchRequest=Record<string,never>;
 export interface UnifiedLaunchResponse {status:UnifiedLaunchStatus;prompt:string}
 export interface UnifiedLaunchStatusResponse {status:UnifiedLaunchStatus|null}

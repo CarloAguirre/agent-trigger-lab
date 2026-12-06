@@ -22,20 +22,19 @@ function fixture(){
 }
 test('Local Play builds one prompt from server context, retains exact project revision and cannot replace active launch',async()=>{
  const f=fixture();
- await assert.rejects(()=>f.service.issue(id,{...f.scope,files:['.env']}));
- assert.equal(f.calls(),0);
- const attempts=await Promise.allSettled([f.service.issue(id,f.scope),f.service.issue(id,f.scope)]);
+ const attempts=await Promise.allSettled([f.service.issue(id),f.service.issue(id)]);
  assert.equal(attempts.filter(x=>x.status==='fulfilled').length,1);
  const {status,prompt}=attempts.find(x=>x.status==='fulfilled').value;
  assert.equal(status.phase,'WAITING_LINK');assert.match(prompt,/open_project_workspace_v81/);assert.match(prompt,/no modifiques repositorios/);
  const bootstrap=/bootstrap ([a-f0-9]{64})\./.exec(prompt)[1];
  assert.equal(f.records.get(status.launchId).projectVersion,7);
+ assert.deepEqual(f.records.get(status.launchId).grant.scope,f.scope);
  assert.ok(!JSON.stringify(f.records.get(status.launchId)).includes(bootstrap));
  assert.deepEqual(await f.service.active(id),status);assert.equal(await f.service.active(other),null);
  await assert.rejects(()=>f.service.stop(other,status.launchId));
  await f.lifecycle.link(status.launchId,bootstrap);
  assert.equal((await f.service.stop(id,status.launchId)).phase,'STOPPED');
- f.busy();await assert.rejects(()=>f.service.issue(id,f.scope));
+ f.busy();await assert.rejects(()=>f.service.issue(id));
  assert.equal(f.calls(),1);
 });
 test('Local unified endpoint requires dashboard auth and same origin, rejects client supplied context and hides bootstrap after issuance',async t=>{
@@ -45,13 +44,14 @@ test('Local unified endpoint requires dashboard auth and same origin, rejects cl
  const port=server.address().port,origin='http://127.0.0.1:'+port,url=origin+'/api/projects/'+id+'/unified-launch';
  handler=createUnifiedLocalHandler(new LocalSecurityPolicy(port,null,token),f.service);
  const auth={Authorization:'Bearer '+token},post=(data,headers={},target=url)=>fetch(target,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(data)});
- assert.equal((await post({scope:f.scope},{Origin:origin})).status,401);
- assert.equal((await post({scope:f.scope},auth)).status,403);
- assert.equal((await post({scope:f.scope},{...auth,Origin:'https://evil.test'})).status,403);
+ assert.equal((await post({},{Origin:origin})).status,401);
+ assert.equal((await post({},auth)).status,403);
+ assert.equal((await post({},{...auth,Origin:'https://evil.test'})).status,403);
  const headers={...auth,Origin:origin};
- assert.equal((await post({scope:f.scope,context:{}},headers)).status,400);
+ assert.equal((await post({context:{}},headers)).status,400);
+ assert.equal((await post({scope:f.scope},headers)).status,400);
  assert.equal(f.calls(),0);
- const issued=await (await post({scope:f.scope},headers)).json();assert.equal(issued.status.phase,'WAITING_LINK');
+ const issued=await (await post({},headers)).json();assert.equal(issued.status.phase,'WAITING_LINK');
  const active=await (await fetch(url,{headers:auth})).json();assert.deepEqual(active,{status:issued.status});assert.equal(Object.hasOwn(active,'prompt'),false);
  assert.equal((await post({},headers,url+'/'+issued.status.launchId+'/stop')).status,200);
  assert.deepEqual(await (await fetch(url,{headers:auth})).json(),{status:null});
@@ -70,7 +70,7 @@ test('One prompt integrates local Play, private relay, MCP context and staged pr
  const localPost=(target,body)=>fetch(target,{method:'POST',headers,body:JSON.stringify(body)});
  const active=async()=>(await (await fetch(url,{headers:{Authorization:'Bearer '+token}})).json()).status;
  const rpc=async(name,args)=>(await (await fetch('http://127.0.0.1:'+mcp.address().port+'/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})})).json()).result;
- const issued=await (await localPost(url,{scope:f.scope})).json();
+ const issued=await (await localPost(url,{})).json();
  const launchId=issued.status.launchId,bootstrap=/bootstrap ([a-f0-9]{64})\./.exec(issued.prompt)[1];
  assert.equal((await active()).phase,'WAITING_LINK');
  const opened=await rpc('open_project_workspace_v81',{launchId,bootstrap});

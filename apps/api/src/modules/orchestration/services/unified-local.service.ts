@@ -1,5 +1,5 @@
-import {unifiedId,type UnifiedLaunchScope,type UnifiedLaunchStatus,type ProjectDetail,type Integrations,type PlannerState} from '@agent/contracts';
-import {validateUnifiedScope} from '../domain/unified-launch-policy.js';
+import {unifiedId,type UnifiedLaunchStatus,type ProjectDetail,type Integrations,type PlannerState} from '@agent/contracts';
+import {deriveUnifiedScope} from '../domain/unified-launch-policy.js';
 import type {createUnifiedLaunchLifecycle,UnifiedLaunchRecord} from './unified-launch-lifecycle.js';
 type Lifecycle=ReturnType<typeof createUnifiedLaunchLifecycle>;
 interface Dependencies{
@@ -12,7 +12,7 @@ interface Dependencies{
  assertOwned():void;
 }
 export interface UnifiedLocalPort{
- issue(projectId:string,scope:unknown):Promise<{status:UnifiedLaunchStatus;prompt:string}>;
+ issue(projectId:string):Promise<{status:UnifiedLaunchStatus;prompt:string}>;
  active(projectId:string):Promise<UnifiedLaunchStatus|null>;
  stop(projectId:string,launchId:string):Promise<UnifiedLaunchStatus>;
 }
@@ -27,8 +27,8 @@ export function createUnifiedLocalService(d:Dependencies):UnifiedLocalPort{
   const s=await d.lifecycle.expire(record.grant.id);
   return s.phase==='EXPIRED'||s.phase==='STOPPED'?null:s;
  }
- async function issue(projectId:string,rawScope:unknown){
-  id(projectId);const scope:UnifiedLaunchScope=validateUnifiedScope(rawScope);
+ async function issue(projectId:string){
+  id(projectId);
   if(issuing)throw Error('Ya se está preparando una solicitud');
   issuing=true;
   try{
@@ -39,6 +39,7 @@ export function createUnifiedLocalService(d:Dependencies):UnifiedLocalPort{
    await d.assertIdle(projectId);
    const prepared=await d.prepare(project,current.integrations);
    if(prepared.context.projectId!==projectId||prepared.context.edtSha!==project.source.sha256)throw Error('Contexto no corresponde al proyecto');
+   const scope=deriveUnifiedScope(prepared.context);
    d.assertOwned();await d.assertIdle(projectId);
    const {status,bootstrap}=await d.lifecycle.issue(prepared,scope,current.version);
    const prompt='Vincula el workspace ACC v8.1 mediante open_project_workspace_v81 con launchId '+status.launchId+' y bootstrap '+bootstrap+'. Recupera el contexto mediante get_unified_plan_context_v81 usando planningKey devuelta. Planifica todas las actividades según Pstack y el alcance explícito, registra una sola propuesta con submit_unified_plan_v81. dependencies contiene IDs; blockers solo impedimentos reales. Conserva las actividades humanas. Esta etapa es una vista previa de planificación: no modifiques repositorios, no ejecutes actividades ni abras un runner histórico. No muestres credenciales ni reintentes automáticamente. Respeta las confirmaciones del host.';

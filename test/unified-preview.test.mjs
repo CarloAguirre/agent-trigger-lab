@@ -13,6 +13,11 @@ test('Unified planning preview is explicit and the private process key is not fo
  assert.doesNotMatch(read('apps/web/vite.config.mjs'),/ACC_UNIFIED_BRIDGE_KEY/);
  assert.match(read('apps/web/src/modules/projects/pages/ProjectDetail.tsx'),/unifiedPreviewEnabled&&planner\.state===null&&runner\.state===null/);
  const component=read('apps/web/src/modules/orchestration/components/UnifiedLaunchControls.tsx');
- assert.match(component,/No autorizo cambios de repositorio/);
+ assert.match(component,/await launch\.issue\(\)/);
+ assert.match(component,/onClick=\{\(\)=>\{void start\(\)\}\}/);
+ assert.doesNotMatch(component,/Directorios permitidos|Archivos exactos|Máximo de actividades|Generar prompt|type="checkbox"/);
+ assert.match(component,/Esta vista previa no modifica repositorios/);
+ assert.match(read('apps/web/src/modules/orchestration/services/unified-launch.service.ts'),/path\(id\),\{\}\)/);
+ assert.match(read('apps/api/src/modules/orchestration/services/unified-local.service.ts'),/deriveUnifiedScope\(prepared\.context\)/);
  assert.doesNotMatch(read('apps/web/src/modules/orchestration/hooks/useUnifiedLaunch.ts'),/localStorage|sessionStorage/);
 });

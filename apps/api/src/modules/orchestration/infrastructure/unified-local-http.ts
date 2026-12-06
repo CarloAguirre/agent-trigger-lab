@@ -24,7 +24,7 @@ export function createUnifiedLocalHandler(security:LocalSecurityPolicy,service:U
     else{
      const data=await read(req);if(res.destroyed)return;
      if(launchId){if(!exact(data,[])){sendLocalJson(res,400,'Invalid request');return}body={status:await service.stop(projectId,launchId)}}
-     else{if(!exact(data,['scope'])){sendLocalJson(res,400,'Invalid request');return}body=await service.issue(projectId,data.scope)}
+     else{if(!exact(data,[])){sendLocalJson(res,400,'Invalid request');return}body=await service.issue(projectId)}
     }
     if(!res.destroyed){res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(body))}
    }catch{sendLocalJson(res,409,'Solicitud no disponible. Revisa el alcance, integraciones y estado actual en ACC.')}

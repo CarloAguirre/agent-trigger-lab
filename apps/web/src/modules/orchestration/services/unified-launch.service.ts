@@ -1,8 +1,8 @@
-import {validUnifiedStatus,type UnifiedLaunchScope,type UnifiedLaunchResponse,type UnifiedLaunchStatusResponse} from '@agent/contracts';
+import {validUnifiedStatus,type UnifiedLaunchResponse,type UnifiedLaunchStatusResponse} from '@agent/contracts';
 import {api} from '../../../shared/services/http-client';
 const path=(id:string)=>'projects/'+id+'/unified-launch';
-export async function issueUnifiedLaunch(id:string,scope:UnifiedLaunchScope):Promise<UnifiedLaunchResponse>{
- const r=await api<UnifiedLaunchResponse>(path(id),{scope});
+export async function issueUnifiedLaunch(id:string):Promise<UnifiedLaunchResponse>{
+ const r=await api<UnifiedLaunchResponse>(path(id),{});
  if(!validUnifiedStatus(r.status)||r.status.projectId!==id||r.status.phase!=='WAITING_LINK'||typeof r.prompt!=='string'||r.prompt.length>5000)throw Error('Respuesta de inicio inválida');
  return r;
 }

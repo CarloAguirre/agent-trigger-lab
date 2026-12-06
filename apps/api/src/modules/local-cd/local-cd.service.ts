@@ -1,0 +1,51 @@
+import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
+import {isRepository,isSha,validLocalCdReport,type LocalCdCandidate,type LocalCdJob,type LocalCdEvidence,type LocalCdGateResult} from '@agent/contracts';
+const hex=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+const digest=(v:string)=>createHash('sha256').update(v).digest();
+const uuid=(v:string)=>/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
+type Binding={repository:string;key:Buffer;lastSeen:number};
+type Work={job:LocalCdJob;claimed:boolean;evidence?:LocalCdEvidence};
+export interface LocalCdGate {check(candidate:LocalCdCandidate):LocalCdGateResult;cancel(projectId:string):void}
+// One local connector, one job. Credentials and leases are runtime-only.
+// Durable result evidence belongs to the general runner's existing snapshot.
+export function createLocalCd(now=Date.now){
+ let binding:Binding|undefined,work:Work|undefined,closed=false;
+ function connected(){return !!binding&&now()-binding.lastSeen<=30000}
+ function authenticate(key:unknown){
+  if(closed||!binding||!hex(key)||!timingSafeEqual(digest(key),binding.key))throw Error('Connector unavailable');
+  return binding;
+ }
+ function pair(repository:unknown){
+  if(closed||typeof repository!=='string'||!isRepository(repository)||work)throw Error('Connector unavailable');
+  const key=randomBytes(32).toString('hex');
+  binding={repository,key:digest(key),lastSeen:now()};return {key,repository};
+ }
+ function assertReady(repository:unknown){
+  if(closed||!binding||!connected()||binding.repository!==repository||work)throw Error('Conecta ACC Connector a este repositorio antes de Play.');
+ }
+ function check(c:LocalCdCandidate):LocalCdGateResult{
+  if(closed||!binding||binding.repository!==c.repository||!connected()||now()>=c.expiresAt)return {phase:'UNAVAILABLE'};
+  if(!isRepository(c.repository)||!uuid(c.projectId)||!uuid(c.executionId)||!hex(c.proposalHash)||!c.activityId||c.branch!=='experiment/project-'+c.projectId||!isSha(c.commit)||!/^\d+$/.test(c.runId))return {phase:'UNAVAILABLE'};
+  if(!work){work={job:{...c,jobId:randomUUID(),profile:'npm-build-test'},claimed:false};}
+  const j=work.job;
+  if(j.projectId!==c.projectId||j.executionId!==c.executionId||j.proposalHash!==c.proposalHash||j.activityId!==c.activityId||j.repository!==c.repository||j.branch!==c.branch||j.commit!==c.commit||j.runId!==c.runId||j.expiresAt!==c.expiresAt)return {phase:'UNAVAILABLE'};
+  return work.evidence?{phase:work.evidence.status,evidence:structuredClone(work.evidence)}:{phase:'PENDING'};
+ }
+ function poll(key:unknown){
+  const b=authenticate(key);b.lastSeen=now();
+  if(work&&now()>=work.job.expiresAt){work=undefined;}
+  if(!work||work.job.repository!==b.repository||work.evidence)return {activeJobId:null,job:null};
+  if(work.claimed)return {activeJobId:work.job.jobId,job:null};
+  work.claimed=true;return {activeJobId:work.job.jobId,job:structuredClone(work.job)};
+ }
+ function report(key:unknown,value:unknown){
+  const b=authenticate(key);
+  if(!work||!work.claimed||work.evidence||now()>=work.job.expiresAt||work.job.repository!==b.repository||!validLocalCdReport(value)||value.jobId!==work.job.jobId||value.commit!==work.job.commit)throw Error('Result unavailable');
+  b.lastSeen=now();work.evidence={...structuredClone(value),runId:work.job.runId,profile:work.job.profile,at:new Date(now()).toISOString()};
+  return {received:true};
+ }
+ function cancel(projectId:string){if(work?.job.projectId===projectId)work=undefined}
+ function disconnect(key:unknown){authenticate(key);binding=undefined;work=undefined;return {disconnected:true}}
+ function close(){closed=true;binding=undefined;work=undefined}
+ return {pair,assertReady,check,poll,report,cancel,disconnect,close};
+}

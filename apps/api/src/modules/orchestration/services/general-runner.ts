@@ -45,7 +45,7 @@ function shutdownObservation(v:unknown){
 }
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 const bridgeDefault=createActivityBridge(fetch,'Canal MCP no disponible');
-export function createProjectRunner(root:string,{planner,projects,integrations,storage=createFileRunnerStore(root),loadContext,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000}:GeneralRunnerOptions):GeneralRunnerEngine{
+export function createProjectRunner(root:string,{planner,projects,integrations,storage=createFileRunnerStore(root),loadContext,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000,localCd}:GeneralRunnerOptions):GeneralRunnerEngine{
  const live=new Map<string,string>(),timers=new Map<string,ReturnType<typeof setTimeout>>(),tickets=new Map<string,string>(),locks=new Set<string>(),ticks=new Set<string>(),stopping=new Set<string>();
  const drain=createDrain();let closed=false,closing:Promise<void>|undefined;
  const {operation,generation,invalidate,allowed,requireAllowed,serialize,queuedIds}=createRunnerConcurrency(()=>closed);
@@ -101,7 +101,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
   const id=s.projectId;if(!allowed(id)||live.get(id)!==s.executionId)return false;
   const stored=await read(id);return allowed(id)&&live.get(id)===s.executionId&&stored!==null&&stored.executionId===s.executionId&&active.has(stored.phase);
  }
- async function revoke(id:string,session=true){let ok=true;if(session)try{await bridge({action:'session-stop',projectId:id})}catch{ok=false}try{await bridge({action:'cancel',projectId:id})}catch{ok=false}return ok}
+ async function revoke(id:string,session=true){localCd?.cancel(id);let ok=true;if(session)try{await bridge({action:'session-stop',projectId:id})}catch{ok=false}try{await bridge({action:'cancel',projectId:id})}catch{ok=false}return ok}
  async function publishView(s:GeneralRunnerState,p?:ReviewedPlannerState){try{const plan=p?.plan||(await planner.get(s.projectId))?.plan;if(plan&&plan.proposalHash===s.proposalHash)await bridge({action:'workspace-view',view:workspaceView(await projects.get(s.projectId),plan,s,now())})}catch{/* optional UI projection never grants permissions or blocks CI */}}
  async function finish(s:GeneralRunnerState,phase:`${RunnerPhase}`,patch:Partial<GeneralRunnerState>={}){if(!await current(s))return read(s.projectId);try{const done=await move(s,phase,patch,{unguarded:true});detach(s.projectId);await publishView(done);return done}finally{detach(s.projectId);await revoke(s.projectId)}}
  function schedule(id:string){cancelTimer(id);if(!closed&&live.has(id)){const op=operation.getStore();if(!op)fail('Operación detenida');const t=setTimeout(()=>{timers.delete(id);ticks.add(id);void drain.track(operation.run(op,async()=>{try{await tick(id)}catch{detach(id);await revoke(id)}finally{ticks.delete(id)}}))},interval);t.unref?.();timers.set(id,t)}}
@@ -119,7 +119,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
   const stored=await read(s.projectId);if(closed||!stored||stored.phase!==s.phase||stored.executionId!==s.executionId)fail('Estado cambió antes de preparar');
   const p=await checked(s);if(n.phase!=='NEXT_READY'||!n.task)fail('No hay actividad ejecutable');
   const a=n.task,base=s.repairBase||s.lastCommit||s.base;
-  const prepared=await move(s,'PREPARING',{executionId:randomUUID(),activityId:a.id,wbs:a.wbs,title:a.title,paths:a.paths,activityBase:base,commit:null,runId:null,conclusion:null,expiresAt:now()+ttl,next:null,message:null,reconcileOnly:reconcile});
+  const prepared=await move(s,'PREPARING',{executionId:randomUUID(),activityId:a.id,wbs:a.wbs,title:a.title,paths:a.paths,activityBase:base,commit:null,runId:null,conclusion:null,...(s.localCd!==undefined||localCd?{localCd:null}:{}),expiresAt:now()+ttl,next:null,message:null,reconcileOnly:reconcile});
   requireAllowed(s.projectId);live.set(s.projectId,prepared.executionId);
   try{await checkRefs(prepared,reconcile?null:base);if(!await current(prepared))fail('Operación detenida');await checked(prepared);if(reconcile){const x=await move(prepared,'WAITING_COMMIT',{message:'Reconciliando commit existente; no se emite otro turno.'});schedule(s.projectId);return {runner:x}}return await arm(prepared,a,p)}
   catch(e){try{const latest=await read(s.projectId);if(latest&&await current(latest))await finish(latest,'BLOCKED',{message:errorText(e).slice(0,250)})}finally{detach(s.projectId);await revoke(s.projectId)}throw e}
@@ -159,8 +159,20 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
    const j=await api(s.repository,'actions/runs/'+runId+'/jobs?filter=latest&per_page=100');if(!await current(s))return;
    verifyCiJobs(head,j);
    await checkRefs(s,head);if(!await current(s))return;await checked(s);
-   const evidence:GeneralCiHistory={activityId:s.activityId,wbs:s.wbs,title:s.title,base:s.activityBase,commit:head,runId,conclusion:'success',scopeVerified:true,...(s.repairEvidence?{repairOf:s.repairEvidence}: {})};
-   const done=await move(observed,'COMPLETED',{lastCommit:head,repairBase:null,repairEvidence:null,commit:head,conclusion:'success',history:[...s.history,evidence],message:'Alcance y CI verificados; no equivale a aceptación funcional.'});
+   let localEvidence:import('@agent/contracts').LocalCdEvidence|undefined;
+   if(localCd){
+    const result=localCd.check({projectId:id,executionId:s.executionId,proposalHash:s.proposalHash,activityId:s.activityId,repository:s.repository,branch:s.branch,commit:head,runId,expiresAt:s.expiresAt});
+    if(result.phase==='UNAVAILABLE'){await finish(observed,'BLOCKED',{message:'CD local no disponible o vencido; no se habilita otra actividad.'});return}
+    if(result.phase==='PENDING'){
+     const waitingLocal=observed.message==='CI aprobado; esperando validación CD local.'?observed:await move(observed,'WAITING_CI',{message:'CI aprobado; esperando validación CD local.',conclusion:'success'});
+     await publishView(waitingLocal,p);schedule(id);return;
+    }
+    localEvidence=result.evidence;
+    if(result.phase==='FAIL'){await finish(observed,'BLOCKED',{localCd:localEvidence,conclusion:'success',message:'Validación CD local fallida; requiere diagnóstico.'});return}
+    await checkRefs(s,head);if(!await current(s))return;await checked(s);
+   }
+   const evidence:GeneralCiHistory={activityId:s.activityId,wbs:s.wbs,title:s.title,base:s.activityBase,commit:head,runId,conclusion:'success',scopeVerified:true,...(localEvidence?{localCd:localEvidence}:{}),...(s.repairEvidence?{repairOf:s.repairEvidence}: {})};
+   const done=await move(observed,'COMPLETED',{lastCommit:head,repairBase:null,repairEvidence:null,commit:head,conclusion:'success',history:[...s.history,evidence],...(localEvidence?{localCd:localEvidence}:{}),message:localEvidence?'Alcance, CI y CD local verificados; aceptación funcional pendiente.':'Alcance y CI verificados; no equivale a aceptación funcional.'});
    detach(id);await publishView(done,p);await revoke(id,false);if((await read(id))?.phase!=='COMPLETED'||!allowed(id))return;await advance(done);
   }catch(e){try{const latest=await read(id);if(latest&&await current(latest))await finish(latest,'BLOCKED',{message:errorText(e).slice(0,250)});else if(latest?.phase==='COMPLETED'&&allowed(id)){await move(latest,'BLOCKED',{message:errorText(e).slice(0,250)},{unguarded:true});await revoke(id)}}finally{detach(id);await revoke(id)}}
  }

@@ -47,6 +47,7 @@ export interface GeneralRunnerOptions extends Omit<RunnerOptions,'planner'|'proj
  projects:{get(id:string):ProjectDetail|Promise<ProjectDetail>};
  integrations:{get(id:string):Integrations|Promise<Integrations>};
  storage?:AsyncRunnerStore;
+ localCd?:import('../../local-cd/local-cd.service.js').LocalCdGate;
  loadContext?:(id:string)=>Promise<{project:ProjectDetail;config:Integrations;plan:import('@agent/contracts').PlannerState|null;fence?:RunnerFence}>;
 }
 type PlannerStateOrPromise=import('@agent/contracts').PlannerState|null|Promise<import('@agent/contracts').PlannerState|null>;

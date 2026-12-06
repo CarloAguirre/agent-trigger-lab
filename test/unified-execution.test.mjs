@@ -7,8 +7,10 @@ import {createUnifiedLocalService} from '../apps/api/dist/modules/orchestration/
 import {createProjectRunner} from '../apps/api/dist/modules/orchestration/services/general-runner.js';
 import {createActivityBridge} from '../apps/mcp/dist/modules/execution/activity-bridge.mjs';
 import {createUnifiedWorkspaceTools} from '../apps/mcp/dist/modules/workspace/unified-tools.mjs';
+import {createLocalCd} from '../apps/api/dist/modules/local-cd/local-cd.service.js';
+import {localCdSteps} from '@agent/contracts';
 const id='12345678-1234-1234-1234-123456789abc',repo='Example/sandbox',base='a'.repeat(40),head='b'.repeat(40),second='c'.repeat(40),branch='experiment/project-'+id,workflow={id:53,name:'CI',path:'.github/workflows/quality.yaml'};
-function fixture(t){
+function fixture(t,localCd){
  const project={id,name:'Synthetic',source:{sha256:'d'.repeat(64)},activities:[{id:'alpha',wbs:'T01',scope:'DEVELOPMENT',title:'First',description:'First task'},{id:'beta',wbs:'T02',scope:'DEVELOPMENT',title:'Second',description:'Second task'},{id:'qa',wbs:'T03',scope:'EXTERNAL',title:'Review',description:'Human QA'}],assumptions:[],stages:[]};
  const config={github:{repository:repo,branch:'main',baseSha:base,workflow,permissions:{push:true}},pstack:{repository:methodology.repository,ref:methodology.commit}};
  const snapshot={schema:2,projectId:id,projectName:project.name,edtSha:project.source.sha256,repository:{name:repo,branch:'main',sha:base,workflow,paths:['src/alpha.ts','src/beta.ts']},methodology,activities:project.activities,assumptions:[],stages:[]};
@@ -29,7 +31,7 @@ function fixture(t){
   if(p.includes('/runs?'))return {workflow_runs:[{id:remote===head?100:101,head_sha:remote,head_branch:branch,workflow_id:53,event:'push',run_attempt:1,status:ci==='in_progress'?'in_progress':'completed',conclusion:ci==='in_progress'?null:ci}]};
   if(p.includes('/jobs?'))return {total_count:1,jobs:[{name:'custom-check',head_sha:remote,conclusion:'success'}]};
   throw Error('Unexpected '+p)};
- const runner=createProjectRunner('unused',{storage:{read:async()=>copy(runnerState),write:async(previous,next)=>{assert.deepEqual(previous,runnerState);runnerState=copy(next);return copy(next)}},planner:{get:()=>pointer.planner},projects:{get:()=>project},integrations:{get:()=>config},gh,bridge:async d=>activity.admin(d),interval:10});
+ const runner=createProjectRunner('unused',{storage:{read:async()=>copy(runnerState),write:async(previous,next)=>{assert.deepEqual(previous,runnerState);runnerState=copy(next);return copy(next)}},planner:{get:()=>pointer.planner},projects:{get:()=>project},integrations:{get:()=>config},gh,bridge:async d=>activity.admin(d),interval:10,localCd});
  t.after(()=>runner.close());
  const coordinator=createUnifiedExecutionService({lifecycle,read:store.read,readPlanning:store.readPlanning,project:async()=>project,current:async()=>copy(pointer),runner,assertOwned:()=>{},promote:async(i,v,h,now)=>{
   const row=records.get(i);assert.equal(row.version,v);assert.equal(row.executionAuthorized,true);assert.equal(pointer.version,row.projectVersion);assert.equal(h,row.decision.proposalHash);
@@ -192,4 +194,19 @@ test('One-call recovery with panel handoff does not claim until next and preserv
  assert.equal(f.pointer().planRevisionHash,revision);assert.equal(f.calls.filter(a=>a.includes('POST')).length,1);
  assert.equal((await second.call('resume_unified_execution_v81',second.args)).isError,true);
  assert.equal((await second.call('get_unified_next_activity_v81',model)).structuredContent.phase,'WAITING');
+});
+
+test('Verified CI cannot dispatch the next activity before exact local CD evidence',async t=>{
+ const cd=createLocalCd(),{key}=cd.pair(repo);t.after(()=>cd.close());
+ const f=fixture(t,cd),{call,model}=await f.bind();
+ assert.equal((await call('start_unified_execution_v81',model)).structuredContent.phase,'READY');
+ f.setHead(head);f.setCi('success');await f.until(x=>x?.message==='CI aprobado; esperando validación CD local.');
+ assert.equal((await call('get_unified_next_activity_v81',model)).structuredContent.phase,'WAITING');
+ const {job}=cd.poll(key);assert.equal(job.commit,head);
+ cd.report(key,{jobId:job.jobId,commit:head,status:'PASS',steps:localCdSteps.map(name=>({name,exitCode:0,durationMs:1}))});
+ const next=await f.until(x=>x?.activityId==='beta'&&x.phase==='WAITING_COMMIT');
+ assert.equal(next.history[0].localCd.status,'PASS');
+ f.setHead(second);await f.until(x=>x?.message==='CI aprobado; esperando validación CD local.');
+ const failure=cd.poll(key).job;cd.report(key,{jobId:failure.jobId,commit:second,status:'FAIL',steps:[{name:'fetch',exitCode:1,durationMs:1}]});
+ const blocked=await f.until(x=>x?.phase==='BLOCKED');assert.equal(blocked.localCd.status,'FAIL');assert.equal(blocked.history.length,1);
 });

@@ -26,7 +26,7 @@ export interface RunnerStatusResponse extends RunnerActionResponse {session:`${R
 /** Schema 2 durable execution state. Live tickets, timers and sessions are not persisted. */
 export interface RunnerAuditEvent {phase:`${RunnerPhase}`;at:string}
 export interface GeneralRepairEvidence {activityId:string;commit:string;runId:string;conclusion:'failure';at:string}
-export interface GeneralCiHistory {activityId:string;wbs:string;title:string;base:string;commit:string;runId:string;conclusion:'success';scopeVerified:true;repairOf?:GeneralRepairEvidence}
+export interface GeneralCiHistory {activityId:string;wbs:string;title:string;base:string;commit:string;runId:string;conclusion:'success';scopeVerified:true;repairOf?:GeneralRepairEvidence;localCd?:import('./local-cd.mjs').LocalCdEvidence}
 export interface GeneralHumanHistory {activityId:string;wbs:string;title:string;conclusion:'human_accepted';evidence:string;at:string}
 export type GeneralHistoryEntry=GeneralCiHistory|GeneralHumanHistory;
 export interface GeneralBlockerResolution {activityId:string;index:number;text:string;evidence:string;at:string}
@@ -56,6 +56,7 @@ export interface GeneralRunnerState extends RunnerState {
  repairBase?:string|null;
  repairEvidence?:GeneralRepairEvidence|null;
  repairAttempts?:GeneralRepairEvidence[];
+ localCd?:import('./local-cd.mjs').LocalCdEvidence|null;
 }
 export type GeneralSelectedTask=(import('./planning.mjs').PlannedActivity|import('./planning.mjs').ScopedPlannedActivity)&{wbs:string;title:string;description:string};
 export type GeneralSelection=

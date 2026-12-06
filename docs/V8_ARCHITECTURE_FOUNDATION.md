@@ -370,3 +370,7 @@ Move activity/session handling to modules/execution in strict TypeScript. Store 
 ### Increment 67.1 — Preserve canonical source boundary regression
 
 Increment 65 CI 47663600206 passed. Increment 66 CI 47663709673 passed strict build, but the old nest-layout test read the historical MCP planning bridge wrapper instead of its new implementation. Update that test and MCP import checks to inspect actual typed sources. Explicitly narrow the optional execution session during context accounting. No changes to authority, tests removed, dependencies or runtime paths. Full CI pending.
+
+### Increment 68 — Native MCP resources, registry and HTTP primitives
+
+Compile resource loader, workspace React bundler and catalog as strict TypeScript. Resolve source HTML explicitly from the compiled directory; preserve all existing tool descriptors, HTML, CSP and URI bindings. Historical resource and bundler paths forward to the emitted implementation. Add typed HTTP JSON/port primitives for the subsequent transport split. Keep actual esbuild dependency resolution in MCP. No new dependency or authority changes. Batch validation pending.

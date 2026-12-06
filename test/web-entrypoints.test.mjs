@@ -33,7 +33,7 @@ test('All original frontend modules have typed implementations and compatibility
  assert.equal(readdirSync(new URL('src/',web)).filter(x=>x.endsWith('.tsx')).length,11);
  assert.match(read('index.html'),/src\/entry\.tsx/);
  assert.match(JSON.parse(read('package.json')).scripts['build:compat'],/src\/main\.tsx/);
- const mcp=readFileSync(new URL('../apps/mcp/src/workspace-react.mjs',import.meta.url),'utf8');
+ const mcp=readFileSync(new URL('../apps/mcp/src/resources/react-bundle.mts',import.meta.url),'utf8');
  assert.match(mcp,/src\/modules\/workspace\/entry\.tsx/);
  assert.match(read('src/modules/auth/hooks/useLocalSession.ts'),/agent-session-expired/);
  assert.match(read('src/main.tsx'),/if\(!mount\)throw Error/);

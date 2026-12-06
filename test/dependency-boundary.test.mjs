@@ -10,7 +10,7 @@ test('MCP declares its actual runtime dependencies and builds its workspace view
  assert.equal(mcp.dependencies.esbuild,web.devDependencies.esbuild);
  const require=createRequire(new URL('../apps/mcp/package.json',import.meta.url));
  assert.equal(require('esbuild').version,mcp.dependencies.esbuild);
- const source=readFileSync(new URL('../apps/mcp/src/workspace-react.mjs',import.meta.url),'utf8');
+ const source=readFileSync(new URL('../apps/mcp/src/resources/react-bundle.mts',import.meta.url),'utf8');
  assert.match(source,/createRequire\(import\.meta\.url\)/);
  assert.doesNotMatch(source,/web\/package\.json/);
  const result=workspaceReactBundle();

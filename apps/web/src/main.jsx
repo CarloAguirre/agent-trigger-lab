@@ -2,7 +2,7 @@ import React,{useEffect,useState,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
 import {api,hasSession,setSession,clearSession} from './api.ts';
 import {Heading,Panel,Metric,Icon,Empty,Badge} from './components';
-import {ProjectImport,ProjectList,ProjectDetail} from './Projects.jsx';
+import {ProjectImport,ProjectList,ProjectDetail} from './Projects';
 
 const phase={WAITING_CI:'Esperando CI',FAILURE_DETECTED:'Fallo detectado',ANALYSIS_REQUESTED:'Análisis solicitado',AWAITING_APPROVAL:'Por aprobar',APPLYING:'Aplicando',PATCH_APPLIED:'Parche publicado',VERIFYING:'Verificando',COMPLETED:'Completada',STOPPED:'Detenida'};
 function TaskTable({tasks}){return tasks.length?<div className="table-wrap"><table><thead><tr><th>Tarea</th><th>Estado</th><th>Rama</th><th>QA</th></tr></thead><tbody>{tasks.map(t=><tr key={t.task.id}><td><strong>{t.task.id}</strong><span className="muted">{t.objective}</span></td><td><Badge tone={t.phase==='COMPLETED'?'good':t.phase==='AWAITING_APPROVAL'?'warn':''}>{phase[t.phase]||t.phase}</Badge></td><td><code>{t.task.branch}</code></td><td>{t.verification?t.verification.pass+'/'+t.verification.tests:t.failure?t.failure.pass+'/'+t.failure.tests:'—'}</td></tr>)}</tbody></table></div>:<Empty title="Sin tareas históricas">No hay registros locales.</Empty>}

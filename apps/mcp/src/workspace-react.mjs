@@ -4,5 +4,5 @@ import {fileURLToPath} from 'node:url';
 const require=createRequire(import.meta.url);
 const {buildSync}=require('esbuild');
 export function workspaceReactBundle(){
- return buildSync({entryPoints:[fileURLToPath(new URL('../../web/src/workspace-roadmap.jsx',import.meta.url))],bundle:true,write:false,minify:true,charset:'utf8',format:'iife',platform:'browser',define:{'process.env.NODE_ENV':'"production"'},legalComments:'inline'}).outputFiles[0].text.replace(/<\/script/gi,'<\\/script');
+ return buildSync({entryPoints:[fileURLToPath(new URL('../../web/src/workspace-roadmap.tsx',import.meta.url))],bundle:true,write:false,minify:true,charset:'utf8',format:'iife',platform:'browser',define:{'process.env.NODE_ENV':'"production"'},legalComments:'inline'}).outputFiles[0].text.replace(/<\/script/gi,'<\\/script');
 }

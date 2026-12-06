@@ -314,3 +314,7 @@ Increment 53 passed 163/163 local tests and CI 47659155352, audit 3 full / 0 run
 ### Increment 55 — Typed launch and activity detail modals
 
 Migrate launch and shared activity detail to TSX, with nullable desktop detail projections and typed runner/planner inputs. Retain original instructions, confirmation/copy behavior, read-only evidence, paths and existing styles. Add compile-time checks of actual runner actions and modal props, one boundary regression, and narrow runner history view to fields shared by pilot and general human/CI entries (no required activity base for human evidence). Keep original compatibility exports. No new authorization, dependency or database changes. Batch validation pending; actual host UI acceptance remains separate.
+
+### Increment 56 — Projects and shared workspace roadmap TSX
+
+Migrate Projects and workspace-roadmap to strict TSX, using shared project models and typed planner/runner/modals. Preserve EDT import, grouping, filters, search, external-team visibility, review confirmation and Play/Stop. Guard missing file/plan and optional scoped paths. Type the already validated Desktop projections at the browser boundary, retain project/proposal/repository snapshot binding, missing detail fallback and original render callback. MCP esbuild now uses TSX entry; legacy JSX forwards. Update source regression and add compile-only/runtime boundary coverage. No permission, database, dependency or main changes. Batch validation pending; no live Desktop acceptance.

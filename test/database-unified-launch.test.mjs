@@ -5,7 +5,13 @@ import {randomUUID} from 'node:crypto';
 import {DataSource} from 'typeorm';
 import {NestFactory} from '@nestjs/core';
 import {DatabaseModule} from '../apps/api/dist/database/database.module.js';
-import {ProjectEntity} from '../apps/api/dist/modules/projects/entities/project.entity.js';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createProjects,parseEDT} from '../apps/api/src/project-workspace.mjs';
+import {ProjectSnapshotRepository} from '../apps/api/dist/modules/projects/repositories/project-snapshot.repository.js';
+import {PlanSnapshotRepository} from '../apps/api/dist/modules/planning/repositories/plan-snapshot.repository.js';
+import {CurrentProjectStateRepository} from '../apps/api/dist/modules/projects/repositories/current-project-state.repository.js';
 import {UnifiedLaunchEventEntity} from '../apps/api/dist/modules/orchestration/entities/unified-launch.entity.js';
 import {PostgresUnifiedLaunchStore} from '../apps/api/dist/modules/orchestration/repositories/postgres-unified-launch.store.js';
 import {createUnifiedLaunchLifecycle} from '../apps/api/dist/modules/orchestration/services/unified-launch-lifecycle.js';
@@ -19,14 +25,26 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  app=await NestFactory.createApplicationContext(DatabaseModule.register(url,schema),{logger:false,abortOnError:false});
  const db=app.get(DataSource),store=app.get(PostgresUnifiedLaunchStore);
  assert.equal((await db.runMigrations()).length,7);
- const id=randomUUID(),other=randomUUID();
- for(const projectId of [id,other])await db.manager.insert(ProjectEntity,{id:projectId,name:'Synthetic',status:'IMPORTED',createdAt:new Date()});
- const snapshot={schema:2,projectId:id,projectName:'Synthetic',edtSha:'a'.repeat(64),repository:{name:'Example/sandbox',branch:'main',sha:'b'.repeat(40),workflow:{id:5,name:'CI',path:'.github/workflows/ci.yml'},paths:['src/a.ts']},methodology,activities:[{id:'a',scope:'DEVELOPMENT'}],assumptions:[],stages:[]};
+ const root=mkdtempSync(join(tmpdir(),'acc-unified-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const projectStore=createProjects(root),projects=app.get(ProjectSnapshotRepository),plans=app.get(PlanSnapshotRepository),current=app.get(CurrentProjectStateRepository);
+ const digest='a'.repeat(64),parsed=parseEDT({EDT_Detalle:[
+ ['WBS','Tramo','Fase','Módulo','Submódulo','Actividad / entregable','Fuente','Perfil','Equipo Kora','Dev','HH base','Descripción específica'],
+ ['T01','A','Dev','M','S','Implementar','EDT','Dev','Desarrollo',5,5,'Synthetic']
+ ]},digest);
+ const project=projectStore.save({name:'Synthetic',filename:'fixture.xlsx',digest,parsed}),otherProject=projectStore.save({name:'Other',filename:'fixture.xlsx',digest,parsed});
+ const id=project.id,other=otherProject.id;
+ for(const item of [project,otherProject]){
+  await projects.saveSnapshot(item);
+  await db.transaction(m=>current.initializeInTransaction(m,item.id,{},null));
+ }
+ const activities=project.activities.map(a=>({id:a.id,wbs:a.wbs,row:a.row,title:a.title,role:a.role,scope:a.scope,stage:a.stage,description:a.description})),activityId=activities[0].id;
+ const snapshot={schema:2,projectId:id,projectName:'Synthetic',edtSha:'a'.repeat(64),repository:{name:'Example/sandbox',branch:'main',sha:'b'.repeat(40),workflow:{id:5,name:'CI',path:'.github/workflows/ci.yml'},paths:['src/a.ts']},methodology,activities,assumptions:project.assumptions,stages:project.stages};
  const context={...snapshot,contextHash:hash(snapshot)},scope={files:[],directories:['src'],maxAgentActivities:1};
- const proposal={contextHash:context.contextHash,activities:[{id:'a',mode:'AGENT',objective:'Work',dependencies:[],acceptance:['Observed behavior'],validation:'CI',blockers:[],principles:['prove-it-works'],paths:['src/a.ts']}]};
+ const proposal={contextHash:context.contextHash,activities:[{id:activityId,mode:'AGENT',objective:'Work',dependencies:[],acceptance:['Observed behavior'],validation:'CI',blockers:[],principles:['prove-it-works'],paths:['src/a.ts']}]};
  const service=createUnifiedLaunchLifecycle(store,()=>1000);
- const second={...snapshot,projectId:other};
- const starts=await Promise.allSettled([service.issue(context,scope),service.issue({...second,contextHash:hash(second)},scope)]);
+ const second={...snapshot,projectId:other,projectName:otherProject.name};
+ const prepare=c=>({phase:'CONTEXT_READY',context:c,pstackRef:methodology.commit,createdAt:new Date(1000).toISOString()});
+ const starts=await Promise.allSettled([service.issue(prepare(context),scope),service.issue(prepare({...second,contextHash:hash(second)}),scope)]);
  assert.equal(starts.filter(r=>r.status==='fulfilled').length,1);
  const issued=starts.find(r=>r.status==='fulfilled').value,launch=issued.status.launchId;
  const bound=issued.status.projectId===id?context:{...second,contextHash:hash(second)};
@@ -36,7 +54,11 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  const {session}=claims.find(r=>r.status==='fulfilled').value;
  const persisted=await store.read(launch);assert.ok(!JSON.stringify(persisted).includes(session));assert.equal(persisted.bootstrapDigest,null);
  await assert.rejects(()=>store.compareAndSet(launch,persisted.version,{...persisted,version:persisted.version+1,grant:{...persisted.grant,repository:'Other/repo'},phase:'STOPPED',sessionDigest:null}),/Invalid launch transition/);
- const decision=await service.registerPlan(launch,session,bound,plan);
+ assert.deepEqual((await service.planningContext(launch,session)).context,bound);
+ const decision=await service.registerPlan(launch,session,plan);
+ const stagedRecord=await store.read(launch),staged=await plans.get(bound.projectId,stagedRecord.planRevisionHash);
+ assert.equal(staged.phase,'AWAITING_REVIEW');assert.equal(staged.plan.proposalHash,decision.plan.proposalHash);
+ assert.equal((await current.get(bound.projectId)).planner,null);
  await service.markRunning(launch,decision.plan.proposalHash);
  await service.pause(launch,session);
  await service.resume(launch,session);
@@ -44,10 +66,10 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  assert.equal((await store.read(launch)).sessionDigest,null);
  assert.deepEqual((await db.manager.find(UnifiedLaunchEventEntity,{where:{launchId:launch},order:{version:'ASC'}})).map(e=>e.phase),['WAITING_LINK','LINKED','PLAN_VALIDATED','RUNNING','PAUSED','PLAN_VALIDATED','STOPPED']);
  await assert.rejects(()=>service.panelStatus(launch,session));
- const next=await service.issue(context,scope);assert.notEqual(next.status.launchId,launch);
+ const next=await service.issue(prepare(context),scope);assert.notEqual(next.status.launchId,launch);
  const secondSession=await service.link(next.status.launchId,next.bootstrap);
  const linkedRecord=await store.read(next.status.launchId);
- await assert.rejects(()=>store.compareAndSet(next.status.launchId,linkedRecord.version,{...linkedRecord,version:linkedRecord.version+1,phase:'STOPPED',sessionDigest:null,decision:{proposalHash:hash(proposal),agentActivityIds:['a'],humanActivityIds:[]}}),/Invalid launch transition/);
+ await assert.rejects(()=>store.compareAndSet(next.status.launchId,linkedRecord.version,{...linkedRecord,version:linkedRecord.version+1,phase:'STOPPED',sessionDigest:null,decision:{proposalHash:hash(proposal),agentActivityIds:[activityId],humanActivityIds:[]}}),/Invalid launch plan reference|Invalid launch transition/);
  assert.equal(await store.revokeActive(),1);
  assert.equal(await store.revokeActive(),0);
  assert.equal((await service.get(next.status.launchId)).phase,'STOPPED');

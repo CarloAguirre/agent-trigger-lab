@@ -1,5 +1,6 @@
 import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
-import type {PlanningContext,UnifiedLaunchGrant,UnifiedLaunchDecision,UnifiedLaunchPhase,UnifiedLaunchStatus} from '@agent/contracts';
+import type {UnifiedLaunchGrant,UnifiedLaunchDecision,UnifiedLaunchPhase,UnifiedLaunchStatus,PlannerState} from '@agent/contracts';
+import {hash,exact} from '@agent/contracts/planning';
 import {issueUnifiedGrant,evaluateUnifiedProposal} from '../domain/unified-launch-policy.js';
 
 export interface UnifiedLaunchRecord {
@@ -10,13 +11,16 @@ export interface UnifiedLaunchRecord {
  bootstrapExpiresAt:number;
  sessionDigest:string|null;
  decision:UnifiedLaunchDecision|null;
+ contextRevisionHash:string;
+ planRevisionHash:string|null;
 }
 export interface UnifiedLaunchStore {
  // A real adapter must enforce one active grant across the runner's global
  // execution boundary, and compare version and identity atomically.
- insert(record:UnifiedLaunchRecord):Promise<void>;
+ insert(record:UnifiedLaunchRecord,prepared:PlannerState):Promise<void>;
+ readPlanning(projectId:string,revisionHash:string):Promise<PlannerState|null>;
  read(id:string):Promise<UnifiedLaunchRecord|null>;
- compareAndSet(id:string,version:number,next:UnifiedLaunchRecord):Promise<boolean>;
+ compareAndSet(id:string,version:number,next:UnifiedLaunchRecord,planSnapshot?:PlannerState):Promise<boolean>;
 }
 const digest=(value:string)=>createHash('sha256').update(value).digest('hex');
 const secret=()=>randomBytes(32).toString('hex');
@@ -35,9 +39,9 @@ export function createUnifiedLaunchLifecycle(store:UnifiedLaunchStore,now=Date.n
   if(!s||s.grant.id!==id)return unavailable();
   return s;
  }
- async function change(s:UnifiedLaunchRecord,patch:Partial<Pick<UnifiedLaunchRecord,'phase'|'bootstrapDigest'|'sessionDigest'|'decision'>>){
+ async function change(s:UnifiedLaunchRecord,patch:Partial<Pick<UnifiedLaunchRecord,'phase'|'bootstrapDigest'|'sessionDigest'|'decision'|'planRevisionHash'>>,planSnapshot?:PlannerState){
   const next={...s,...patch,version:s.version+1};
-  if(!await store.compareAndSet(s.grant.id,s.version,next))throw Error('El estado cambió; consulta antes de continuar');
+  if(!await store.compareAndSet(s.grant.id,s.version,next,planSnapshot))throw Error('El estado cambió; consulta antes de continuar');
   return next;
  }
  async function live(id:string){
@@ -45,10 +49,11 @@ export function createUnifiedLaunchLifecycle(store:UnifiedLaunchStore,now=Date.n
   if(terminal(s)||now()>=s.grant.expiresAt||now()<s.grant.issuedAt)return unavailable();
   return s;
  }
- async function issue(context:PlanningContext,scope:unknown){
-  const grant=issueUnifiedGrant(context,scope,now()),bootstrap=secret();
-  const s:UnifiedLaunchRecord={grant,version:0,phase:'WAITING_LINK',bootstrapDigest:digest(bootstrap),bootstrapExpiresAt:Math.min(grant.expiresAt,grant.issuedAt+600000),sessionDigest:null,decision:null};
-  await store.insert(s);
+ async function issue(prepared:PlannerState,scope:unknown){
+  if(!exact(prepared,['phase','context','pstackRef','createdAt'])||prepared.phase!=='CONTEXT_READY'||typeof prepared.pstackRef!=='string'||!prepared.pstackRef||typeof prepared.createdAt!=='string'||!Number.isFinite(Date.parse(prepared.createdAt))||new Date(prepared.createdAt).toISOString()!==prepared.createdAt)throw Error('Contexto de lanzamiento no preparado');
+  const grant=issueUnifiedGrant(prepared.context,scope,now()),bootstrap=secret();
+  const s:UnifiedLaunchRecord={grant,version:0,phase:'WAITING_LINK',bootstrapDigest:digest(bootstrap),bootstrapExpiresAt:Math.min(grant.expiresAt,grant.issuedAt+600000),sessionDigest:null,decision:null,contextRevisionHash:hash(prepared),planRevisionHash:null};
+  await store.insert(s,prepared);
   return {status:status(s),bootstrap};
  }
  async function link(id:string,bootstrap:unknown){
@@ -63,11 +68,26 @@ export function createUnifiedLaunchLifecycle(store:UnifiedLaunchStore,now=Date.n
   if(!matches(session,s.sessionDigest))return unavailable();
   return s;
  }
- async function registerPlan(id:string,session:unknown,context:PlanningContext,proposal:unknown){
+ async function preparedContext(s:UnifiedLaunchRecord){
+  const prepared=await store.readPlanning(s.grant.projectId,s.contextRevisionHash);
+  if(!prepared||hash(prepared)!==s.contextRevisionHash||prepared.phase!=='CONTEXT_READY'||prepared.context.contextHash!==s.grant.contextHash||prepared.context.projectId!==s.grant.projectId)return unavailable();
+  return prepared;
+ }
+ async function planningContext(id:string,session:unknown){
+  const s=await authorize(id,session);if(s.phase!=='LINKED')return unavailable();
+  const prepared=await preparedContext(s),current=await authorize(id,session);
+  if(current.version!==s.version)return unavailable();
+  return {context:prepared.context,scope:s.grant.scope};
+ }
+ async function registerPlan(id:string,session:unknown,proposal:unknown){
   const s=await authorize(id,session);
   if(s.phase!=='LINKED')return unavailable();
-  const {plan,decision}=evaluateUnifiedProposal(s.grant,context,proposal,now());
-  const next=await change(s,{phase:'PLAN_VALIDATED',decision});
+  const prepared=await preparedContext(s);
+  const {plan,decision}=evaluateUnifiedProposal(s.grant,prepared.context,proposal,now());
+  // Stage an immutable snapshot, not the current planner pointer. A validated
+  // proposal cannot masquerade as a reviewed plan in the historical runner.
+  const snapshot:PlannerState={...prepared,phase:'AWAITING_REVIEW',plan};
+  const next=await change(s,{phase:'PLAN_VALIDATED',decision,planRevisionHash:hash(snapshot)},snapshot);
   return {status:status(next),plan};
  }
  // A validated plan is not proof that the runner was started. This operation
@@ -75,7 +95,9 @@ export function createUnifiedLaunchLifecycle(store:UnifiedLaunchStore,now=Date.n
  // reviewed revision, live configuration, runner fencing and session binding.
  async function markRunning(id:string,proposalHash:string){
   const s=await live(id);
-  if(s.phase!=='PLAN_VALIDATED'||s.decision?.proposalHash!==proposalHash)return unavailable();
+  if(s.phase!=='PLAN_VALIDATED'||s.decision?.proposalHash!==proposalHash||!s.planRevisionHash)return unavailable();
+  const staged=await store.readPlanning(s.grant.projectId,s.planRevisionHash);
+  if(!staged||hash(staged)!==s.planRevisionHash||staged.phase!=='AWAITING_REVIEW'||staged.plan?.proposalHash!==proposalHash||staged.context.contextHash!==s.grant.contextHash)return unavailable();
   return status(await change(s,{phase:'RUNNING'}));
  }
  async function pause(id:string,session:unknown){
@@ -103,5 +125,5 @@ export function createUnifiedLaunchLifecycle(store:UnifiedLaunchStore,now=Date.n
  }
  async function get(id:string){return status(await load(id))}
  async function panelStatus(id:string,session:unknown){return status(await authorize(id,session))}
- return {issue,link,registerPlan,markRunning,pause,resume,stop,expire,get,panelStatus};
+ return {issue,link,planningContext,registerPlan,markRunning,pause,resume,stop,expire,get,panelStatus};
 }

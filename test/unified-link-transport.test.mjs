@@ -8,13 +8,13 @@ import {createUnifiedLaunchLifecycle} from '../apps/api/dist/modules/orchestrati
 import {hash,methodology} from '@agent/contracts/planning';
 const key='a'.repeat(64),other='b'.repeat(64);
 function fixture(){
- const records=new Map(),store={async insert(s){records.set(s.grant.id,structuredClone(s))},async read(id){return structuredClone(records.get(id)??null)},async compareAndSet(id,version,next){if(records.get(id)?.version!==version)return false;records.set(id,structuredClone(next));return true}};
+ const records=new Map(),snapshots=new Map(),store={async insert(s,prepared){records.set(s.grant.id,structuredClone(s));snapshots.set(s.contextRevisionHash,structuredClone(prepared))},async readPlanning(id,revision){return structuredClone(snapshots.get(revision)??null)},async read(id){return structuredClone(records.get(id)??null)},async compareAndSet(id,version,next){if(records.get(id)?.version!==version)return false;records.set(id,structuredClone(next));return true}};
  const snapshot={schema:2,projectId:'12345678-1234-1234-1234-123456789abc',projectName:'Synthetic',edtSha:'a'.repeat(64),repository:{name:'Example/sandbox',branch:'main',sha:'b'.repeat(40),workflow:{id:5,name:'CI',path:'.github/workflows/ci.yml'},paths:['src/a.ts']},methodology,activities:[{id:'a',scope:'DEVELOPMENT'}],assumptions:[],stages:[]};
  const context={...snapshot,contextHash:hash(snapshot)};
- return {lifecycle:createUnifiedLaunchLifecycle(store),context,scope:{files:[],directories:['src'],maxAgentActivities:1}};
+ return {lifecycle:createUnifiedLaunchLifecycle(store),prepared:{phase:'CONTEXT_READY',context,pstackRef:methodology.commit,createdAt:new Date().toISOString()},scope:{files:[],directories:['src'],maxAgentActivities:1}};
 }
 test('Private MCP relay authenticates the process, consumes bootstrap once and cannot issue or dispatch',async t=>{
- const f=fixture(),launch=await f.lifecycle.issue(f.context,f.scope),id=launch.status.launchId;
+ const f=fixture(),launch=await f.lifecycle.issue(f.prepared,f.scope),id=launch.status.launchId;
  let handler,owned=true;
  const server=http.createServer((req,res)=>{if(!handler(req,res)){res.writeHead(404);res.end()}});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));

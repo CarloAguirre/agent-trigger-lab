@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {observePayload,contextObservation,buildHandoff,contextWarningThreshold} from '@agent/contracts/context-observation';
+import * as historical from '../packages/contracts/src/context-observation.mjs';
+test('Compiled observation contract preserves UTF-8 accounting and informational handoff',()=>{
+ assert.equal(buildHandoff,historical.buildHandoff);
+ assert.equal(observePayload,historical.observePayload);
+ const payload={title:'Planificación 🚀'};
+ const bytes=Buffer.byteLength(JSON.stringify(payload));
+ assert.deepEqual(observePayload(payload),{bytes,estimatedTokens:Math.ceil(bytes/4)});
+ assert.equal(contextWarningThreshold('99'),12000);
+ assert.equal(contextWarningThreshold('100'),100);
+ const observed=contextObservation({startedAt:1,sent:['a'],claimed:1,bytes:400,estimatedTokens:100},100);
+ assert.equal(observed.warning,true);assert.equal(observed.requests,1);
+ const state={schema:2,phase:'NEXT_READY',projectId:'project',proposalHash:'a'.repeat(64),repository:'owner/repo',branch:'experiment/project',base:'b'.repeat(40),history:[{activityId:'a',wbs:'T1',conclusion:'human_accepted'}],ticket:'not-a-checkpoint-field'};
+ const handoff=buildHandoff(state);
+ assert.equal(handoff.lastVerifiedSha,state.base);
+ assert.equal(handoff.verified[0].conclusion,'human_accepted');
+ assert.equal(Object.hasOwn(handoff,'ticket'),false);
+ assert.equal(buildHandoff({...state,phase:'WAITING_COMMIT'}),null);
+});

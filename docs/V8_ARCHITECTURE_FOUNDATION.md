@@ -382,3 +382,7 @@ Replace monolithic server implementation with strict main, public/admin HTTP tra
 ### Increment 70 — MCP architecture gate and native startup
 
 Record native structure and evidence in [V8_MCP_FOUNDATION.md](V8_MCP_FOUNDATION.md). Add recursive typed module boundary and runtime cycle regression, explicitly isolate historical legacy imports, verify all compatibility wrappers forward. Switch MCP package dev/start and root supervisor to compiled main (old direct launcher retained). Preserve UTF-8 across JSON stream chunk boundaries using raw byte limit and single decode; add regression. No package version, backend, DB, permission or CI workflow changes. Final combined build/test/audit on Windows and CI pending. Next: remaining shared contracts and integrated v8.0 acceptance.
+
+### Increment 71 — Compiled shared pilot and observation policies
+
+Migrate pilot-targets and browser-safe context-observation to strict compiled contracts with generated declarations; preserve public and historical export identity, synthetic allowlist, exact hashes, informational handoff and UTF-8 payload measurement. Declare the already locked Node types directly in contracts (workspace metadata only). Remove replaced manual declarations. Add observation regression; shared workspace projections follow. No permission or dependency-version changes. Batch validation pending.

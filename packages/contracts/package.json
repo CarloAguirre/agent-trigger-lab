@@ -15,8 +15,8 @@
       "node": "./dist/policies/plan-validation.mjs"
     },
     "./pilot-targets": {
-      "types": "./src/pilot-targets.d.mts",
-      "node": "./src/pilot-targets.mjs"
+      "types": "./dist/policies/pilot-targets.d.mts",
+      "node": "./dist/policies/pilot-targets.mjs"
     },
     "./workspace-view": {
       "types": "./src/workspace-view.d.mts",
@@ -27,9 +27,9 @@
       "node": "./src/workspace-details.mjs"
     },
     "./context-observation": {
-      "types": "./src/context-observation.d.mts",
-      "import": "./src/context-observation.mjs",
-      "default": "./src/context-observation.mjs"
+      "types": "./dist/projections/context-observation.d.mts",
+      "import": "./dist/projections/context-observation.mjs",
+      "default": "./dist/projections/context-observation.mjs"
     }
   },
   "scripts": {
@@ -37,6 +37,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
+    "@types/node": "22.20.7",
     "typescript": "5.6.3"
   }
 }

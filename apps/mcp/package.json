@@ -6,11 +6,17 @@
   "scripts": {
     "dev": "node src/server.mjs",
     "start": "node src/server.mjs",
-    "predev": "npm --prefix ../.. run build:contracts",
-    "prestart": "npm --prefix ../.. run build:contracts"
+    "predev": "npm --prefix ../.. run build:contracts && npm run build",
+    "prestart": "npm --prefix ../.. run build:contracts && npm run build",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@agent/contracts": "0.1.0",
     "esbuild": "0.25.12"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "5.6.3"
   }
 }

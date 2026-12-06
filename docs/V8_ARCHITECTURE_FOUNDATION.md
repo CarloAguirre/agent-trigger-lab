@@ -358,3 +358,7 @@ See [V8_FRONTEND_MODULES.md](V8_FRONTEND_MODULES.md). Expand frontend AST checks
 ### Increment 65 — MCP modular foundation and public contract boundaries
 
 Baseline 64: 172/172 Windows tests, zero skips, audit 3 full / 0 runtime, Linux CI 47663037269 success. Extract resource loading and the exact public tool catalog from server.mjs into resources/ and protocol/; preserve tool names, metadata, schemas, descriptions, HTML and resource URI order. Replace MCP's direct shared-contract source imports with public package exports. Add inventory and import-boundary regressions. No protocol/authorization/dependency/DB/main changes. Native TypeScript compilation and remaining transport/session splits follow; Windows validation is batched.
+
+### Increment 66 — Strict MCP compiler and typed planning bridge
+
+Declare existing locked TypeScript 5.6.3 and Node types 22.20.7 directly in MCP (workspace manifest/lock metadata only; no package version or tree changes). Add strict NodeNext compiler, root build/typecheck and pretest/predev integration, app startup build. Move planning bridge into modules/planning and share typed exact-key/ticket validation. Preserve historical context shape, one-use ticket lifecycle, proposal hashing/validation, protocol binding, cancellation and expiry. Legacy entrypoint forwards to compiled code. Add two regressions. Runtime context validation remains the existing policy, not full DTO validation. No database, permissions or main changes. Batch CI pending.

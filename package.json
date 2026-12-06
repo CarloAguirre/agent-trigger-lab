@@ -19,12 +19,12 @@
     "dev:api": "npm run dev -w @agent/api",
     "dev:mcp": "npm run dev -w @agent/mcp",
     "dev": "node scripts/dev.mjs",
-    "build": "npm run typecheck && npm run build:api && npm run build:ui",
-    "typecheck": "npm run typecheck -w @agent/api && npm run typecheck -w @agent/web",
+    "build": "npm run typecheck && npm run build:api && npm run build:mcp && npm run build:ui",
+    "typecheck": "npm run typecheck -w @agent/api && npm run typecheck -w @agent/web && npm run typecheck -w @agent/mcp",
     "build:contracts": "npm run build -w @agent/contracts",
     "prepare": "npm run build:contracts",
-    "pretest": "npm run build:contracts && npm run build:api",
-    "predev": "npm run build:contracts && npm run build:api",
+    "pretest": "npm run build:contracts && npm run build:api && npm run build:mcp",
+    "predev": "npm run build:contracts && npm run build:api && npm run build:mcp",
     "prestart": "npm run build:contracts",
     "prebuild:ui": "npm run build:contracts",
     "pretypecheck": "npm run build:contracts",
@@ -45,7 +45,8 @@
     "audit:all": "npm audit --json",
     "audit:runtime": "npm audit --omit=dev --json",
     "lock:check": "node scripts/check-portable-lock.mjs",
-    "audit:check": "node scripts/check-audit.mjs"
+    "audit:check": "node scripts/check-audit.mjs",
+    "build:mcp": "npm run build -w @agent/mcp"
   },
   "dependencies": {
     "jszip": "3.10.1",

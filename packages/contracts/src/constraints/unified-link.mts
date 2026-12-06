@@ -36,3 +36,8 @@ export function validUnifiedPlanningContext(v:unknown):v is UnifiedPlanningConte
 export function canPrepareUnifiedLaunch(state:PlannerState|null):boolean{
  return state===null||(state.phase==='CONTEXT_READY'&&!state.plan&&!state.reviewedAt);
 }
+
+// Shared pure scope predicate. The API independently validates the grant.
+export function withinUnifiedScope(scope:UnifiedLaunchScope,path:unknown):boolean{
+ return safePath(path)&&(scope.files.includes(path)||scope.directories.some(d=>path.startsWith(d+'/')));
+}

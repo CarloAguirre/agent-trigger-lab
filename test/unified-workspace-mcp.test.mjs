@@ -60,3 +60,27 @@ test('Model planning capability is separate from view capability and permits onl
  assert.equal(reads,1);assert.equal(submits,1);
  assert.equal((await call('submit_unified_plan_v81',{...args,proposal})).isError,true);
 });
+
+test('TaskFlow QA classification is prevalidated, permits one correction only, and never retries ambiguous writes',async()=>{
+ const {hash,methodology}=await import('@agent/contracts/planning');
+ const snapshot={schema:2,projectId:id,projectName:'TaskFlow',edtSha:'a'.repeat(64),repository:{name:'Example/sandbox',branch:'main',sha:'b'.repeat(40),workflow:{id:5,name:'CI',path:'.github/workflows/ci.yml'},paths:['src/a.ts']},methodology,activities:[{id:'dev-id',wbs:'T01.001',scope:'DEVELOPMENT'},{id:'qa-id',wbs:'T03.002',scope:'EXTERNAL'}],assumptions:[],stages:[]};
+ const context={...snapshot,contextHash:hash(snapshot)},scope={files:[],directories:['src'],maxAgentActivities:1};
+ const good={contextHash:context.contextHash,activities:[{id:'dev-id',mode:'AGENT',objective:'Work',dependencies:[],acceptance:['CI'],validation:'CI',blockers:[],principles:['prove-it-works'],paths:['src/a.ts']},{id:'qa-id',mode:'EXTERNAL',objective:'Human browser acceptance',dependencies:['dev-id'],acceptance:['Human confirms browser behavior'],validation:'Human acceptance',blockers:[],principles:['prove-it-works'],paths:[]}]};
+ const bad=structuredClone(good);bad.activities[1].mode='HUMAN';
+ let writes=0,failWrite=false;
+ const client={async link(){return {status,session}},async status(){return status},async context(){return {context,scope}},async submit(l,s,p){writes++;assert.deepEqual(p,good);if(failWrite)throw Error('private transport detail');return {...status,phase:'PLAN_VALIDATED',version:2,proposalHash:hash(p)}}};
+ async function start(){const t=createUnifiedWorkspaceTools(client),o=(await t.call('open_project_workspace_v81',{launchId:id,bootstrap})).result;
+ const args={launchId:id,planningKey:o.structuredContent.planningKey};
+ const read=(await t.call('get_unified_plan_context_v81',args)).result;assert.match(read.content[0].text,/scope EXTERNAL usa exclusivamente mode EXTERNAL/);
+ return async proposal=>(await t.call('submit_unified_plan_v81',{...args,proposal})).result;}
+ let submit=await start();
+ assert.match((await submit(bad)).content[0].text,/PREVALIDATION_REJECTED: Clasificación incompatible/);assert.equal(writes,0);
+ assert.equal((await submit(good)).structuredContent.phase,'PLAN_VALIDATED');assert.equal(writes,1);
+ assert.equal((await submit(good)).isError,true);
+ submit=await start();
+ assert.match((await submit(bad)).content[0].text,/PREVALIDATION_REJECTED/);
+ assert.match((await submit(bad)).content[0].text,/PREVALIDATION_LIMIT/);assert.equal((await submit(good)).isError,true);assert.equal(writes,1);
+ submit=await start();failWrite=true;
+ const ambiguous=await submit(good);assert.match(ambiguous.content[0].text,/Resultado de planificación no confirmado/);assert.doesNotMatch(JSON.stringify(ambiguous),/private transport detail/);
+ assert.equal((await submit(good)).isError,true);assert.equal(writes,2);
+});

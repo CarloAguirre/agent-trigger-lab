@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {validGeneralContext,safePath,isWorkflow} from '@agent/contracts';
+import {validGeneralContext,safePath,isWorkflow,withinUnifiedScope} from '@agent/contracts';
 import type {PlanningContext,UnifiedLaunchScope,UnifiedLaunchGrant,UnifiedLaunchDecision,ValidatedPlan} from '@agent/contracts';
 import {exact,hash,methodology,validatePlan} from '@agent/contracts/planning';
 
@@ -63,9 +63,7 @@ export function issueUnifiedGrant(context:PlanningContext,scope:unknown,now=Date
  if(!Number.isSafeInteger(now)||now<0||!Number.isSafeInteger(now+UNIFIED_LAUNCH_TTL))return fail('Reloj inválido');
  return {schema:1,id:randomUUID(),projectId:context.projectId,contextHash:context.contextHash,edtSha:context.edtSha,repository:context.repository.name,baseBranch:context.repository.branch,baseSha:context.repository.sha,developmentBranch:'experiment/project-'+context.projectId,workflowId:context.repository.workflow.id,workflowPath:context.repository.workflow.path,methodologyCommit:context.methodology.commit,scope:validateUnifiedScope(scope),issuedAt:now,expiresAt:now+UNIFIED_LAUNCH_TTL};
 }
-export function withinUnifiedScope(scope:UnifiedLaunchScope,path:unknown):boolean{
- return safePath(path)&&(scope.files.includes(path)||scope.directories.some(d=>path.startsWith(d+'/')));
-}
+export {withinUnifiedScope};
 
 // Called only with a server-owned grant; not an endpoint, ticket validator,
 // revocation store, or replacement for runner verification.

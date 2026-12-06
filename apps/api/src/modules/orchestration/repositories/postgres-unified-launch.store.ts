@@ -20,10 +20,11 @@ const transitions:Record<UnifiedLaunchPhase,readonly UnifiedLaunchPhase[]>={
  PAUSED:['PLAN_VALIDATED','STOPPED','EXPIRED'],STOPPED:[],EXPIRED:[]
 };
 function validate(s:UnifiedLaunchRecord){
- if(!exact(s,['grant','version','phase','bootstrapDigest','bootstrapExpiresAt','sessionDigest','decision','projectVersion','contextRevisionHash','planRevisionHash'])||
+ if(!exact(s,['grant','version','phase','bootstrapDigest','bootstrapExpiresAt','sessionDigest','decision','projectVersion','contextRevisionHash','planRevisionHash',...(s.executionAuthorized!==undefined?['executionAuthorized']:[]),...(s.promotedRevisionHash!==undefined?['promotedRevisionHash']:[])])||
  !Object.hasOwn(transitions,s.phase)||!Number.isSafeInteger(s.version)||s.version<0||
  !exact(s.grant,['schema','id','projectId','contextHash','edtSha','repository','baseBranch','baseSha','developmentBranch','workflowId','workflowPath','methodologyCommit','scope','issuedAt','expiresAt'])||
  s.grant.schema!==1||!Number.isSafeInteger(s.grant.issuedAt)||!Number.isSafeInteger(s.grant.expiresAt)||!Number.isSafeInteger(s.bootstrapExpiresAt)||s.bootstrapExpiresAt<=s.grant.issuedAt||s.bootstrapExpiresAt>s.grant.expiresAt)throw Error('Invalid unified launch record');
+ if(s.executionAuthorized!==undefined&&s.executionAuthorized!==true||s.promotedRevisionHash!==undefined&&(!s.executionAuthorized||!hex(s.promotedRevisionHash)||!s.decision))throw Error('Invalid execution authorization');
  validateUnifiedScope(s.grant.scope);
  if(!Number.isSafeInteger(s.projectVersion)||s.projectVersion<0)throw Error('Invalid launch project version');
  if(!hex(s.contextRevisionHash)||(s.decision===null?s.planRevisionHash!==null:!hex(s.planRevisionHash)))throw Error('Invalid launch plan reference');
@@ -86,6 +87,29 @@ export class PostgresUnifiedLaunchStore implements UnifiedLaunchStore{
    return 1;
   });
  }
+ // Internal coordinator boundary. No public caller supplies a plan body,
+ // project, repository, reviewed timestamp or expanded scope.
+ async promoteForExecution(id:string,version:number,proposalHash:string,now=Date.now()):Promise<string>{
+  if(!Number.isSafeInteger(now)||!hex(proposalHash))throw Error('Invalid execution request');
+  return this.db.transaction(async m=>{
+   const row=await m.findOneBy(UnifiedLaunchEntity,{id});
+   if(!row||row.version!==version)throw Error('Launch changed before execution');
+   const s=decode(row);
+   if(s.executionAuthorized!==true||s.phase!=='PLAN_VALIDATED'||s.promotedRevisionHash!==undefined||s.decision?.proposalHash!==proposalHash||!s.planRevisionHash||now<s.grant.issuedAt||now>=s.grant.expiresAt)throw Error('Execution not authorized');
+   // Current project lock comes before the launch CAS, matching staging.
+   await this.current.assertFreshLaunchInTransaction(m,s.grant.projectId,s.projectVersion);
+   const staged=await this.plans.readInTransaction(m,s.grant.projectId,s.planRevisionHash);
+   if(!staged||hash(staged)!==s.planRevisionHash||staged.phase!=='AWAITING_REVIEW'||staged.plan?.proposalHash!==proposalHash||staged.context.contextHash!==s.grant.contextHash)throw Error('Invalid staged execution plan');
+   const reviewed:PlannerState={...staged,phase:'PLAN_REVIEWED',reviewedAt:new Date(now).toISOString()};
+   const revision=await this.current.promoteLaunchPlanInTransaction(m,s.grant.projectId,s.projectVersion,reviewed);
+   const next={...s,version:s.version+1,promotedRevisionHash:revision},data=encode(next);
+   const changed=await m.update(UnifiedLaunchEntity,{id,version},{version:data.version,recordJson:data.recordJson,recordHash:data.recordHash});
+   // Throw, rather than returning false, to roll back the current pointer.
+   if(changed.affected!==1)throw Error('Launch changed during promotion');
+   await this.event(m,next);
+   return revision;
+  });
+ }
  async compareAndSet(id:string,version:number,next:UnifiedLaunchRecord,planSnapshot?:PlannerState):Promise<boolean>{
   const data=encode(next);
   if(data.id!==id||data.version!==version+1)throw Error('Invalid launch transition version');
@@ -93,7 +117,7 @@ export class PostgresUnifiedLaunchStore implements UnifiedLaunchStore{
    const row=await m.findOneBy(UnifiedLaunchEntity,{id});
    if(!row||row.version!==version)return false;
    const old=decode(row);
-   if(!isDeepStrictEqual(old.grant,next.grant)||old.bootstrapExpiresAt!==next.bootstrapExpiresAt||old.contextRevisionHash!==next.contextRevisionHash||old.projectVersion!==next.projectVersion||
+   if(!isDeepStrictEqual(old.grant,next.grant)||old.bootstrapExpiresAt!==next.bootstrapExpiresAt||old.contextRevisionHash!==next.contextRevisionHash||old.projectVersion!==next.projectVersion||old.executionAuthorized!==next.executionAuthorized||old.promotedRevisionHash!==next.promotedRevisionHash||
     !transitions[old.phase].includes(next.phase)||
     old.decision!==null&&!isDeepStrictEqual(old.decision,next.decision)||
     !(old.phase==='LINKED'&&next.phase==='PLAN_VALIDATED')&&!isDeepStrictEqual(old.decision,next.decision)||

@@ -59,6 +59,7 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  const stagedRecord=await store.read(launch),staged=await plans.get(bound.projectId,stagedRecord.planRevisionHash);
  assert.equal(staged.phase,'AWAITING_REVIEW');assert.equal(staged.plan.proposalHash,decision.plan.proposalHash);
  assert.equal((await current.get(bound.projectId)).planner,null);
+ await assert.rejects(()=>store.promoteForExecution(launch,stagedRecord.version,decision.plan.proposalHash,1000),/Execution not authorized/);
  await service.markRunning(launch,decision.plan.proposalHash);
  await service.pause(launch,session);
  await service.resume(launch,session);
@@ -95,8 +96,35 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  assert.equal((await current.get(id)).planner.phase,'CONTEXT_READY');
  await service.stop(retried.status.launchId);
  const stagedRetry=await store.read(retried.status.launchId);
+ // A preview cannot be upgraded even through the generic transition adapter.
+ await assert.rejects(()=>store.compareAndSet(retried.status.launchId,stagedRetry.version,{...stagedRetry,version:stagedRetry.version+1,executionAuthorized:true}),/Invalid launch transition/);
  const awaiting=await plans.get(id,stagedRetry.planRevisionHash);
  const reviewed=await current.updatePlan(id,saved.version,awaiting);
  await assert.rejects(()=>service.issue(prepare(context),scope,reviewed.version),/already has a plan/);
+ // Only a newly issued execution-authorized grant may promote a plan.
+ // Use the other project, which has no registered current plan.
+ const targetContext={...second,contextHash:hash(second)},targetProposal={...proposal,contextHash:targetContext.contextHash};
+ const targetVersion=(await current.get(other)).version;
+ const execution=await service.issue(prepare(targetContext),scope,targetVersion,true),eid=execution.status.launchId;
+ const linked=await service.link(eid,execution.bootstrap);
+ const validated=await service.registerPlan(eid,linked.session,targetProposal);
+ const prior=await store.read(eid);
+ assert.equal(prior.executionAuthorized,true);
+ await assert.rejects(()=>store.promoteForExecution(eid,prior.version,'c'.repeat(64),1000),/Execution not authorized/);
+ const attempts=await Promise.allSettled([store.promoteForExecution(eid,prior.version,validated.plan.proposalHash,1000),store.promoteForExecution(eid,prior.version,validated.plan.proposalHash,1000)]);
+ assert.equal(attempts.filter(x=>x.status==='fulfilled').length,1);
+ const revision=attempts.find(x=>x.status==='fulfilled').value;
+ const promoted=await store.read(eid),pointer=await current.get(other);
+ assert.equal(promoted.promotedRevisionHash,revision);
+ assert.equal(promoted.phase,'PLAN_VALIDATED'); // promotion is not dispatch
+ assert.equal(pointer.planRevisionHash,revision);
+ assert.equal(pointer.version,targetVersion+1);
+ assert.equal(pointer.planner.phase,'PLAN_REVIEWED');
+ assert.equal(pointer.planner.plan.proposalHash,validated.plan.proposalHash);
+ assert.equal((await plans.get(other,prior.planRevisionHash)).phase,'AWAITING_REVIEW');
+ await assert.rejects(()=>store.promoteForExecution(eid,promoted.version,validated.plan.proposalHash,1000),/Execution not authorized/);
+ await service.stop(eid);
+ const stopped=await store.read(eid);
+ await assert.rejects(()=>store.promoteForExecution(eid,stopped.version,validated.plan.proposalHash,1000),/Execution not authorized/);
  await assert.rejects(()=>db.undoLastMigration(),/evidence cannot be rolled back/);
 });

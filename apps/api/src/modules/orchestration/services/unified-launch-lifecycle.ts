@@ -14,6 +14,10 @@ export interface UnifiedLaunchRecord {
  projectVersion:number;
  contextRevisionHash:string;
  planRevisionHash:string|null;
+ // Absent on every existing preview grant. Only a new local execution-mode
+ // Play may set this immutable flag; never infer authority from validation.
+ executionAuthorized?:true;
+ promotedRevisionHash?:string;
 }
 export interface UnifiedLaunchStore {
  // A real adapter must enforce one active grant across the runner's global
@@ -51,11 +55,11 @@ export function createUnifiedLaunchLifecycle(store:UnifiedLaunchStore,now=Date.n
   if(terminal(s)||now()>=s.grant.expiresAt||now()<s.grant.issuedAt)return unavailable();
   return s;
  }
- async function issue(prepared:PlannerState,scope:unknown,projectVersion:number){
+ async function issue(prepared:PlannerState,scope:unknown,projectVersion:number,executionAuthorized=false){
   if(!Number.isSafeInteger(projectVersion)||projectVersion<0)throw Error('Versión de proyecto inválida');
   if(!exact(prepared,['phase','context','pstackRef','createdAt'])||prepared.phase!=='CONTEXT_READY'||typeof prepared.pstackRef!=='string'||!prepared.pstackRef||typeof prepared.createdAt!=='string'||!Number.isFinite(Date.parse(prepared.createdAt))||new Date(prepared.createdAt).toISOString()!==prepared.createdAt)throw Error('Contexto de lanzamiento no preparado');
   const grant=issueUnifiedGrant(prepared.context,scope,now()),bootstrap=secret();
-  const s:UnifiedLaunchRecord={grant,version:0,phase:'WAITING_LINK',bootstrapDigest:digest(bootstrap),bootstrapExpiresAt:Math.min(grant.expiresAt,grant.issuedAt+600000),sessionDigest:null,decision:null,projectVersion,contextRevisionHash:hash(prepared),planRevisionHash:null};
+  const s:UnifiedLaunchRecord={grant,version:0,phase:'WAITING_LINK',bootstrapDigest:digest(bootstrap),bootstrapExpiresAt:Math.min(grant.expiresAt,grant.issuedAt+600000),sessionDigest:null,decision:null,projectVersion,contextRevisionHash:hash(prepared),planRevisionHash:null,...(executionAuthorized===true?{executionAuthorized:true as const}:{})};
   await store.insert(s,prepared);
   return {status:status(s),bootstrap};
  }

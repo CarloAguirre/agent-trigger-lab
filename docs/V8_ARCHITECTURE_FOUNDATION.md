@@ -231,3 +231,7 @@ Track the reviewed portable npm v3 candidate and enforce npm run lock:check foll
 ### Increment 40 — Remove ExcelJS development dependency
 
 Replace ExcelJS fixture construction with test-only OOXML generation using the already declared JSZip dependency; retain importer/API/PostgreSQL coverage and add a fixture-format regression. Remove ExcelJS and its unused transitive tree from the portable lockfile without upgrading retained packages. Increment 39 CI succeeded and the supplied reports confirm 10 moderate overall / 3 runtime. New build, full tests and both audits required; residual TypeORM and Nest CLI chains remain open.
+
+### Increment 41 — Residual dependency review and audit regression check
+
+Increment 40 CI succeeded and fresh reports confirm four moderate full / three moderate runtime entries, no high/critical. Retain the intentionally adopted Nest CLI 11 pending a separately validated major upgrade (CLI 12 requires TypeScript 6 per upstream documentation). Add an offline scope/advisory/path-specific audit regression check and four tests. This is not a remediation of the four remaining findings or a CI gate yet. TypeORM uses explicit class arrays in database configuration; complete reachability and compatible remediation review remain open. No runtime, dependency version, lockfile, database or permission changes.

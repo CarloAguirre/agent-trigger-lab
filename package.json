@@ -44,7 +44,8 @@
     "predb:activate": "npm run build:contracts && npm run build:api",
     "audit:all": "npm audit --json",
     "audit:runtime": "npm audit --omit=dev --json",
-    "lock:check": "node scripts/check-portable-lock.mjs"
+    "lock:check": "node scripts/check-portable-lock.mjs",
+    "audit:check": "node scripts/check-audit.mjs"
   },
   "dependencies": {
     "jszip": "3.10.1",

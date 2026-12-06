@@ -1,10 +1,15 @@
-name: Lab CI
-on: [push, pull_request, workflow_dispatch]
+name: TypeORM v1 candidate (experimental)
+on:
+  push:
+    branches: [experiment/v8-typeorm-v1]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   test:
+    if: github.ref == 'refs/heads/experiment/v8-typeorm-v1'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:16
@@ -24,13 +29,27 @@ jobs:
       ACC_REQUIRE_DB_TESTS: '1'
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Generate exact TypeORM candidate
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-exact -w @agent/api typeorm@1.1.4
+      - name: Review manifest and lockfile changes
+        run: node scripts/review-typeorm-candidate.mjs
       - name: Verify portable lockfile
         run: npm run lock:check
       - name: Install locked dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify resolved candidate and peer dependencies
+        run: npm ls -w @agent/api typeorm @nestjs/typeorm
+      - name: Collect candidate audits
+        run: |
+          mkdir -p reports
+          npm audit --json > reports/npm-audit-all.json || true
+          npm audit --omit=dev --json > reports/npm-audit-runtime.json || true
+          node --input-type=module -e 'import fs from "node:fs"; for (const scope of ["all","runtime"]) {const a=JSON.parse(fs.readFileSync(`reports/npm-audit-${scope}.json`,"utf8")); if(a.error || a.auditReportVersion!==2 || !a.metadata?.vulnerabilities || !a.vulnerabilities) throw Error(`Invalid audit: ${scope}`); console.log(scope,JSON.stringify(a.metadata.vulnerabilities));}'
       - name: Typecheck shared contract client and build React UI
         run: npm run build
       - name: Test
@@ -46,5 +65,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ci-report
-          path: reports/ci-report.json
+          name: typeorm-v1-candidate-evidence
+          path: |
+            reports/ci-report.json
+            reports/dependency-diff.json
+            reports/npm-audit-all.json
+            reports/npm-audit-runtime.json
+            package-lock.json
+            apps/api/package.json

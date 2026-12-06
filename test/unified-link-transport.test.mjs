@@ -38,6 +38,8 @@ test('Private MCP relay authenticates the process, consumes bootstrap once and c
  await assert.rejects(()=>client.submit(id,other,proposal));
  await assert.rejects(()=>client.submit(id,linked.session,{...proposal,contextHash:other}));
  const staged=await client.submit(id,linked.session,proposal);assert.equal(staged.phase,'PLAN_VALIDATED');assert.equal(staged.proposalHash,hash(proposal));
+ await assert.rejects(()=>client.start(id,linked.session));
+ await assert.rejects(()=>client.stop(id,linked.session));
  await assert.rejects(()=>client.submit(id,linked.session,proposal));await assert.rejects(()=>client.context(id,linked.session));
  await f.lifecycle.stop(id);await assert.rejects(()=>client.status(id,linked.session));
 });

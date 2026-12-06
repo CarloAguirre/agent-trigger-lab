@@ -9,14 +9,15 @@ import {localPort} from './transport/http.mjs';
 import {readMcpPorts,LOOPBACK} from './config/ports.mjs';
 import {createUnifiedWorkspaceTools} from './modules/workspace/unified-tools.mjs';
 import {createUnifiedLinkClient,type UnifiedLinkClient} from './modules/workspace/unified-link-client.mjs';
-export function createLab({log=console.log,unifiedLink}:{log?:Log;unifiedLink?:UnifiedLinkClient}={}){
+export function createLab({log=console.log,unifiedLink,unifiedExecution=false}:{log?:Log;unifiedLink?:UnifiedLinkClient;unifiedExecution?:boolean}={}){
  const planning=createPlanningBridge(),activity=createActivityBridge(),diagnostics=createDiagnostics(log);
- return {mcp:createPublicServer(createDispatch(planning,activity,diagnostics,unifiedLink?createUnifiedWorkspaceTools(unifiedLink):undefined)),admin:createAdminServer(activity,planning,diagnostics)};
+ return {mcp:createPublicServer(createDispatch(planning,activity,diagnostics,unifiedLink?createUnifiedWorkspaceTools(unifiedLink,Date.now,unifiedExecution?activity:undefined):undefined)),admin:createAdminServer(activity,planning,diagnostics)};
 }
 export function startMcp(){
- const key=process.env.ACC_UNIFIED_BRIDGE_KEY;
- delete process.env.ACC_UNIFIED_BRIDGE_KEY;
- const {mcp,admin}=createLab({unifiedLink:key?createUnifiedLinkClient(key):undefined}),ports=readMcpPorts();
+ const key=process.env.ACC_UNIFIED_BRIDGE_KEY,unifiedExecution=process.env.ACC_UNIFIED_EXECUTION==='1';
+ delete process.env.ACC_UNIFIED_BRIDGE_KEY;delete process.env.ACC_UNIFIED_EXECUTION;
+ if(unifiedExecution&&!key)throw Error('Unified execution requires bridge key');
+ const {mcp,admin}=createLab({unifiedLink:key?createUnifiedLinkClient(key):undefined,unifiedExecution}),ports=readMcpPorts();
  mcp.listen(ports.mcp,LOOPBACK,()=>console.log('MCP http://127.0.0.1:'+localPort(mcp)+'/mcp'));
  admin.listen(ports.admin,LOOPBACK,()=>console.log('Local emitter http://127.0.0.1:'+localPort(admin)));
 }

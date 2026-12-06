@@ -1,4 +1,4 @@
-import {unifiedWorkspaceUri,unifiedExecutionUri} from '../modules/workspace/unified-tools.mjs';
+import {unifiedWorkspaceUri,unifiedExecutionUri,previousUnifiedExecutionUri} from '../modules/workspace/unified-tools.mjs';
 import {mimeType} from './assets.mjs';
 const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 :root{color-scheme:light dark}body{font:14px system-ui;margin:0;padding:20px;color:inherit}h2{font-size:20px;margin:12px 0}p{line-height:1.5}.card{border:1px solid #8885;border-radius:12px;padding:16px;margin-top:16px}.muted{opacity:.7}.loader{display:inline-block;width:13px;height:13px;border:2px solid #8885;border-top-color:currentColor;border-radius:50%;animation:spin 1s linear infinite;margin-right:8px}@keyframes spin{to{transform:rotate(360deg)}}[hidden]{display:none!important}
@@ -84,5 +84,7 @@ export const unifiedWorkspaceResource={uri:unifiedWorkspaceUri,name:'Agent Contr
 export const unifiedExecutionResource={uri:unifiedExecutionUri,name:'Agent Control Execution v8.1',mimeType};
 export function readUnifiedWorkspace(uri:unknown,execution=false){
  const expected=execution?unifiedExecutionUri:unifiedWorkspaceUri;
- return uri===expected?{contents:[{uri:expected,mimeType,text:execution?executionHtml:html,_meta:{ui:{csp:{connectDomains:[],resourceDomains:[]}},'openai/widgetDescription':execution?'Workspace de ejecución unificada con roadmap y control de sesión.':'Workspace de vinculación y estado de ACC. Sin despacho automático en esta etapa.'}}]}:null;
+ // Compatibility alias for cached execution catalog; not available in preview.
+ const resolved=uri===expected?expected:execution&&uri===previousUnifiedExecutionUri?previousUnifiedExecutionUri:null;
+ return resolved?{contents:[{uri:resolved,mimeType,text:execution?executionHtml:html,_meta:{ui:{csp:{connectDomains:[],resourceDomains:[]}},'openai/widgetDescription':execution?'Workspace de ejecución unificada con roadmap y control de sesión.':'Workspace de vinculación y estado de ACC. Sin despacho automático en esta etapa.'}}]}:null;
 }

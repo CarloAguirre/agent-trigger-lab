@@ -94,8 +94,13 @@ test('Execution and preview use different immutable resource identities and matc
  assert.equal(opener._meta.ui.resourceUri,unifiedExecutionUri);assert.equal(opener._meta['openai/outputTemplate'],unifiedExecutionUri);
  const resume=(await rpc('tools/list')).result.tools.find(t=>t.name==='resume_unified_execution_v81');
  assert.equal(resume._meta.ui.resourceUri,unifiedExecutionUri);assert.equal(resume.annotations.readOnlyHint,false);assert.equal(resume.annotations.openWorldHint,true);
+ const start=(await rpc('tools/list')).result.tools.find(t=>t.name==='start_unified_execution_v81');
+ assert.deepEqual(Object.keys(start.inputSchema.properties).sort(),['launchId','planningKey']);
+ assert.deepEqual(Object.keys(resume.inputSchema.properties).sort(),['bootstrap','launchId']);
  const resources=(await rpc('resources/list')).result.resources;
  assert.ok(resources.some(x=>x.uri===unifiedExecutionUri));assert.ok(!resources.some(x=>x.uri===unifiedWorkspaceUri));
  const resource=(await rpc('resources/read',{uri:unifiedExecutionUri})).result.contents[0];assert.equal(resource.uri,unifiedExecutionUri);assert.match(resource.text,/stop_unified_execution_v81/);assert.match(resource.text,/id="roadmap"/);
+ const previous='ui://widget/agent-control-execution-v81-r2.html';
+ const alias=(await rpc('resources/read',{uri:previous})).result.contents[0];assert.equal(alias.uri,previous);assert.equal(alias.text,resource.text);
  assert.ok((await rpc('resources/read',{uri:unifiedWorkspaceUri})).error);
 });

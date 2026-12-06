@@ -45,7 +45,7 @@ function fixture(t,localCd){
  async function until(fn){for(let i=0;i<300;i++){const x=await runner.get(id);if(fn(x))return x;await new Promise(r=>setTimeout(r,10))}throw Error('Runner timeout')}
  async function bind(){
   const issued=await local.issue(id),launchId=issued.status.launchId,bootstrap=/bootstrap ([a-f0-9]{64})\./.exec(issued.prompt)[1];
-  assert.match(issued.prompt,/start_unified_execution_v81/);assert.match(issued.prompt,/handoff con valor panel/);
+  assert.match(issued.prompt,/start_unified_execution_v81/);assert.doesNotMatch(issued.prompt,/handoff/);
   const call=async(name,args)=>(await tools.call(name,args)).result;
   const opened=await call('open_project_workspace_v81',{launchId,bootstrap});
   const model={launchId,planningKey:opened.structuredContent.planningKey},view={launchId,viewKey:opened._meta.unifiedView.viewKey};
@@ -56,18 +56,21 @@ function fixture(t,localCd){
  }
  async function resumeOnce(handoff){
   const issued=await local.issue(id),launchId=issued.status.launchId,bootstrap=/bootstrap ([a-f0-9]{64})\./.exec(issued.prompt)[1];
-  assert.match(issued.prompt,/mediante resume_unified_execution_v81/);assert.match(issued.prompt,/handoff con valor panel/);
+  assert.match(issued.prompt,/mediante resume_unified_execution_v81/);assert.doesNotMatch(issued.prompt,/handoff/);
   const call=async(name,args)=>(await tools.call(name,args)).result;
   const args={launchId,bootstrap,...(handoff?{handoff}:{})},opened=await call('resume_unified_execution_v81',args);
   return {call,args,opened,launchId};
  }
  return {lifecycle,coordinator,scope,prepared,proposal,bind,resumeOnce,runner,activity,until,calls,setHead:x=>remote=x,setCi:x=>ci=x,pointer:()=>pointer};
 }
-test('One Play starts the real runner, delivers first task in the same MCP turn, gates next on CI, and preserves QA',async t=>{
+test('One Play reserves first task for the panel, gates next on CI, and preserves QA',async t=>{
  const f=fixture(t),{call,model,view,launchId}=await f.bind();
  assert.equal(f.calls.length,0);
  assert.equal((await call('start_unified_execution_v81',{launchId,planningKey:view.viewKey})).isError,true);
- const start=await call('start_unified_execution_v81',model);
+ const reserved=await call('start_unified_execution_v81',model);
+ assert.equal(reserved.structuredContent.phase,'DISPATCH_PENDING');assert.equal(reserved.structuredContent.activity,undefined);
+ assert.equal((await call('get_unified_workspace_status_v81',view))._meta.unifiedExecution.readyActivityId,'alpha');
+ const start=await call('get_unified_next_activity_v81',model);
  assert.equal(start.structuredContent.phase,'READY');assert.equal(start.structuredContent.activity.activityId,'alpha');assert.equal(start.structuredContent.activity.base,base);
  assert.match(start.content[0].text,/READY: actividad autorizada/);assert.match(start.content[0].text,/usa GitHub ahora/);assert.ok(start.content[0].text.includes(JSON.stringify(start.structuredContent.activity)));
  assert.equal(f.pointer().planner.phase,'PLAN_REVIEWED');assert.equal((await f.lifecycle.get(launchId)).phase,'RUNNING');
@@ -95,7 +98,7 @@ test('Preview grant cannot dispatch; actual Stop revokes first activity and prev
  await f.lifecycle.registerPlan(issued.status.launchId,linked.session,f.proposal);
  await assert.rejects(()=>f.coordinator.start(issued.status.launchId,linked.session),/no disponible/);assert.equal(f.calls.length,0);
  await f.lifecycle.stop(issued.status.launchId);
- const {call,model,view}=await f.bind();assert.equal((await call('start_unified_execution_v81',model)).structuredContent.phase,'READY');
+ const {call,model,view}=await f.bind();assert.equal((await call('start_unified_execution_v81',model)).structuredContent.phase,'DISPATCH_PENDING');
  assert.equal((await call('stop_unified_execution_v81',{...view,viewKey:model.planningKey})).isError,true);
  assert.equal((await call('stop_unified_execution_v81',view)).structuredContent.phase,'STOPPED');
  assert.equal((await f.runner.get(id)).phase,'STOPPED');assert.equal((await call('get_unified_next_activity_v81',model)).isError,true);
@@ -104,11 +107,13 @@ test('Preview grant cannot dispatch; actual Stop revokes first activity and prev
 
 test('Fresh Play resumes stopped execution with same reviewed revision and no branch recreation or replan',async t=>{
  const f=fixture(t),first=await f.bind();
- assert.equal((await first.call('start_unified_execution_v81',first.model)).structuredContent.phase,'READY');
+ assert.equal((await first.call('start_unified_execution_v81',first.model)).structuredContent.phase,'DISPATCH_PENDING');
+ assert.equal((await first.call('get_unified_next_activity_v81',first.model)).structuredContent.phase,'READY');
  const revision=f.pointer().planRevisionHash;
  assert.equal((await first.call('stop_unified_execution_v81',first.view)).structuredContent.phase,'STOPPED');
  const second=await f.bind();assert.notEqual(second.launchId,first.launchId);
- const result=await second.call('start_unified_execution_v81',second.model);
+ assert.equal((await second.call('start_unified_execution_v81',second.model)).structuredContent.phase,'DISPATCH_PENDING');
+ const result=await second.call('get_unified_next_activity_v81',second.model);
  assert.equal(result.structuredContent.phase,'READY');assert.equal(result.structuredContent.activity.activityId,'alpha');assert.equal(result.structuredContent.activity.base,base);
  assert.equal(f.pointer().planRevisionHash,revision);assert.equal(f.calls.filter(a=>a.includes('POST')).length,1);
  assert.equal((await first.call('get_unified_next_activity_v81',first.model)).isError,true);
@@ -117,33 +122,38 @@ test('Fresh Play resumes stopped execution with same reviewed revision and no br
 });
 
 test('Recovery reconciles an existing scoped commit without issuing a duplicate task, then continues on a fresh Play',async t=>{
- const f=fixture(t),first=await f.bind();assert.equal((await first.call('start_unified_execution_v81',first.model)).structuredContent.phase,'READY');
+ const f=fixture(t),first=await f.bind();assert.equal((await first.call('start_unified_execution_v81',first.model)).structuredContent.phase,'DISPATCH_PENDING');
+ assert.equal((await first.call('get_unified_next_activity_v81',first.model)).structuredContent.phase,'READY');
  await first.call('stop_unified_execution_v81',first.view);f.setHead(head);
  const resumed=await f.bind(),start=await resumed.call('start_unified_execution_v81',resumed.model);
  assert.equal(start.structuredContent.phase,'RECONCILING');assert.equal(start.structuredContent.activity,undefined);
  await f.until(x=>x?.phase==='WAITING_CI');assert.equal((await resumed.call('get_unified_next_activity_v81',resumed.model)).structuredContent.phase,'RECONCILING');
  f.setCi('success');await f.until(x=>x?.phase==='NEXT_READY');
  assert.equal((await f.coordinator.observe(resumed.launchId)).phase,'STOPPED');
- const continued=await f.bind(),next=await continued.call('start_unified_execution_v81',continued.model);
+ const continued=await f.bind();assert.equal((await continued.call('start_unified_execution_v81',continued.model)).structuredContent.phase,'DISPATCH_PENDING');
+ const next=await continued.call('get_unified_next_activity_v81',continued.model);
  assert.equal(next.structuredContent.activity.activityId,'beta');assert.equal(next.structuredContent.activity.base,head);
  assert.equal(f.calls.filter(a=>a.includes('POST')).length,1);
 });
 test('Graceful runner shutdown retains non-secret context-claim evidence',async t=>{
- const f=fixture(t),first=await f.bind();assert.equal((await first.call('start_unified_execution_v81',first.model)).structuredContent.phase,'READY');
+ const f=fixture(t),first=await f.bind();assert.equal((await first.call('start_unified_execution_v81',first.model)).structuredContent.phase,'DISPATCH_PENDING');
+ assert.equal((await first.call('get_unified_next_activity_v81',first.model)).structuredContent.phase,'READY');
  await f.runner.close();const interrupted=await f.runner.get(id);
  assert.equal(interrupted.phase,'INTERRUPTED');assert.equal(interrupted.contextObservation.claimed,1);assert.equal(interrupted.contextObservation.requests,1);
  assert.ok(!JSON.stringify(interrupted.contextObservation).includes(first.model.planningKey));
 });
 
-test('Recovery opener claims the next approved activity in one explicit tool call without model handling intermediate keys',async t=>{
+test('Recovery opener reserves the next approved activity without model handling intermediate keys',async t=>{
  const f=fixture(t),first=await f.bind();
- assert.equal((await first.call('start_unified_execution_v81',first.model)).structuredContent.phase,'READY');
+ assert.equal((await first.call('start_unified_execution_v81',first.model)).structuredContent.phase,'DISPATCH_PENDING');
+ assert.equal((await first.call('get_unified_next_activity_v81',first.model)).structuredContent.phase,'READY');
  const revision=f.pointer().planRevisionHash;
  f.setHead(head);await f.until(x=>x?.phase==='WAITING_CI');f.setCi('success');await f.until(x=>x?.phase==='WAITING_COMMIT'&&x.activityId==='beta');
  await first.call('stop_unified_execution_v81',first.view);
  const second=await f.resumeOnce(),{opened}=second;
- assert.equal(opened.structuredContent.phase,'RUNNING');assert.equal(opened.structuredContent.execution.phase,'READY');
- assert.equal(opened.structuredContent.execution.activity.activityId,'beta');assert.equal(opened.structuredContent.execution.activity.base,head);
+ assert.equal(opened.structuredContent.phase,'RUNNING');assert.equal(opened.structuredContent.execution.phase,'DISPATCH_PENDING');assert.equal(opened.structuredContent.execution.activity,undefined);
+ const resumed=await second.call('get_unified_next_activity_v81',{launchId:second.launchId,planningKey:opened.structuredContent.planningKey});
+ assert.equal(resumed.structuredContent.activity.activityId,'beta');assert.equal(resumed.structuredContent.activity.base,head);
  assert.equal(f.pointer().planRevisionHash,revision);assert.equal(f.calls.filter(a=>a.includes('POST')).length,1);
  const key=opened.structuredContent.planningKey,viewKey=opened._meta.unifiedView.viewKey;
  assert.notEqual(key,viewKey);assert.ok(!JSON.stringify(opened.content).includes(key));assert.ok(!JSON.stringify(opened.structuredContent).includes(viewKey));
@@ -181,7 +191,8 @@ test('Panel handoff reserves the first activity and notifies once; CI gates the 
 });
 test('One-call recovery with panel handoff does not claim until next and preserves the reviewed plan',async t=>{
  const f=fixture(t),first=await f.bind();
- assert.equal((await first.call('start_unified_execution_v81',first.model)).structuredContent.phase,'READY');
+ assert.equal((await first.call('start_unified_execution_v81',first.model)).structuredContent.phase,'DISPATCH_PENDING');
+ assert.equal((await first.call('get_unified_next_activity_v81',first.model)).structuredContent.phase,'READY');
  const revision=f.pointer().planRevisionHash;
  f.setHead(head);await f.until(x=>x?.phase==='WAITING_CI');f.setCi('success');await f.until(x=>x?.phase==='WAITING_COMMIT'&&x.activityId==='beta');
  await first.call('stop_unified_execution_v81',first.view);
@@ -199,7 +210,8 @@ test('One-call recovery with panel handoff does not claim until next and preserv
 test('Verified CI cannot dispatch the next activity before exact local CD evidence',async t=>{
  const cd=createLocalCd(),{key}=cd.pair(repo);t.after(()=>cd.close());
  const f=fixture(t,cd),{call,model}=await f.bind();
- assert.equal((await call('start_unified_execution_v81',model)).structuredContent.phase,'READY');
+ assert.equal((await call('start_unified_execution_v81',model)).structuredContent.phase,'DISPATCH_PENDING');
+ assert.equal((await call('get_unified_next_activity_v81',model)).structuredContent.phase,'READY');
  f.setHead(head);f.setCi('success');await f.until(x=>x?.message==='CI aprobado; esperando validación CD local.');
  assert.equal((await call('get_unified_next_activity_v81',model)).structuredContent.phase,'WAITING');
  const {job}=cd.poll(key);assert.equal(job.commit,head);
@@ -214,7 +226,7 @@ test('Verified CI cannot dispatch the next activity before exact local CD eviden
 test('Panel-driven execution combines CI and local CD gates through terminal human QA',async t=>{
  const cd=createLocalCd(),{key}=cd.pair(repo);t.after(()=>cd.close());
  const f=fixture(t,cd),{call,model,view}=await f.bind();
- assert.equal((await call('start_unified_execution_v81',{...model,handoff:'panel'})).structuredContent.phase,'DISPATCH_PENDING');
+ assert.equal((await call('start_unified_execution_v81',model)).structuredContent.phase,'DISPATCH_PENDING');
  async function notice(id){let r;for(let i=0;i<100;i++){r=await call('get_unified_workspace_status_v81',view);if(r._meta?.unifiedExecution?.readyActivityId===id)return r;await new Promise(r=>setTimeout(r,10))}assert.fail('No panel dispatch: '+id)}
  async function verify(sha){f.setHead(sha);f.setCi('success');await f.until(x=>x?.message==='CI aprobado; esperando validación CD local.');
   const waiting=await call('get_unified_workspace_status_v81',view);assert.equal(waiting._meta.unifiedExecution.readyActivityId,null);

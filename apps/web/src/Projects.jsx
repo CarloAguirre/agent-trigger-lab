@@ -5,9 +5,9 @@ import Integrations from './Integrations';
 import Planner,{useProjectPlanner} from './Planner';
 import {usePlanningChannel,PlanningNotice} from './PlanningChannel';
 import {useRunner,RunnerNotice,activityExecution,runnerLabels} from './Runner';
-import {ProjectLaunchModal} from './LaunchModal.jsx';
+import {ProjectLaunchModal} from './LaunchModal';
 import {phaseLabel,modeLabel,roadmapActivity} from './plan-view';
-import {ActivityDetailModal} from './ActivityDetailModal.jsx';
+import {ActivityDetailModal} from './ActivityDetailModal';
 
 export function ProjectImport({onClose,onCreated}){
  const [name,setName]=useState(''),[file,setFile]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');

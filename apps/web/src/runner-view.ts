@@ -4,7 +4,7 @@ import type {RoadmapProjection} from './plan-view';
 export interface RunnerViewState extends RunnerState {
  activityId?:string;wbs?:string;title?:string;message?:string|null;
  commit?:string|null;lastCommit?:string;runId?:string|null;conclusion?:string|null;
- history?:Array<PilotCompletedActivity&{evidence?:string}>;
+ history?:Array<Pick<PilotCompletedActivity,'activityId'|'wbs'|'title'|'commit'|'runId'|'conclusion'>&{evidence?:string}>;
  next?:GeneralRunnerState['next']|PilotRunnerState['next'];
  reconcileOnly?:boolean;contractVerified?:boolean;canResumeDependency?:boolean;
  reviewCandidates?:PilotReviewCandidate[];

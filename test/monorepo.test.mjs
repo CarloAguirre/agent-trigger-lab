@@ -66,7 +66,7 @@ test('v6.5.1 Vite serves independent React shell and proxies authenticated API w
  vite=await createServer({...config,configFile:false,root:webRoot,optimizeDeps:{noDiscovery:true,include:[]},server:{...config.server,port:webPort,proxy,hmr:false,watch:null}});
  await vite.listen();
  const origin='http://127.0.0.1:'+webPort;
- const shell=await fetch(origin+'/');assert.equal(shell.status,200);const html=await shell.text();assert.match(html,/src\/entry.jsx/);assert.ok(!html.includes(token));
+ const shell=await fetch(origin+'/');assert.equal(shell.status,200);const html=await shell.text();assert.match(html,/src\/entry.tsx/);assert.ok(!html.includes(token));
  assert.equal((await fetch(origin+'/api/projects')).status,401);
  const ok=await fetch(origin+'/api/projects',{headers:{Authorization:'Bearer '+token,Origin:WEB_ORIGIN}});assert.equal(ok.status,200);assert.deepEqual(await ok.json(),{projects:[]});
  assert.equal((await fetch(origin+'/api/projects',{headers:{Authorization:'Bearer '+token,Origin:'https://external.example'}})).status,403);

@@ -1,4 +1,2 @@
-import './base.css';
-import './style.css';
-import './session.css';
-import './main.jsx';
+// Compatibility entrypoint.
+import './entry.tsx';

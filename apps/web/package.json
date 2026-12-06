@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:compat": "esbuild src/main.jsx --bundle --minify --outfile=dist-compat/app.js",
+    "build:compat": "esbuild src/main.tsx --bundle --minify --outfile=dist-compat/app.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -235,3 +235,7 @@ Replace ExcelJS fixture construction with test-only OOXML generation using the a
 ### Increment 41 — Residual dependency review and audit regression check
 
 Increment 40 CI succeeded and fresh reports confirm four moderate full / three moderate runtime entries, no high/critical. Retain the intentionally adopted Nest CLI 11 pending a separately validated major upgrade (CLI 12 requires TypeScript 6 per upstream documentation). Add an offline scope/advisory/path-specific audit regression check and four tests. This is not a remediation of the four remaining findings or a CI gate yet. TypeORM uses explicit class arrays in database configuration; complete reachability and compatible remediation review remain open. No runtime, dependency version, lockfile, database or permission changes.
+
+### Increment 42 — TypeORM compatibility and fail-closed predicates
+
+Increment 41 passed 144 local tests and Linux CI; audit regression check passed with the reviewed residual findings. Official TypeORM migration guide identifies the 1.x switch from glob to tinyglobby and changed default invalid WHERE values behavior. Explicitly reject null/undefined high-level WHERE predicates now on 0.3.31; preserve database registration, schema and transaction ownership. Add class-only registry coverage and a real PostgreSQL invalid-predicate regression. No dependency upgrade yet: validate the exact 1.1.4 candidate in an isolated clean archive using the test database and full suite before accepting its lockfile. See DEPENDENCY_AUDIT.md.

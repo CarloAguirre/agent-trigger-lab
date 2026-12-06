@@ -38,6 +38,8 @@ export function databaseOptions(url:string|undefined,schema='public'):Extract<Da
   type:'postgres',url,schema,entities:databaseEntities,
   migrations:[CreateProjectEdt1796428800000,CreateIntegrationsPlanning1796428800001,CreateExecutionEvidence1796428800002,CreateCurrentProjectState1796428800003,CreateCurrentExecutionState1796428800004,CreateStorageActivation1796428800005],migrationsTableName:'acc_migrations',
   synchronize:false,dropSchema:false,migrationsRun:false,logging:false,
+  // Never silently drop a WHERE predicate when a caller supplies null or undefined.
+  invalidWhereValuesBehavior:{null:'throw',undefined:'throw'},
   migrationsTransactionMode:'all',
   extra:{connectionTimeoutMillis:5000},
  };

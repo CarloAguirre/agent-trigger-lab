@@ -10,6 +10,7 @@ import {DataSource} from 'typeorm';
 import {NestFactory} from '@nestjs/core';
 import {databaseOptions} from '../apps/api/dist/database/database.options.js';
 import {DatabaseModule} from '../apps/api/dist/database/database.module.js';
+import {ProjectEntity} from '../apps/api/dist/modules/projects/entities/project.entity.js';
 import {ProjectSnapshotRepository} from '../apps/api/dist/modules/projects/repositories/project-snapshot.repository.js';
 import {PostgresProjectStore} from '../apps/api/dist/modules/projects/repositories/postgres-project.store.js';
 import {ProjectsService} from '../apps/api/dist/modules/projects/projects.service.js';
@@ -21,6 +22,17 @@ test('TypeORM options disable schema synchronization and destructive startup',()
  assert.equal(options.entities.length,16);assert.equal(options.migrations.length,6);
  for(const url of [undefined,'https://example.com/db','postgresql://localhost','not a URL'])assert.throws(()=>databaseOptions(url));
  assert.throws(()=>databaseOptions(options.url,'invalid"; DROP TABLE x;--'));
+});
+
+test('TypeORM uses explicit unique class registrations and rejects implicit missing WHERE values',()=>{
+ const options=databaseOptions('postgresql://acc:fixture@127.0.0.1:5456/acc');
+ for(const entries of [options.entities,options.migrations]){
+  assert.ok(Array.isArray(entries));
+  assert.ok(entries.every(entry=>typeof entry==='function'));
+  assert.equal(new Set(entries).size,entries.length);
+ }
+ assert.deepEqual(options.invalidWhereValuesBehavior,{null:'throw',undefined:'throw'});
+ assert.equal(options.migrationsTransactionMode,'all');
 });
 
 const url=process.env.ACC_TEST_DATABASE_URL;
@@ -58,6 +70,13 @@ test('PostgreSQL migrations and Nest repository preserve immutable EDT snapshots
  assert.deepEqual(await repo.get(p.id),p);
  assert.equal(await repo.saveSnapshot(other),'inserted');
  assert.deepEqual(await repo.get(other.id),other);
+ // Exercise the actual configured repository against a populated PostgreSQL schema.
+ const projects=db.getRepository(ProjectEntity);
+ for(const missing of [null,undefined]){
+  await assert.rejects(()=>projects.findBy({id:missing}),/null|undefined/i);
+ }
+ assert.equal((await projects.findBy({id:p.id})).length,1);
+ assert.equal(await projects.count(),2);
  assert.equal(p.activities[0].id,other.activities[0].id);assert.equal(p.activities[0].wbs,p.activities[1].wbs);
  await assert.rejects(()=>repo.saveSnapshot({...p,name:'Changed'}),/no overwrite/);
  const invalid={...p,id:randomUUID(),activities:p.activities.map((a,i)=>i?{...a,stage:'unknown'}:a)};

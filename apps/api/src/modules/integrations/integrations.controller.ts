@@ -1,7 +1,12 @@
+import {ApiTags,ApiUnauthorizedResponse,ApiForbiddenResponse,ApiBadRequestResponse} from '@nestjs/swagger';
 import {Body,Controller,Get,HttpCode,Param,Post} from '@nestjs/common';
 import {GithubConfigDto,ChatConfigDto,PstackConfigDto,RepositoryOptionsDto} from './dto/integration.dto.js';
 import {IntegrationsService} from './integrations.service.js';
 
+@ApiTags('Integrations')
+@ApiUnauthorizedResponse({description:'Local session required'})
+@ApiForbiddenResponse({description:'Local origin required'})
+@ApiBadRequestResponse({description:'Invalid request or unmet execution precondition'})
 @Controller('api/projects/:id/integrations')
 export class IntegrationsController {
  constructor(private readonly integrations:IntegrationsService){}

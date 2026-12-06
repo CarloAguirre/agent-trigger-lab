@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 import {BadRequestException,ValidationPipe} from '@nestjs/common';
 import {NestFactory} from '@nestjs/core';
+import {createApiDocument} from './common/openapi/api-document.js';
+import type {OpenAPIObject} from '@nestjs/swagger';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
 import type {Server} from 'node:http';
@@ -77,8 +79,10 @@ export async function createNestControl(options:Options={}){
    if(ownershipLost||stopping){security.headers(res);sendLocalJson(res,503,'ACC runtime unavailable');return;}
    next();
   });
-  app.use(createLocalHttpMiddleware(security,compatibility.handle));
+  let document:OpenAPIObject|undefined;
+  app.use(createLocalHttpMiddleware(security,compatibility.handle,()=>document));
   await app.init();
+  document=createApiDocument(app);
   shutdownOnLoss=()=>{void app.close().catch(()=>{process.exitCode=1;});};
   if(ownershipLost)throw Error('ACC PostgreSQL ownership lost');
   const server=app.getHttpServer() as Server;

@@ -1,8 +1,13 @@
+import {ApiTags,ApiUnauthorizedResponse,ApiForbiddenResponse,ApiBadRequestResponse} from '@nestjs/swagger';
 import {Body,Controller,Get,HttpCode,Param,Post,Req} from '@nestjs/common';
 import type {PlanProposal,ScopedPlanProposal} from '@agent/contracts';
 import {EmptyPlanningDto,PlanProposalDto,PlanReviewDto} from './dto/planning.dto.js';
 import {PlanningService} from './planning.service.js';
 
+@ApiTags('Planning')
+@ApiUnauthorizedResponse({description:'Local session required'})
+@ApiForbiddenResponse({description:'Local origin required'})
+@ApiBadRequestResponse({description:'Invalid request or unmet execution precondition'})
 @Controller('api/projects/:id')
 export class PlanningController {
  constructor(private readonly planning:PlanningService){}

@@ -1,7 +1,12 @@
+import {ApiTags,ApiUnauthorizedResponse,ApiForbiddenResponse,ApiBadRequestResponse} from '@nestjs/swagger';
 import {Body,Controller,Get,HttpCode,Param,Post} from '@nestjs/common';
 import {EmptyRunnerDto,ResolveHumanDto,ReviewDependenciesDto} from './dto/runner.dto.js';
 import {OrchestrationService} from './orchestration.service.js';
 
+@ApiTags('Orchestration')
+@ApiUnauthorizedResponse({description:'Local session required'})
+@ApiForbiddenResponse({description:'Local origin required'})
+@ApiBadRequestResponse({description:'Invalid request or unmet execution precondition'})
 @Controller('api/projects/:id/runner')
 export class OrchestrationController {
  constructor(private readonly orchestration:OrchestrationService){}

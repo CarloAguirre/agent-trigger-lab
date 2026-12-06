@@ -1,0 +1,46 @@
+{
+  "name": "acc-connector",
+  "displayName": "ACC Connector",
+  "description": "Connect a trusted local GitHub workspace to Agent Control Center for verified local CD.",
+  "version": "0.1.0",
+  "publisher": "carloaguirre",
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.cjs",
+  "extensionKind": [
+    "ui"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "acc.connect",
+        "title": "ACC: Connect local repository"
+      },
+      {
+        "command": "acc.disconnect",
+        "title": "ACC: Disconnect / Stop local work"
+      },
+      {
+        "command": "acc.openCandidate",
+        "title": "ACC: Open latest verified candidate"
+      },
+      {
+        "command": "acc.showOutput",
+        "title": "ACC: Show local CD output"
+      }
+    ]
+  }
+}

@@ -46,7 +46,8 @@
     "audit:runtime": "npm audit --omit=dev --json",
     "lock:check": "node scripts/check-portable-lock.mjs",
     "audit:check": "node scripts/check-audit.mjs",
-    "build:mcp": "npm run build -w @agent/mcp"
+    "build:mcp": "npm run build -w @agent/mcp",
+    "package:connector": "node scripts/package-connector.mjs"
   },
   "dependencies": {
     "jszip": "3.10.1",

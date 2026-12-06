@@ -219,3 +219,7 @@ Verified the tracked manifests, current CI install strategy and runtime dependen
 
 ### Increment 37 — First audit-driven remediation
 Based on the user's full/runtime npm audit reports, pin Vite 6.4.6 in root and Web (compatible patch recommended by audit), and classify ExcelJS 4.4.0 as a development fixture dependency rather than a production dependency; the actual import worker uses JSZip/saxes. Preserve all XLSX behavior tests and add manifest/installed-version regression. Do not apply suggested major upgrades to TypeORM or Nest CLI, downgrade ExcelJS, or override transitive dependencies blindly. Repeat build/tests and both audits; exact resolved-tree lockfile is still required. See DEPENDENCY_AUDIT.md. No migration, security policy, or CI workflow change.
+
+### Increment 38 — Portable lockfile validation
+
+Confirmed post-remediation audit evidence: no high/critical entries, three moderate runtime entries in the TypeORM/glob/minimatch chain. The supplied local lock is Windows-specific and lacks Linux esbuild/Rollup optional packages. Add a standalone lockfile portability check and synthetic tests; do not version the incomplete lock or change the CI install mode yet. See DEPENDENCY_AUDIT.md. No runtime or permission changes.

@@ -43,7 +43,8 @@
     "db:activate": "node apps/api/dist/database/import-history.js --activate",
     "predb:activate": "npm run build:contracts && npm run build:api",
     "audit:all": "npm audit --json",
-    "audit:runtime": "npm audit --omit=dev --json"
+    "audit:runtime": "npm audit --omit=dev --json",
+    "lock:check": "node scripts/check-portable-lock.mjs"
   },
   "dependencies": {
     "jszip": "3.10.1",

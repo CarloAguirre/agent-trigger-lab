@@ -1,0 +1,67 @@
+import 'reflect-metadata';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {DataSource} from 'typeorm';
+import {NestFactory} from '@nestjs/core';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {DatabaseModule} from '../apps/api/dist/database/database.module.js';
+import {ProjectSnapshotRepository} from '../apps/api/dist/modules/projects/repositories/project-snapshot.repository.js';
+import {PlanSnapshotRepository} from '../apps/api/dist/modules/planning/repositories/plan-snapshot.repository.js';
+import {CurrentProjectStateRepository} from '../apps/api/dist/modules/projects/repositories/current-project-state.repository.js';
+import {PostgresMultiExecutionStore} from '../apps/api/dist/modules/multi-agent/repositories/postgres-multi-execution.store.js';
+import {initialMultiExecution,reserveReady,advanceLease,fenceExecution} from '../apps/api/dist/modules/multi-agent/domain/execution-state.js';
+import {createProjects,parseEDT} from '../apps/api/src/project-workspace.mjs';
+import {hash,methodology} from '@agent/contracts/planning';
+const url=process.env.ACC_TEST_DATABASE_URL;
+test('PostgreSQL v9 binds a reviewed plan, serializes two-worker reservations and retains fenced evidence',{skip:!url&&!process.env.ACC_REQUIRE_DB_TESTS},async t=>{
+ assert.ok(url,'ACC_TEST_DATABASE_URL is required');
+ const schema='acc_test_'+randomUUID().replaceAll('-',''),admin=new DataSource({type:'postgres',url,synchronize:false});
+ await admin.initialize();let app;
+ const root=mkdtempSync(join(tmpdir(),'acc-multi-db-'));
+ t.after(async()=>{try{if(app)await app.close()}finally{try{await admin.query('DROP SCHEMA IF EXISTS "'+schema+'" CASCADE')}finally{await admin.destroy();rmSync(root,{recursive:true,force:true})}}});
+ await admin.query('CREATE SCHEMA "'+schema+'"');
+ app=await NestFactory.createApplicationContext(DatabaseModule.register(url,schema),{logger:false,abortOnError:false});
+ const db=app.get(DataSource),store=app.get(PostgresMultiExecutionStore),projects=app.get(ProjectSnapshotRepository),plans=app.get(PlanSnapshotRepository),current=app.get(CurrentProjectStateRepository);
+ await db.runMigrations();
+ const digest='a'.repeat(64),base='b'.repeat(40),parsed=parseEDT({EDT_Detalle:[
+ ['WBS','Tramo','Fase','Módulo','Submódulo','Actividad / entregable','Fuente','Perfil','Equipo Kora','Dev','HH base','Descripción específica'],
+ ['T01','A','Dev','M','S','API','EDT','Dev','Desarrollo',5,5,'Synthetic'],
+ ['T02','A','Dev','M','S','Web','EDT','Dev','Desarrollo',5,5,'Synthetic']
+ ]},digest);
+ const project=createProjects(root).save({name:'Multi fixture',filename:'fixture.xlsx',digest,parsed}),id=project.id;
+ await projects.saveSnapshot(project);
+ const activities=project.activities.map(a=>({id:a.id,wbs:a.wbs,row:a.row,title:a.title,role:a.role,scope:a.scope,stage:a.stage,description:a.description}));
+ const snapshot={schema:2,projectId:id,projectName:project.name,edtSha:digest,repository:{name:'Example/sandbox',branch:'main',sha:base,workflow:{id:5,name:'CI',path:'.github/workflows/ci.yml'},paths:['src/api.ts','src/web.ts']},methodology,activities,assumptions:project.assumptions,stages:project.stages};
+ const context={...snapshot,contextHash:hash(snapshot)};
+ const tasks=activities.map((a,i)=>({id:a.id,mode:'AGENT',objective:'Implement',dependencies:[],acceptance:['CI'],validation:'CI',blockers:[],principles:['prove-it-works'],paths:[i?'src/web.ts':'src/api.ts']}));
+ const order=tasks.map(a=>a.id),proposalHash=hash({contextHash:context.contextHash,activities:tasks});
+ const approved={phase:'PLAN_REVIEWED',context,pstackRef:methodology.commit,createdAt:new Date(1000).toISOString(),reviewedAt:new Date(2000).toISOString(),plan:{activities:tasks,order,proposalHash}};
+ const saved=await plans.saveSnapshot(id,approved);
+ await db.transaction(m=>current.initializeInTransaction(m,id,{},saved.revisionHash));
+ const s=initialMultiExecution(id,randomUUID(),proposalHash,base,2);
+ await assert.rejects(()=>store.initialize({...s,proposalHash:'f'.repeat(64)},saved.revisionHash),/Reviewed plan/);
+ assert.equal(await store.initialize(s,saved.revisionHash),true);
+ assert.equal(await store.initialize(s,saved.revisionHash),false);
+ const caps={readRepository:true,writeRepository:true,scopedContext:true,automaticContinuation:true,heartbeat:true,stopDispatch:true};
+ const input={activities:tasks,order,agents:['a','b'].map(id=>({id,provider:'chatgpt',state:'AVAILABLE',capabilities:caps}))};
+ const a=reserveReady(s,0,input,3000,60000),b=reserveReady(s,0,input,3000,60000);
+ const writes=await Promise.all([store.compareAndSwap(s,a.snapshot),store.compareAndSwap(s,b.snapshot)]);
+ assert.equal(writes.filter(Boolean).length,1);
+ const winner=await store.read(id),lease=winner.leases[0];assert.equal(winner.leases.length,2);
+ const claimed=advanceLease(winner,winner.version,lease.leaseId,lease.agentId,'DEVELOPING',3001);
+ assert.equal(await store.compareAndSwap(winner,claimed),true);
+ assert.equal(await store.compareAndSwap(winner,claimed),false);
+ const fenced=fenceExecution(claimed,claimed.version,3002,true);
+ assert.equal(await store.compareAndSwap(claimed,fenced),true);
+ assert.equal((await store.read(id)).leases.length,2);
+ await assert.rejects(()=>store.compareAndSwap(fenced,{...fenced,proposalHash:'f'.repeat(64),version:fenced.version+1}),/identity/);
+ const rows=await db.query('SELECT version,state_json FROM "'+schema+'".acc_multi_execution_snapshots WHERE project_id=$1 ORDER BY version',[id]);
+ assert.deepEqual(rows.map(r=>r.version),[0,2,3,4]);
+ assert.deepEqual(JSON.parse(rows[0].state_json),s);
+ await assert.rejects(()=>db.undoLastMigration(),/cannot be rolled back/);
+ await db.query('UPDATE "'+schema+'".acc_multi_execution_snapshots SET snapshot_hash=$1 WHERE project_id=$2 AND version=$3',['0'.repeat(64),id,fenced.version]);
+ await assert.rejects(()=>store.read(id),/digest mismatch/);
+});

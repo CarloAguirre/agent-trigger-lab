@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {hash,methodology} from '@agent/contracts/planning';
+import {createUnifiedLaunchLifecycle} from '../apps/api/dist/modules/orchestration/services/unified-launch-lifecycle.js';
+import {createUnifiedLocalService} from '../apps/api/dist/modules/orchestration/services/unified-local.service.js';
+import {createUnifiedLocalHandler} from '../apps/api/dist/modules/orchestration/infrastructure/unified-local-http.js';
+import {LocalSecurityPolicy} from '../apps/api/dist/security/local-security.policy.js';
+const id='12345678-1234-1234-1234-123456789abc',other='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',token='a'.repeat(64);
+function fixture(){
+ const project={id,name:'Synthetic',source:{sha256:'a'.repeat(64)}},scope={files:[],directories:['src'],maxAgentActivities:1};
+ const snapshot={schema:2,projectId:id,projectName:project.name,edtSha:project.source.sha256,repository:{name:'Example/sandbox',branch:'main',sha:'b'.repeat(40),workflow:{id:5,name:'CI',path:'.github/workflows/ci.yml'},paths:['src/a.ts']},methodology,activities:[{id:'a',scope:'DEVELOPMENT'}],assumptions:[],stages:[]};
+ const context={...snapshot,contextHash:hash(snapshot)},prepared={phase:'CONTEXT_READY',context,pstackRef:methodology.commit,createdAt:new Date().toISOString()};
+ const records=new Map(),snapshots=new Map(),store={async insert(s,p){records.set(s.grant.id,structuredClone(s));snapshots.set(s.contextRevisionHash,structuredClone(p))},async read(id){return structuredClone(records.get(id)??null)},async readPlanning(id,rev){return structuredClone(snapshots.get(rev)??null)},async compareAndSet(id,version,next){if(records.get(id)?.version!==version)return false;records.set(id,structuredClone(next));return true}};
+ const lifecycle=createUnifiedLaunchLifecycle(store);
+ let calls=0,idle=true;
+ const service=createUnifiedLocalService({lifecycle,active:async()=>[...records.values()].find(r=>!['STOPPED','EXPIRED'].includes(r.phase))??null,project:async()=>project,current:async()=>({version:7,integrations:{},planner:null}),prepare:async()=>{calls++;return prepared},assertIdle:async()=>{if(!idle)throw Error('Busy')},assertOwned:()=>{}});
+ return {service,lifecycle,scope,records,calls:()=>calls,busy:()=>idle=false};
+}
+test('Local Play builds one prompt from server context, retains exact project revision and cannot replace active launch',async()=>{
+ const f=fixture();
+ await assert.rejects(()=>f.service.issue(id,{...f.scope,files:['.env']}));
+ assert.equal(f.calls(),0);
+ const attempts=await Promise.allSettled([f.service.issue(id,f.scope),f.service.issue(id,f.scope)]);
+ assert.equal(attempts.filter(x=>x.status==='fulfilled').length,1);
+ const {status,prompt}=attempts.find(x=>x.status==='fulfilled').value;
+ assert.equal(status.phase,'WAITING_LINK');assert.match(prompt,/open_project_workspace_v81/);assert.match(prompt,/no modifiques repositorios/);
+ const bootstrap=/bootstrap ([a-f0-9]{64})\./.exec(prompt)[1];
+ assert.equal(f.records.get(status.launchId).projectVersion,7);
+ assert.ok(!JSON.stringify(f.records.get(status.launchId)).includes(bootstrap));
+ assert.deepEqual(await f.service.active(id),status);assert.equal(await f.service.active(other),null);
+ await assert.rejects(()=>f.service.stop(other,status.launchId));
+ await f.lifecycle.link(status.launchId,bootstrap);
+ assert.equal((await f.service.stop(id,status.launchId)).phase,'STOPPED');
+ f.busy();await assert.rejects(()=>f.service.issue(id,f.scope));
+ assert.equal(f.calls(),1);
+});
+test('Local unified endpoint requires dashboard auth and same origin, rejects client supplied context and hides bootstrap after issuance',async t=>{
+ const f=fixture();let handler;
+ const server=http.createServer((req,res)=>{if(!handler(req,res)){res.writeHead(404);res.end()}});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
+ const port=server.address().port,origin='http://127.0.0.1:'+port,url=origin+'/api/projects/'+id+'/unified-launch';
+ handler=createUnifiedLocalHandler(new LocalSecurityPolicy(port,null,token),f.service);
+ const auth={Authorization:'Bearer '+token},post=(data,headers={},target=url)=>fetch(target,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(data)});
+ assert.equal((await post({scope:f.scope},{Origin:origin})).status,401);
+ assert.equal((await post({scope:f.scope},auth)).status,403);
+ assert.equal((await post({scope:f.scope},{...auth,Origin:'https://evil.test'})).status,403);
+ const headers={...auth,Origin:origin};
+ assert.equal((await post({scope:f.scope,context:{}},headers)).status,400);
+ assert.equal(f.calls(),0);
+ const issued=await (await post({scope:f.scope},headers)).json();assert.equal(issued.status.phase,'WAITING_LINK');
+ const active=await (await fetch(url,{headers:auth})).json();assert.deepEqual(active,{status:issued.status});assert.equal(Object.hasOwn(active,'prompt'),false);
+ assert.equal((await post({},headers,url+'/'+issued.status.launchId+'/stop')).status,200);
+ assert.deepEqual(await (await fetch(url,{headers:auth})).json(),{status:null});
+});

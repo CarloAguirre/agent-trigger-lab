@@ -12,6 +12,8 @@ import {PostgresPlannerStore} from '../modules/planning/repositories/postgres-pl
 import {PostgresRunnerStore,PostgresPilotRunnerStore} from '../modules/orchestration/repositories/postgres-runner.store.js';
 import {PostgresUnifiedLaunchStore} from '../modules/orchestration/repositories/postgres-unified-launch.store.js';
 import {createUnifiedLaunchLifecycle} from '../modules/orchestration/services/unified-launch-lifecycle.js';
+import {createUnifiedLocalService} from '../modules/orchestration/services/unified-local.service.js';
+import {preparePlannerState} from '../modules/planning/services/planner-state.js';
 import {createRunner} from '../modules/orchestration/services/pilot-runner.js';
 import {createProjectRunner} from '../modules/orchestration/services/general-runner.js';
 import {createPlanningChannel,callBridge} from '../modules/planning/services/planning-channel.js';
@@ -64,6 +66,15 @@ export async function createPostgresRuntime(options:Options){
   const runnerOptions={...options.integrationOptions,...options.runnerOptions,planner,projects,integrations,bridge:activityBridge};
   const general=createProjectRunner(options.stateRoot,{...runnerOptions,storage:generalStore,loadContext:id=>generalStore.loadContext(id)});
   const legacy=createRunner(options.stateRoot,{...runnerOptions,storage:pilotStore,loadContext:id=>pilotStore.loadContext(id),sequence:true});
+  const unifiedLink=createUnifiedLaunchLifecycle(unifiedLaunches);
+  const unifiedLocal=createUnifiedLocalService({lifecycle:unifiedLink,active:()=>unifiedLaunches.active(),project:id=>projects.get(id),current:id=>current.get(id),prepare:(project,config)=>preparePlannerState(project,config,{...options.integrationOptions,generic:true}),assertOwned:()=>owned.assertOwned(),assertIdle:async id=>{
+   const session=await general.getSession(id);
+   if(session.busy||session.authorizationPending||!['NONE','STOPPED','EXPIRED'].includes(session.phase))throw Error('Sesión MCP no disponible');
+   for(const project of await projects.list())for(const engine of [1,2] as const){
+    const record=await executions.get(project.id,engine);
+    if(record&&['PREPARING','WAITING_COMMIT','WAITING_CI'].includes(record.state.phase))throw Error('Existe una ejecución activa');
+   }
+  }});
   let closing:Promise<void>|undefined;
   function close(){
    return closing??=(async()=>{
@@ -79,6 +90,6 @@ export async function createPostgresRuntime(options:Options){
   }
   onLoss=()=>{void close().catch(()=>{process.exitCode=1;});};
   owned.assertOwned();
-  return {projects,integrations,planner,channel,general,legacy,unifiedLink:createUnifiedLaunchLifecycle(unifiedLaunches),assertOwned:()=>owned.assertOwned(),close};
+  return {projects,integrations,planner,channel,general,legacy,unifiedLink,unifiedLocal,assertOwned:()=>owned.assertOwned(),close};
  }catch(error){try{await lease?.release();}finally{await context.close();}throw error;}
 }

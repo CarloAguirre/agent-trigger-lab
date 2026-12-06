@@ -61,6 +61,11 @@ export class PostgresUnifiedLaunchStore implements UnifiedLaunchStore{
   });
  }
  readPlanning(projectId:string,revisionHash:string){return this.plans.get(projectId,revisionHash);}
+ async active():Promise<UnifiedLaunchRecord|null>{
+  const rows=await this.db.manager.find(UnifiedLaunchEntity,{where:{phase:In(['WAITING_LINK','LINKED','PLAN_VALIDATED','RUNNING','PAUSED'] as UnifiedLaunchPhase[])}});
+  if(rows.length>1)throw Error('Multiple active unified launches');
+  return rows.length?decode(rows[0]):null;
+ }
  async read(id:string):Promise<UnifiedLaunchRecord|null>{
   const row=await this.db.manager.findOneBy(UnifiedLaunchEntity,{id});
   return row?decode(row):null;

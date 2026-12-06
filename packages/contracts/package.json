@@ -13,6 +13,18 @@
     "./planning": {
       "types": "./dist/policies/plan-validation.d.mts",
       "node": "./dist/policies/plan-validation.mjs"
+    },
+    "./pilot-targets": {
+      "types": "./src/pilot-targets.d.mts",
+      "node": "./src/pilot-targets.mjs"
+    },
+    "./workspace-view": {
+      "types": "./src/workspace-view.d.mts",
+      "node": "./src/workspace-view.mjs"
+    },
+    "./workspace-details": {
+      "types": "./src/workspace-details.d.mts",
+      "node": "./src/workspace-details.mjs"
     }
   },
   "scripts": {

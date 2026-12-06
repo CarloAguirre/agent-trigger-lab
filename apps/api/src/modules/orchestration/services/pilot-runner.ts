@@ -4,7 +4,7 @@ import {createDrain} from '../infrastructure/runner-drain.js';
 import {runGithubCli as ghDefault,createActivityBridge} from '../infrastructure/runner-transport.js';
 import {createFileRunnerStore} from '../repositories/file-runner.store.js';
 import {randomUUID} from 'node:crypto';
-import {PILOT_EDT,pilotBase} from '../../../../../../packages/contracts/src/pilot-targets.mjs';
+import {PILOT_EDT,pilotBase} from '@agent/contracts/pilot-targets';
 import {stages,allowedChanges,nextTask,reviewableBlockers,validateDependencyReview} from '@agent/contracts';
 const file='packages/contracts/src/index.ts';
 import type {ProjectDetail,Integrations,RunnerState,PilotRunnerState,PilotCompletedActivity,RunnerPhase,RunnerSessionPhase,ReviewDependenciesRequest,RunnerActionResponse,PlannerState,ValidatedPlan} from '@agent/contracts';

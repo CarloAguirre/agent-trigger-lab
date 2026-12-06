@@ -13,12 +13,26 @@ test('Root Node engine matches the verified Node 22 line and TypeORM minimum',()
  const [major,minor]=process.versions.node.split('.').map(Number);
  assert.ok(major===22&&minor>=13,'Use Node 22.13 or newer within Node 22');
 });
-test('Native planning and orchestration use public shared project policy exports',()=>{
+test('Native planning and orchestration use public shared contract exports',()=>{
  const rootPath=join(root,'apps/api/src/modules');
  function walk(dir){
   return readdirSync(dir,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?walk(join(dir,entry.name)):[join(dir,entry.name)]);
  }
  for(const file of ['planning','orchestration'].flatMap(module=>walk(join(rootPath,module))).filter(path=>path.endsWith('.ts'))){
-  assert.doesNotMatch(readFileSync(file,'utf8'),/packages\/contracts\/src\/project-policy\.mjs/,file);
+  assert.doesNotMatch(readFileSync(file,'utf8'),/packages\/contracts\/src\//,file);
+ }
+});
+
+test('Public Node contract subpaths preserve the exact historical implementations and declarations',async()=>{
+ const pkg=json('packages/contracts/package.json');
+ for(const name of ['pilot-targets','workspace-view','workspace-details']){
+  const entry=pkg.exports['./'+name];
+  assert.deepEqual(entry,{types:'./src/'+name+'.d.mts',node:'./src/'+name+'.mjs'});
+  assert.ok(readFileSync(join(root,'packages/contracts',entry.types),'utf8').length>0);
+  const published=await import('@agent/contracts/'+name);
+  const historical=await import('../packages/contracts/src/'+name+'.mjs');
+  assert.deepEqual(Object.keys(published),Object.keys(historical));
+  assert.ok(Object.keys(published).length>0);
+  for(const key of Object.keys(historical))assert.strictEqual(published[key],historical[key],name+': '+key);
  }
 });

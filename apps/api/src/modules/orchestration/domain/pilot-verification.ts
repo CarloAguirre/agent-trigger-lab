@@ -1,6 +1,6 @@
 import ts from 'typescript';
 import type {ProjectDetail,Integrations,PlannerState,PlannedActivity} from '@agent/contracts';
-import {eligiblePilot,PILOT_EDT} from '../../../../../../packages/contracts/src/pilot-targets.mjs';
+import {eligiblePilot,PILOT_EDT} from '@agent/contracts/pilot-targets';
 import {validatePlan} from '../../planning/domain/plan-validation.js';
 function fail(message:string):never{throw Error(message)}
 export function verifyContracts(source:unknown):boolean{

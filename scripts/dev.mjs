@@ -79,7 +79,7 @@ if(!skipNgrok){
 process.on('SIGINT',()=>stop());
 process.on('SIGTERM',()=>stop());
 log('DEV','Iniciando servicios locales...');
-launch('MCP',process.execPath,[join(root,'apps/mcp/src/server.mjs')],root);
+launch('MCP',process.execPath,[join(root,'apps/mcp/dist/main.mjs')],root);
 launch('WEB',process.execPath,[vite,'--clearScreen','false'],web);
 if(!skipNgrok&&!existing){
  launch('NGROK','ngrok',['http','--url='+domain,'8787','--log=stdout','--log-format=logfmt','--log-level=warn'],root);

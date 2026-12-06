@@ -4,9 +4,13 @@ export function json(res:ServerResponse,status:number,body:unknown){
  res.end(JSON.stringify(body));
 }
 export async function readJson(req:IncomingMessage,limit=4096):Promise<unknown>{
- let body='';
- for await(const chunk of req){body+=chunk;if(Buffer.byteLength(body)>limit)throw Error('body too large')}
- return JSON.parse(body||'{}');
+ const chunks:Buffer[]=[];let bytes=0;
+ for await(const chunk of req){
+  const part=Buffer.isBuffer(chunk)?chunk:typeof chunk==='string'?Buffer.from(chunk,'utf8'):null;
+  if(!part)throw Error('invalid body chunk');
+  bytes+=part.length;if(bytes>limit)throw Error('body too large');chunks.push(part);
+ }
+ return JSON.parse(Buffer.concat(chunks,bytes).toString('utf8')||'{}');
 }
 export function localPort(server:Server):number{
  const address=server.address();

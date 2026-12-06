@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node src/server.mjs",
-    "start": "node src/server.mjs",
+    "dev": "node dist/main.mjs",
+    "start": "node dist/main.mjs",
     "predev": "npm --prefix ../.. run build:contracts && npm run build",
     "prestart": "npm --prefix ../.. run build:contracts && npm run build",
     "build": "tsc -p tsconfig.json",

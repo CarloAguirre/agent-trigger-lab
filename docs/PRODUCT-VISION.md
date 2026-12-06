@@ -110,3 +110,7 @@ La migración de los 15 módulos funcionales originales a TS/TSX se implementó 
 ### Arquitectura modular frontend — bloque 59–64
 
 Se incorporaron módulos por dominio, hooks, servicios, proyecciones y componentes reales, con guardas recursivas de arquitectura y aislamiento del workspace de Desktop. Ver [V8_FRONTEND_MODULES.md](V8_FRONTEND_MODULES.md). Pendiente validación acumulada del bloque. Siguiente: MCP y contratos restantes; después aceptación integrada v8.0 y ACC Local Execution & Integration.
+
+### Fundación MCP v8.0 — arquitectura nativa
+
+El bloque 65–70 separa el servidor MCP en módulos estrictos TypeScript y conserva la autoridad y los contratos históricos. Ver [V8_MCP_FOUNDATION.md](V8_MCP_FOUNDATION.md). La validación acumulada precede a la consolidación de contratos compartidos y aceptación integral; no implica aprobación de un piloto real ni de la futura ejecución local.

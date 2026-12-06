@@ -378,3 +378,7 @@ Compile resource loader, workspace React bundler and catalog as strict TypeScrip
 ### Increment 69 — Native MCP server and transport composition
 
 Replace monolithic server implementation with strict main, public/admin HTTP transport, JSON-RPC dispatch/replies, resource registry, planning/execution tool adapters, legacy diagnostic service and port configuration. Preserve public tools, resources, metadata, error text, size limits, explicit authorization and local-only admin checks. Root historical repair and CI fixtures remain JavaScript with narrow read-only declarations for MCP; no migration of their write operations. Old launcher forwards to compiled main. No dependency graph, backend, permissions, DB or main-branch changes. CI and combined local acceptance pending.
+
+### Increment 70 — MCP architecture gate and native startup
+
+Record native structure and evidence in [V8_MCP_FOUNDATION.md](V8_MCP_FOUNDATION.md). Add recursive typed module boundary and runtime cycle regression, explicitly isolate historical legacy imports, verify all compatibility wrappers forward. Switch MCP package dev/start and root supervisor to compiled main (old direct launcher retained). Preserve UTF-8 across JSON stream chunk boundaries using raw byte limit and single decode; add regression. No package version, backend, DB, permission or CI workflow changes. Final combined build/test/audit on Windows and CI pending. Next: remaining shared contracts and integrated v8.0 acceptance.

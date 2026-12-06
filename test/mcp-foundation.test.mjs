@@ -15,7 +15,7 @@ test('MCP catalog preserves the public tool and resource inventory',()=>{
  assert.ok(assets.detailWorkspaceHtml.includes('renderWorkspaceRoadmap'));
 });
 test('MCP bridges use public shared contract paths, not internal source modules',()=>{
- for(const name of ['server.mjs','modules/execution/activity-bridge.mts','modules/planning/planning-bridge.mts']){
+ for(const name of ['main.mts','modules/execution/activity-bridge.mts','modules/planning/planning-bridge.mts']){
   const source=readFileSync(new URL('../apps/mcp/src/'+name,import.meta.url),'utf8');
   assert.doesNotMatch(source,/from ['"][^'"]*packages\/contracts\/src\//);
  }

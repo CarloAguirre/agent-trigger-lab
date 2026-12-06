@@ -1,4 +1,5 @@
-import {canPrepareUnifiedLaunch,unifiedId,type UnifiedLaunchStatus,type ProjectDetail,type Integrations,type PlannerState} from '@agent/contracts';
+import {canPrepareUnifiedLaunch,canResumeUnifiedRunner,unifiedId,type UnifiedLaunchStatus,type ProjectDetail,type Integrations,type PlannerState,type RunnerState} from '@agent/contracts';
+import {verifyReviewedPlan} from '../domain/general-state.js';
 import {deriveUnifiedScope} from '../domain/unified-launch-policy.js';
 import type {createUnifiedLaunchLifecycle,UnifiedLaunchRecord} from './unified-launch-lifecycle.js';
 type Lifecycle=ReturnType<typeof createUnifiedLaunchLifecycle>;
@@ -6,11 +7,13 @@ interface Dependencies{
  lifecycle:Lifecycle;
  active():Promise<UnifiedLaunchRecord|null>;
  project(id:string):Promise<ProjectDetail>;
- current(id:string):Promise<{version:number;integrations:Integrations;planner:PlannerState|null}>;
+ current(id:string):Promise<{version:number;integrations:Integrations;planner:PlannerState|null;planRevisionHash?:string|null}>;
+ recoverySource?(id:string,revision:string):Promise<UnifiedLaunchRecord|null>;
+ runner?(id:string):Promise<RunnerState|null>;
  prepare(project:ProjectDetail,config:Integrations):Promise<PlannerState>;
  assertIdle(id:string):Promise<void>;
  assertOwned():void;
- execution?:{stop(id:string):Promise<UnifiedLaunchStatus>;expire(id:string):Promise<UnifiedLaunchStatus>};
+ execution?:{stop(id:string):Promise<UnifiedLaunchStatus>;expire(id:string):Promise<UnifiedLaunchStatus>;observe?(id:string):Promise<UnifiedLaunchStatus>};
 }
 export interface UnifiedLocalPort{
  issue(projectId:string):Promise<{status:UnifiedLaunchStatus;prompt:string}>;
@@ -25,7 +28,7 @@ export function createUnifiedLocalService(d:Dependencies):UnifiedLocalPort{
  function id(value:string){if(!unifiedId(value))throw Error('Proyecto inválido')}
  async function activeRecord(){
   d.assertOwned();const record=await d.active();if(!record)return null;
-  const s=await (d.execution??d.lifecycle).expire(record.grant.id);
+  const s=await (d.execution?.observe?d.execution.observe(record.grant.id):(d.execution??d.lifecycle).expire(record.grant.id));
   return s.phase==='EXPIRED'||s.phase==='STOPPED'?null:s;
  }
  async function issue(projectId:string){
@@ -36,7 +39,15 @@ export function createUnifiedLocalService(d:Dependencies):UnifiedLocalPort{
    d.assertOwned();
    if(await activeRecord())throw Error('Existe una autorización activa');
    const project=await d.project(projectId),current=await d.current(projectId);
-   if(!canPrepareUnifiedLaunch(current.planner))throw Error('El proyecto ya tiene un plan; no se reemplaza automáticamente');
+   if(!canPrepareUnifiedLaunch(current.planner)){
+    if(!d.execution||!d.recoverySource||!d.runner||!current.planRevisionHash||current.planner?.phase!=='PLAN_REVIEWED')throw Error('El proyecto ya tiene un plan; no se reemplaza automáticamente');
+    const prior=await d.recoverySource(projectId,current.planRevisionHash),runner=await d.runner(projectId);
+    if(!prior||!runner||runner.schema!==2||!canResumeUnifiedRunner(runner.phase))throw Error('No hay ejecución unificada reanudable');
+    verifyReviewedPlan(project,current.integrations,current.planner,runner);
+    d.assertOwned();await d.assertIdle(projectId);
+    const {status,bootstrap}=await d.lifecycle.issueRecovery(prior,current.planner,current.version);
+    return {status,prompt:'Vincula el workspace ACC v8.1 mediante open_project_workspace_v81 con launchId '+status.launchId+' y bootstrap '+bootstrap+'. Reanudación de una ejecución previamente autorizada por un nuevo Play. Recupera el contexto mediante get_unified_plan_context_v81 con la planningKey devuelta; no generes ni registres otro plan. Llama start_unified_execution_v81 en este mismo turno para reconciliar la rama y obtener la actividad pendiente. Si READY, usa GitHub ahora y ejecuta exclusivamente esa actividad: un commit sobre el SHA indicado, rutas exactas, conserva main, CI y pruebas, sin despliegue. Si RECONCILING, no hagas otro commit; ACC comprueba el existente. No expongas credenciales, no reintentes un inicio ambiguo ni abras otro runner. Respeta las confirmaciones del host.'};
+   }
    await d.assertIdle(projectId);
    const prepared=await d.prepare(project,current.integrations);
    if(prepared.context.projectId!==projectId||prepared.context.edtSha!==project.source.sha256)throw Error('Contexto no corresponde al proyecto');

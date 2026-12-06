@@ -36,6 +36,11 @@ export class CurrentExecutionStateRepository{
   if(!snapshot||engineOf(snapshot.state)!==engine)throw Error('Execution pointer mismatch');
   return {version:pointer.version,snapshotHash:pointer.snapshotHash,...snapshot};
  }
+ async readForRecoveryInTransaction(m:EntityManager,id:string){
+  await this.lock(m,id);
+  if(await this.read(m,id,1))throw Error('Historical pilot execution exists');
+  return this.read(m,id,2);
+ }
  get(id:string,engine:EngineSchema){return this.db.transaction('REPEATABLE READ',m=>this.read(m,id,engine));}
  async initializeInTransaction(m:EntityManager,revisionHash:string,state:RunnerState){
   await this.lock(m,state.projectId);

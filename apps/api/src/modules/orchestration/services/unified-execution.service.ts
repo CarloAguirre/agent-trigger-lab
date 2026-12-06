@@ -1,5 +1,5 @@
 import type {ProjectDetail,Integrations,PlannerState,UnifiedLaunchStatus,UnifiedExecutionStart} from '@agent/contracts';
-import {unifiedSecret} from '@agent/contracts';
+import {canResumeUnifiedRunner,unifiedSecret} from '@agent/contracts';
 import {verifyReviewedPlan} from '../domain/general-state.js';
 import type {GeneralRunnerEngine} from '../ports/runner-ports.js';
 import type {UnifiedLaunchRecord,createUnifiedLaunchLifecycle} from './unified-launch-lifecycle.js';
@@ -11,7 +11,7 @@ interface Dependencies{
  promote(id:string,version:number,proposalHash:string,now:number):Promise<string>;
  project(id:string):Promise<ProjectDetail>;
  current(id:string):Promise<{version:number;integrations:Integrations;planner:PlannerState|null;planRevisionHash:string|null}>;
- runner:Pick<GeneralRunnerEngine,'start'|'stopConfirmed'>;
+ runner:Pick<GeneralRunnerEngine,'start'|'resume'|'get'|'stopConfirmed'>;
  assertOwned():void;
  now?:()=>number;
 }
@@ -29,24 +29,33 @@ export function createUnifiedExecutionService(d:Dependencies){
   const check=()=>{d.assertOwned();if(cancelled)unavailable()};
   try{
    check();const status=await d.lifecycle.panelStatus(id,session),record=await d.read(id);
-   if(!record||record.version!==status.version||record.executionAuthorized!==true||record.phase!=='PLAN_VALIDATED'||!record.decision||!record.planRevisionHash||record.promotedRevisionHash||now()>=record.grant.expiresAt)return unavailable();
+   if(!record||record.version!==status.version||record.executionAuthorized!==true||record.phase!=='PLAN_VALIDATED'||!record.decision||!record.planRevisionHash||(!record.recoveryFrom&&record.promotedRevisionHash)||now()>=record.grant.expiresAt)return unavailable();
    projectId=record.grant.projectId;
    const staged=await d.readPlanning(projectId,record.planRevisionHash),project=await d.project(projectId),before=await d.current(projectId);
-   if(!staged||!staged.plan||staged.phase!=='AWAITING_REVIEW'||staged.plan.proposalHash!==record.decision.proposalHash||before.version!==record.projectVersion)return unavailable();
-   verifyReviewedPlan(project,before.integrations,{...staged,phase:'PLAN_REVIEWED',reviewedAt:new Date(now()).toISOString()},null);
-   check();
-   const revision=await d.promote(id,record.version,record.decision.proposalHash,now());
+   if(!staged||!staged.plan||staged.phase!=='AWAITING_REVIEW'||staged.plan.proposalHash!==record.decision.proposalHash)return unavailable();
+   let revision:string,previousPhase:string|undefined;
+   if(record.recoveryFrom){
+    const prior=await d.runner.get(projectId);
+    if(!prior||prior.schema!==2||!canResumeUnifiedRunner(prior.phase)||!record.promotedRevisionHash||before.planRevisionHash!==record.promotedRevisionHash||before.version!==record.projectVersion+1)return unavailable();
+    verifyReviewedPlan(project,before.integrations,before.planner,prior);
+    previousPhase=prior.phase;revision=record.promotedRevisionHash;
+   }else{
+    if(before.version!==record.projectVersion)return unavailable();
+    verifyReviewedPlan(project,before.integrations,{...staged,phase:'PLAN_REVIEWED',reviewedAt:new Date(now()).toISOString()},null);
+    check();revision=await d.promote(id,record.version,record.decision.proposalHash,now());
+   }
    const after=await d.current(projectId),live=await d.lifecycle.panelStatus(id,session);
    if(after.planRevisionHash!==revision||after.version!==record.projectVersion+1||live.phase!=='PLAN_VALIDATED'||live.proposalHash!==record.decision.proposalHash)return unavailable();
    check();runnerInvoked=true;
-   const started=await d.runner.start(project,after.integrations);
+   const started=await (record.recoveryFrom&&previousPhase!=='NEXT_READY'?d.runner.resume(project,after.integrations):d.runner.start(project,after.integrations));
    check();const runner=started.runner;
    if(!runner||runner.schema!==2||runner.projectId!==projectId||runner.proposalHash!==record.decision.proposalHash||runner.branch!==record.grant.developmentBranch)return unavailable();
    const ticket=started.ticket??null;
-   if(runner.phase==='WAITING_COMMIT'?!unifiedSecret(ticket):ticket!==null)return unavailable();
+   const reconciling=record.recoveryFrom&&runner.phase==='WAITING_COMMIT'&&runner.reconcileOnly===true;
+   if(runner.phase==='WAITING_COMMIT'&&!reconciling?!unifiedSecret(ticket):ticket!==null)return unavailable();
    const running=await d.lifecycle.markRunning(id,record.decision.proposalHash);
    check();
-   return {status:running,ticket,runnerPhase:runner.phase};
+   return {status:running,ticket,runnerPhase:reconciling?'RECONCILING':runner.phase};
   }catch(e){
    if(runnerInvoked&&projectId){try{await d.runner.stopConfirmed(projectId)}catch{/* operator must reconcile ambiguous start */}}
    throw e;
@@ -61,6 +70,14 @@ export function createUnifiedExecutionService(d:Dependencies){
    try{return await d.lifecycle.stop(id)}catch(e){if(!(e instanceof Error)||e.message!=='El estado cambió; consulta antes de continuar')throw e;return await d.lifecycle.stop(id)}
   }finally{if(record?.executionAuthorized)await d.runner.stopConfirmed(record.grant.projectId)}
  }
+ async function observe(id:string):Promise<UnifiedLaunchStatus>{
+  const record=await d.read(id);
+  if(record?.phase==='RUNNING'&&record.recoveryFrom&&starting!==id){
+   const runner=await d.runner.get(record.grant.projectId);
+   if(runner&&['NEXT_READY','INTERRUPTED','STOPPED','EXPIRED','BLOCKED','CI_FAILED','HUMAN_REQUIRED','PROJECT_COMPLETED'].includes(runner.phase))return stop(id);
+  }
+  return expire(id);
+ }
  async function expire(id:string):Promise<UnifiedLaunchStatus>{
   const result=await d.lifecycle.expire(id);
   if(result.phase==='EXPIRED'){
@@ -70,5 +87,5 @@ export function createUnifiedExecutionService(d:Dependencies){
   }
   return result;
  }
- return {start,stop,expire};
+ return {start,stop,expire,observe};
 }

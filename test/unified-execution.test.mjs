@@ -17,7 +17,7 @@ function fixture(t){
  const records=new Map(),snapshots=new Map(),scope={files:[],directories:['src'],maxAgentActivities:2};
  let pointer={version:0,integrations:config,planner:null,planRevisionHash:null},runnerState=null,remote=base,ci='in_progress';
  const copy=v=>structuredClone(v);
- const store={async insert(s,p){records.set(s.grant.id,copy(s));snapshots.set(s.contextRevisionHash,copy(p))},async read(i){return copy(records.get(i)??null)},async readPlanning(i,rev){return copy(snapshots.get(rev)??null)},async compareAndSet(i,v,next,plan){if(records.get(i)?.version!==v)return false;records.set(i,copy(next));if(plan)snapshots.set(next.planRevisionHash,copy(plan));return true}};
+ const store={async insert(s,p){records.set(s.grant.id,copy(s));snapshots.set(s.contextRevisionHash,copy(p))},async insertRecovery(s){records.set(s.grant.id,copy(s))},async read(i){return copy(records.get(i)??null)},async readPlanning(i,rev){return copy(snapshots.get(rev)??null)},async compareAndSet(i,v,next,plan){if(records.get(i)?.version!==v)return false;records.set(i,copy(next));if(plan)snapshots.set(next.planRevisionHash,copy(plan));return true}};
  const lifecycle=createUnifiedLaunchLifecycle(store),activity=createActivityBridge(),calls=[];
  const gh=async a=>{calls.push(a);const p=a[1];assert.ok(p.startsWith('repos/'+repo+'/'));
   if(p.endsWith('/branches/main'))return {commit:{sha:base}};
@@ -37,7 +37,7 @@ function fixture(t){
   pointer={...pointer,version:pointer.version+1,planner:copy(reviewed),planRevisionHash:revision};
   snapshots.set(revision,copy(reviewed));records.set(i,{...row,version:v+1,promotedRevisionHash:revision});return revision;
  }});
- const local=createUnifiedLocalService({lifecycle,execution:coordinator,active:async()=>[...records.values()].find(r=>!['STOPPED','EXPIRED'].includes(r.phase))??null,project:async()=>project,current:async()=>copy(pointer),prepare:async()=>prepared,assertIdle:async()=>{},assertOwned:()=>{}});
+ const local=createUnifiedLocalService({lifecycle,execution:coordinator,recoverySource:async(i,rev)=>[...records.values()].find(s=>s.grant.projectId===i&&s.promotedRevisionHash===rev&&s.phase==='STOPPED')??null,runner:i=>runner.get(i),active:async()=>[...records.values()].find(r=>!['STOPPED','EXPIRED'].includes(r.phase))??null,project:async()=>project,current:async()=>copy(pointer),prepare:async()=>prepared,assertIdle:async()=>{},assertOwned:()=>{}});
  const client={link:lifecycle.link,status:lifecycle.panelStatus,context:lifecycle.planningContext,submit:async(...args)=>(await lifecycle.registerPlan(...args)).status,start:coordinator.start,stop:async(i,s)=>{await lifecycle.panelStatus(i,s);return coordinator.stop(i)}};
  const tools=createUnifiedWorkspaceTools(client,Date.now,activity);
  async function until(fn){for(let i=0;i<300;i++){const x=await runner.get(id);if(fn(x))return x;await new Promise(r=>setTimeout(r,10))}throw Error('Runner timeout')}
@@ -48,7 +48,8 @@ function fixture(t){
   const opened=await call('open_project_workspace_v81',{launchId,bootstrap});
   const model={launchId,planningKey:opened.structuredContent.planningKey},view={launchId,viewKey:opened._meta.unifiedView.viewKey};
   assert.equal((await call('get_unified_plan_context_v81',model)).structuredContent.context.contextHash,context.contextHash);
-  assert.equal((await call('submit_unified_plan_v81',{...model,proposal})).structuredContent.phase,'PLAN_VALIDATED');
+  if(opened.structuredContent.phase==='LINKED')assert.equal((await call('submit_unified_plan_v81',{...model,proposal})).structuredContent.phase,'PLAN_VALIDATED');
+  else {assert.equal(opened.structuredContent.phase,'PLAN_VALIDATED');assert.equal((await call('submit_unified_plan_v81',{...model,proposal})).isError,true);}
   return {call,model,view,launchId};
  }
  return {lifecycle,coordinator,scope,prepared,proposal,bind,runner,activity,until,calls,setHead:x=>remote=x,setCi:x=>ci=x,pointer:()=>pointer};
@@ -90,4 +91,16 @@ test('Preview grant cannot dispatch; actual Stop revokes first activity and prev
  assert.equal((await call('stop_unified_execution_v81',view)).structuredContent.phase,'STOPPED');
  assert.equal((await f.runner.get(id)).phase,'STOPPED');assert.equal((await call('get_unified_next_activity_v81',model)).isError,true);
  assert.equal(f.calls.filter(a=>a.includes('POST')).length,1);
+});
+
+test('Fresh Play resumes stopped execution with same reviewed revision and no branch recreation or replan',async t=>{
+ const f=fixture(t),first=await f.bind();
+ assert.equal((await first.call('start_unified_execution_v81',first.model)).structuredContent.phase,'READY');
+ const revision=f.pointer().planRevisionHash;
+ assert.equal((await first.call('stop_unified_execution_v81',first.view)).structuredContent.phase,'STOPPED');
+ const second=await f.bind();assert.notEqual(second.launchId,first.launchId);
+ const result=await second.call('start_unified_execution_v81',second.model);
+ assert.equal(result.structuredContent.phase,'READY');assert.equal(result.structuredContent.activity.activityId,'alpha');assert.equal(result.structuredContent.activity.base,base);
+ assert.equal(f.pointer().planRevisionHash,revision);assert.equal(f.calls.filter(a=>a.includes('POST')).length,1);
+ assert.equal((await first.call('get_unified_next_activity_v81',first.model)).isError,true);
 });

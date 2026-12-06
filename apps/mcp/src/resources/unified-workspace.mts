@@ -19,7 +19,7 @@ function show(s){
 function schedule(){if(!ready||!view||closed||pending)return;clearTimeout(timer);timer=setTimeout(()=>{if(closed||!view)return;pending=++seq;timeout=setTimeout(()=>halt('Sin respuesta del host.'),15000);post({id:pending,method:'tools/call',params:{name:'get_unified_workspace_status_v81',arguments:{launchId:view.launchId,viewKey:view.viewKey}}})},5000)}
 function accept(result){
  const meta=result?._meta?.unifiedView,s=result?.structuredContent;
- if(closed||view||!meta||!idOk(meta.launchId)||!keyOk(meta.viewKey)||s?.launchId!==meta.launchId||s.phase!=='LINKED')return;
+ if(closed||view||!meta||!idOk(meta.launchId)||!keyOk(meta.viewKey)||s?.launchId!==meta.launchId||!['LINKED','PLAN_VALIDATED'].includes(s.phase))return;
  view={launchId:meta.launchId,viewKey:meta.viewKey};clearTimeout(bootTimeout);show(s);schedule();
 }
 window.addEventListener('message',e=>{

@@ -25,7 +25,7 @@ export const unifiedWorkspaceTools=[
  {name:'submit_unified_plan_v81',title:'Validar propuesta v8.1',description:'Registra una propuesta del contexto recuperado. Impedimentos reales en blockers. No modifica repositorios ni inicia ejecución todavía. '+proposalRules,inputSchema:{type:'object',properties:{...planKeySchema,proposal:proposalSchema},required:['launchId','planningKey','proposal'],additionalProperties:false},outputSchema,annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:false},_meta:{ui:{visibility:['model']}}}
 ];
 const executionTools=[
- {name:'start_unified_execution_v81',title:'Iniciar desarrollo autorizado v8.1',description:'Solo después de PLAN_VALIDATED de un Play de ejecución. Inicia una vez el runner real y devuelve la primera actividad autorizada. Ejecuta en el mismo turno exclusivamente su contexto, un commit en la rama aislada y las rutas exactas, respeta confirmaciones del host. No reintentes un inicio no confirmado.',inputSchema:{type:'object',properties:planKeySchema,required:['launchId','planningKey'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true,idempotentHint:false},_meta:{ui:{visibility:['model']}}},
+ {name:'start_unified_execution_v81',title:'Iniciar desarrollo autorizado v8.1',description:'Solo después de PLAN_VALIDATED de un Play de ejecución o reanudación, y tras recuperar el contexto. Inicia una vez el runner real y devuelve la primera actividad autorizada. Ejecuta en el mismo turno exclusivamente su contexto, un commit en la rama aislada y las rutas exactas, respeta confirmaciones del host. No reintentes un inicio no confirmado.',inputSchema:{type:'object',properties:planKeySchema,required:['launchId','planningKey'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true,idempotentHint:false},_meta:{ui:{visibility:['model']}}},
  {name:'get_unified_next_activity_v81',title:'Siguiente actividad autorizada',description:'Recupera únicamente la actividad siguiente ya emitida por ACC después del CI anterior. Si WAITING, no hagas polling repetitivo: conserva el panel, que solicitará la continuación cuando corresponda. Si no hay actividad, no inventes otra. Respeta confirmaciones del host.',inputSchema:{type:'object',properties:planKeySchema,required:['launchId','planningKey'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:false},_meta:{ui:{visibility:['model']}}},
  {name:'stop_unified_execution_v81',title:'Detener sesión unificada',description:'Revoca la sesión vinculada. No cancela un commit ya iniciado.',inputSchema:{type:'object',properties:{launchId:idSchema,viewKey:secretSchema},required:['launchId','viewKey'],additionalProperties:false},outputSchema,annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:false},_meta:{ui:{visibility:['app']},'openai/widgetAccessible':true}}
 ];
@@ -75,10 +75,10 @@ export function createUnifiedWorkspaceTools(client:UnifiedLinkClient,now=Date.no
    opening=true;
    try{
     const linked=await client.link(args.launchId,args.bootstrap);
-    if(!available(linked.status,args.launchId)||linked.status.phase!=='LINKED'||!unifiedSecret(linked.session))return unavailable();
+    if(!available(linked.status,args.launchId)||!['LINKED','PLAN_VALIDATED'].includes(linked.status.phase)||!unifiedSecret(linked.session))return unavailable();
     const viewKey=randomBytes(32).toString('hex'),planningKey=randomBytes(32).toString('hex');
     binding={id:args.launchId,session:linked.session,viewDigest:digest(viewKey),planningDigest:digest(planningKey),planningPhase:'AVAILABLE',planningBusy:false,preflightFailures:0,projectId:linked.status.projectId,expiresAt:linked.status.expiresAt,version:linked.status.version,lastStatus:linked.status};
-    return result({content:[{type:'text',text:'Workspace vinculado. Inicialización pendiente; no se ha iniciado ejecución.'}],structuredContent:{...linked.status,planningKey},_meta:{unifiedView:{launchId:binding.id,viewKey}}});
+    return result({content:[{type:'text',text:linked.status.phase==='PLAN_VALIDATED'?'Workspace vinculado a un plan ya validado. Recupera el contexto y llama start_unified_execution_v81; no envíes otra propuesta.':'Workspace vinculado. Inicialización pendiente; no se ha iniciado ejecución.'}],structuredContent:{...linked.status,planningKey},_meta:{unifiedView:{launchId:binding.id,viewKey}}});
    }catch{return unavailable()}finally{opening=false}
   }
   if(name==='get_unified_plan_context_v81'||name==='submit_unified_plan_v81'){
@@ -92,6 +92,10 @@ export function createUnifiedWorkspaceTools(client:UnifiedLinkClient,now=Date.no
      const value=await client.context(b.id,b.session);
      if(binding!==b||now()>=b.expiresAt||!validUnifiedPlanningContext(value)||value.context.projectId!==b.projectId)return unavailable();
      b.planning=structuredClone(value);b.repository=value.context.repository.name;
+     if(b.lastStatus.phase==='PLAN_VALIDATED'&&unifiedSecret(b.lastStatus.proposalHash)){
+      b.validatedHash=b.lastStatus.proposalHash;b.planningPhase='SPENT';delete b.planning;
+      return toolText('Plan ya validado. No envíes otra propuesta. Llama start_unified_execution_v81 ahora para recuperar la actividad pendiente.',value);
+     }
      b.planningPhase='CLAIMED';return toolText('Contexto y alcance autorizados en structuredContent. '+proposalRules,value);
     }
     if(!b.planning)return unavailable();
@@ -131,6 +135,7 @@ export function createUnifiedWorkspaceTools(client:UnifiedLinkClient,now=Date.no
      const confirmed=remember(b,v.status,b.version);
      if(confirmed.phase!=='RUNNING'||confirmed.proposalHash!==b.validatedHash)throw Error('Launch not running');
      b.runnerPhase=v.runnerPhase;
+     if(v.ticket===null&&v.runnerPhase==='RECONCILING')return toolText('RECONCILING: ACC está verificando el commit existente y CI. No escribas ni repitas el inicio; consulta ACC.',{phase:'RECONCILING'});
      if(v.ticket===null){await revoke(b);return toolText('ACC no tiene una actividad AGENT ejecutable. No se iniciará otra.',{phase:v.runnerPhase})}
      const armed=record(activity.sessionCall({action:'arm',code:v.ticket},2));
      if(armed.phase!=='ACTIVE'||!unifiedSecret(armed.token)||armed.repository!==b.repository)throw Error('Session not armed');
@@ -141,6 +146,7 @@ export function createUnifiedWorkspaceTools(client:UnifiedLinkClient,now=Date.no
     const confirmed=remember(b,await client.status(b.id,b.session),b.version);
     if(confirmed.phase!=='RUNNING'||confirmed.proposalHash!==b.validatedHash)throw Error('Launch stopped');
     if(!b.pending)poll(b);
+    if(b.runnerPhase==='RECONCILING')return toolText('ACC está reconciliando el commit existente. No escribas.',{phase:'RECONCILING'});
     const context=claim(b);
     if(context)return toolText('READY: actividad autorizada. No finalices el turno con un resumen del plan: usa GitHub ahora para implementar exclusivamente esta actividad si el conector está disponible y respeta sus confirmaciones. Un commit, rama y SHA base exactos, paths autorizados, conserva pruebas y CI, no despliegues. Si no puedes hacerlo, informa el impedimento concreto. No solicites otra actividad hasta que ACC confirme CI; el panel notificará la continuación. Contexto autorizado: '+JSON.stringify(context),{phase:'READY',activity:context});
     if(start)throw Error('First activity not delivered');

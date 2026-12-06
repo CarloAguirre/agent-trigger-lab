@@ -47,6 +47,11 @@ export class CurrentProjectStateRepository{
   if(!state||state.version!==expectedVersion||!canPrepareUnifiedLaunch(state.planner))throw Error('Project state changed or already has a plan');
   if(await m.existsBy(ExecutionCurrentStateEntity,{projectId:id}))throw Error('Project already has execution history');
  }
+ async assertRecoveryLaunchInTransaction(m:EntityManager,id:string,expectedVersion:number,revision:string):Promise<void>{
+  await this.lock(m,id);
+  const state=await this.read(m,id);
+  if(!state||state.version!==expectedVersion||state.planRevisionHash!==revision||state.planner?.phase!=='PLAN_REVIEWED')throw Error('Reviewed project revision changed');
+ }
  // Called by the unified launch store inside the same transaction as its
  // authorization/version CAS. The immutable staged revision is retained.
  async promoteLaunchPlanInTransaction(m:EntityManager,id:string,expectedVersion:number,reviewed:PlannerState):Promise<string>{

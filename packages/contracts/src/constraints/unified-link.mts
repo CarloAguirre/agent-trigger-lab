@@ -19,7 +19,7 @@ export function validUnifiedLinkRequest(v:unknown):v is UnifiedLinkRequest{
 }
 export interface UnifiedLinkReply {status:UnifiedLaunchStatus;session:string}
 export function validUnifiedLinkReply(v:unknown):v is UnifiedLinkReply{
- return exact(v,['status','session'])&&validUnifiedStatus(v.status)&&v.status.phase==='LINKED'&&unifiedSecret(v.session);
+ return exact(v,['status','session'])&&validUnifiedStatus(v.status)&&(v.status.phase==='LINKED'||v.status.phase==='PLAN_VALIDATED'&&unifiedSecret(v.status.proposalHash))&&unifiedSecret(v.session);
 }
 
 export interface UnifiedPlanningContext {context:PlanningContext;scope:UnifiedLaunchScope}
@@ -46,4 +46,10 @@ export function withinUnifiedScope(scope:UnifiedLaunchScope,path:unknown):boolea
 export interface UnifiedExecutionStart {status:UnifiedLaunchStatus;ticket:string|null;runnerPhase:string}
 export function validUnifiedExecutionStart(v:unknown):v is UnifiedExecutionStart{
  return exact(v,['status','ticket','runnerPhase'])&&validUnifiedStatus(v.status)&&v.status.phase==='RUNNING'&&typeof v.runnerPhase==='string'&&v.runnerPhase.length>0&&v.runnerPhase.length<=40&&(v.runnerPhase==='WAITING_COMMIT'?unifiedSecret(v.ticket):v.ticket===null);
+}
+
+// Only states with a durable reviewed plan and a previously stopped runner
+// may receive fresh execution authorization. The API also checks provenance.
+export function canResumeUnifiedRunner(phase:unknown):boolean{
+ return typeof phase==='string'&&['INTERRUPTED','STOPPED','EXPIRED','NEXT_READY'].includes(phase);
 }

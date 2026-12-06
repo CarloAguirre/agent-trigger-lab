@@ -18,11 +18,13 @@ export interface UnifiedLaunchRecord {
  // Play may set this immutable flag; never infer authority from validation.
  executionAuthorized?:true;
  promotedRevisionHash?:string;
+ recoveryFrom?:string;
 }
 export interface UnifiedLaunchStore {
  // A real adapter must enforce one active grant across the runner's global
  // execution boundary, and compare version and identity atomically.
  insert(record:UnifiedLaunchRecord,prepared:PlannerState):Promise<void>;
+ insertRecovery?(record:UnifiedLaunchRecord):Promise<void>;
  readPlanning(projectId:string,revisionHash:string):Promise<PlannerState|null>;
  read(id:string):Promise<UnifiedLaunchRecord|null>;
  compareAndSet(id:string,version:number,next:UnifiedLaunchRecord,planSnapshot?:PlannerState):Promise<boolean>;
@@ -63,11 +65,18 @@ export function createUnifiedLaunchLifecycle(store:UnifiedLaunchStore,now=Date.n
   await store.insert(s,prepared);
   return {status:status(s),bootstrap};
  }
+ async function issueRecovery(previous:UnifiedLaunchRecord,reviewed:PlannerState,currentVersion:number){
+  if(!store.insertRecovery||!terminal(previous)||previous.executionAuthorized!==true||!previous.promotedRevisionHash||!previous.planRevisionHash||!previous.decision||currentVersion!==previous.projectVersion+1||reviewed.phase!=='PLAN_REVIEWED'||hash(reviewed)!==previous.promotedRevisionHash||reviewed.plan?.proposalHash!==previous.decision.proposalHash)return unavailable();
+  const grant=issueUnifiedGrant(reviewed.context,previous.grant.scope,now()),bootstrap=secret();
+  const s:UnifiedLaunchRecord={...previous,grant,version:0,phase:'WAITING_LINK',bootstrapDigest:digest(bootstrap),bootstrapExpiresAt:Math.min(grant.expiresAt,grant.issuedAt+600000),sessionDigest:null,recoveryFrom:previous.grant.id};
+  await store.insertRecovery(s);
+  return {status:status(s),bootstrap};
+ }
  async function link(id:string,bootstrap:unknown){
   const s=await live(id);
   if(s.phase!=='WAITING_LINK'||now()>=s.bootstrapExpiresAt||!matches(bootstrap,s.bootstrapDigest))return unavailable();
   const session=secret();
-  const next=await change(s,{phase:'LINKED',bootstrapDigest:null,sessionDigest:digest(session)});
+  const next=await change(s,{phase:s.recoveryFrom?'PLAN_VALIDATED':'LINKED',bootstrapDigest:null,sessionDigest:digest(session)});
   return {status:status(next),session};
  }
  async function authorize(id:string,session:unknown){
@@ -81,7 +90,7 @@ export function createUnifiedLaunchLifecycle(store:UnifiedLaunchStore,now=Date.n
   return prepared;
  }
  async function planningContext(id:string,session:unknown){
-  const s=await authorize(id,session);if(s.phase!=='LINKED')return unavailable();
+  const s=await authorize(id,session);if(s.phase!=='LINKED'&&!(s.recoveryFrom&&s.phase==='PLAN_VALIDATED'))return unavailable();
   const prepared=await preparedContext(s),current=await authorize(id,session);
   if(current.version!==s.version)return unavailable();
   return {context:prepared.context,scope:s.grant.scope};
@@ -132,5 +141,5 @@ export function createUnifiedLaunchLifecycle(store:UnifiedLaunchStore,now=Date.n
  }
  async function get(id:string){return status(await load(id))}
  async function panelStatus(id:string,session:unknown){return status(await authorize(id,session))}
- return {issue,link,planningContext,registerPlan,markRunning,pause,resume,stop,expire,get,panelStatus};
+ return {issue,issueRecovery,link,planningContext,registerPlan,markRunning,pause,resume,stop,expire,get,panelStatus};
 }

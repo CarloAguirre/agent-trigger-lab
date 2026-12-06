@@ -36,6 +36,19 @@ jobs:
       - name: Test
         id: tests
         run: npm test
+      - name: Collect and verify dependency audits
+        run: |
+          mkdir -p reports
+          collect() {
+            local scope="$1"
+            shift
+            local status=0
+            npm audit "$@" --json > "reports/npm-audit-${scope}.json" || status=$?
+            if [ "$status" -gt 1 ]; then return "$status"; fi
+          }
+          collect all
+          collect runtime --omit=dev
+          npm run audit:check
       - name: Generate report
         if: always()
         env:
@@ -47,4 +60,7 @@ jobs:
         if: always()
         with:
           name: ci-report
-          path: reports/ci-report.json
+          path: |
+            reports/ci-report.json
+            reports/npm-audit-all.json
+            reports/npm-audit-runtime.json

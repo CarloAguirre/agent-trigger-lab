@@ -239,3 +239,11 @@ Increment 40 CI succeeded and fresh reports confirm four moderate full / three m
 ### Increment 42 — TypeORM compatibility and fail-closed predicates
 
 Increment 41 passed 144 local tests and Linux CI; audit regression check passed with the reviewed residual findings. Official TypeORM migration guide identifies the 1.x switch from glob to tinyglobby and changed default invalid WHERE values behavior. Explicitly reject null/undefined high-level WHERE predicates now on 0.3.31; preserve database registration, schema and transaction ownership. Add class-only registry coverage and a real PostgreSQL invalid-predicate regression. No dependency upgrade yet: validate the exact 1.1.4 candidate in an isolated clean archive using the test database and full suite before accepting its lockfile. See DEPENDENCY_AUDIT.md.
+
+### Increment 43 — Isolated TypeORM candidate
+
+Experiment branch experiment/v8-typeorm-v1 at e04c13a3f74567b2101e72117f93bde56e6da4b7 verified exact 1.1.4 in CI 47597461485, including mandatory PostgreSQL 16 tests. The user reports match the downloaded evidence artifact. Full audit 3 moderate, runtime 0, no high/critical.
+
+### Increment 44 — Promote verified TypeORM and enforce audit regression
+
+Promote exact manifest and lock blobs from the verified experiment, without merging its workflow or scripts. Keep Nest CLI 11; tighten audit policy to the three reviewed development entries, reject any runtime finding and enable fresh audit policy in regular CI after tests. Add two regression tests. TypeORM 1.1.4 requires Node >=22.13 within Node 22; root engine declaration alignment remains a follow-up. No runtime source, schema, migration, permissions or main changes. Integrated CI and Windows validation pending. See DEPENDENCY_AUDIT.md.

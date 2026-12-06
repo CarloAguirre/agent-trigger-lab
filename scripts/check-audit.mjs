@@ -4,12 +4,11 @@ import {pathToFileURL} from 'node:url';
 
 const globIds=['GHSA-3g3m-2fjr-6pw4','GHSA-c6wh-w8c3-cv3g'];
 const minimatchIds=['GHSA-g3hv-75wg-m249','GHSA-c859-jr93-m5j4'];
-const policy=scope=>({
- ...(scope==='all'?{'@nestjs/cli':{nodes:['node_modules/@nestjs/cli'],via:['glob']}}:{}),
- typeorm:{nodes:['node_modules/typeorm'],via:['glob']},
- glob:{nodes:['node_modules/typeorm/node_modules/glob',...(scope==='all'?['node_modules/glob']:[])],via:['minimatch',...globIds,...(scope==='all'?['GHSA-qxr8-q827-836c']:[])]},
- minimatch:{nodes:['node_modules/typeorm/node_modules/minimatch',...(scope==='all'?['node_modules/glob/node_modules/minimatch']:[])],via:minimatchIds}
-});
+const policy=scope=>scope==='all'?{
+ '@nestjs/cli':{nodes:['node_modules/@nestjs/cli'],via:['glob']},
+ glob:{nodes:['node_modules/glob'],via:['minimatch',...globIds,'GHSA-qxr8-q827-836c']},
+ minimatch:{nodes:['node_modules/glob/node_modules/minimatch'],via:minimatchIds}
+}:{};
 const severities=['info','low','moderate','high','critical'];
 const record=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 function advisoryId(v,name){

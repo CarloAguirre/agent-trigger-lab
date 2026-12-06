@@ -41,3 +41,15 @@ test('Vite uses the audited patch in both workspaces and ExcelJS is absent from 
  assert.match(parser,/from 'saxes'/);
  assert.doesNotMatch(worker+parser,/from ['"]exceljs['"]/);
 });
+
+test('TypeORM is pinned to the verified candidate and glob remains development-only',()=>{
+ const api=json('../apps/api/package.json'),lock=json('../package-lock.json');
+ assert.equal(api.dependencies.typeorm,'1.1.4');
+ assert.equal(lock.packages['apps/api'].dependencies.typeorm,'1.1.4');
+ const orm=lock.packages['node_modules/typeorm'];
+ assert.equal(orm.version,'1.1.4');assert.ok(orm.dependencies.tinyglobby);
+ assert.equal(orm.dependencies.glob,undefined);
+ for(const [path,entry] of Object.entries(lock.packages)){
+  if(/(^|\/)node_modules\/(glob|minimatch)$/.test(path))assert.equal(entry.dev,true,path);
+ }
+});

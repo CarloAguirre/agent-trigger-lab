@@ -15,9 +15,8 @@ test('Projects domain and import service compile from strict TypeScript; compati
  const domain=await import('../apps/api/dist/modules/projects/domain/project-snapshot.js');
  const compat=await import('../apps/api/src/project-workspace.mjs');
  const service=await import('../apps/api/dist/modules/projects/services/project-import.service.js');
- const compatImport=await import('../apps/api/src/project-import.mjs');
  assert.equal(domain.parseEDT,compat.parseEDT);assert.equal(domain.buildProjectSnapshot,compat.buildProjectSnapshot);
- assert.equal(service.readProjectWorkbook,compatImport.readProjectWorkbook);
+ assert.equal(typeof service.readProjectWorkbook,'function');assert.equal(typeof service.importProjectWorkbook,'function');
  for(const p of ['src/modules/projects/domain/project-snapshot.ts','src/modules/projects/services/project-import.service.ts','src/modules/projects/repositories/file-project.store.ts'])assert.ok(exists(p),p);
 });
 
@@ -55,11 +54,9 @@ test('Planning domain, context and persistence use a single compiled implementat
  assert.throws(()=>domain.validatePlan({contextHash:'fixture',activities:[]},null),/Propuesta no coincide/);
 });
 
-test('Planning channel shares the compiled implementation and cancels a missing received proposal',async()=>{
+test('Planning channel uses the compiled implementation and cancels a missing received proposal',async()=>{
  const compiled=await import('../apps/api/dist/modules/planning/services/planning-channel.js');
- const compat=await import('../apps/api/src/planning-channel.mjs');
- assert.equal(compiled.createPlanningChannel,compat.createPlanningChannel);
- assert.equal(compiled.callBridge,compat.callBridge);
+ assert.equal(typeof compiled.createPlanningChannel,'function');assert.equal(typeof compiled.callBridge,'function');
  const project={id:'12345678-1234-1234-1234-123456789abc',source:{sha256:'a'.repeat(64)},activities:[{id:'row5'}]};
  const config={github:{repository:'Example/project',branch:'main',baseSha:'b'.repeat(40),workflow:{id:1,path:'.github/workflows/ci.yml'}}};
  const state={phase:'CONTEXT_READY',context:{contextHash:'c'.repeat(64),activities:[{id:'row5'}]}};
@@ -74,10 +71,8 @@ test('Planning channel shares the compiled implementation and cancels a missing 
 
 test('Runner infrastructure compiles once, drains actual promises and routes workspace details separately',async()=>{
  const {createDrain}=await import('../apps/api/dist/modules/orchestration/infrastructure/runner-drain.js');
- const legacyDrain=await import('../apps/api/src/runner-drain.mjs');
  const {createFileRunnerStore}=await import('../apps/api/dist/modules/orchestration/repositories/file-runner.store.js');
  const general=await import('../apps/api/src/project-runner.mjs');
- assert.equal(createDrain,legacyDrain.createDrain);
  assert.equal(createFileRunnerStore,general.createFileRunnerStore);
  const drain=createDrain();let release,finished=false;
  const pending=new Promise(resolve=>{release=resolve});
@@ -213,4 +208,14 @@ test('Native compiled API startup refuses an unactivated state root without leak
   assert.doesNotMatch(result.stdout+result.stderr,/fixture_secret_not_for_output|Código de sesión local/);
   assert.equal(existsSync(join(stateRoot,'postgres-activation.json')),false);
  }finally{rmSync(stateRoot,{recursive:true,force:true});}
+});
+
+test('Legacy HTTP adapter consumes compiled modules directly, without retired internal forwarding files',()=>{
+ const paths=["project-import.mjs","project-import.d.mts","planning-channel.mjs","planning-channel.d.mts","runner-drain.mjs","runner-ports.d.mts"];
+ for(const p of paths)assert.equal(exists('src/'+p),false,p);
+ const source=readFileSync(new URL('src/control-server.mjs',api),'utf8');
+ const declarations=readFileSync(new URL('src/control-server.d.mts',api),'utf8');
+ for(const p of ["projects/repositories/file-project.store","projects/services/project-import.service","planning/repositories/file-planner.store","planning/services/planning-channel","orchestration/services/pilot-runner","orchestration/services/general-runner","integrations/repositories/file-integration.store"])assert.ok(source.includes("'../dist/modules/"+p+".js'"),p);
+ assert.doesNotMatch(source,/from '\.\/(?:project-workspace|project-import|planner|planning-channel|runner-v68|project-runner|integrations)\.mjs'/);
+ assert.doesNotMatch(declarations,/from '\.\/(?:project-workspace|integrations|planner|planning-channel)\.mjs'/);
 });

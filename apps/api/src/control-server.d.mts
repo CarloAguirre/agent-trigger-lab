@@ -1,8 +1,8 @@
 import type {IncomingMessage,Server,ServerResponse} from 'node:http';
-import type {ProjectStore} from './project-workspace.mjs';
-import type {IntegrationOptions,IntegrationStore} from './integrations.mjs';
-import type {PlannerStore} from './planner.mjs';
-import type {PlanningChannel,PlanningBridge} from './planning-channel.mjs';
+import type {ProjectStore} from './modules/projects/domain/project-snapshot.js';
+import type {IntegrationOptions,IntegrationStore} from './modules/integrations/services/integration-operations.js';
+import type {PlannerStore} from './modules/planning/services/planner-state.js';
+import type {PlanningChannel,PlanningBridge} from './modules/planning/services/planning-channel.js';
 import type {LegacyRunnerEngine,GeneralRunnerEngine} from './modules/orchestration/ports/runner-ports.js';
 export interface ControlOptions {
  token?:string;

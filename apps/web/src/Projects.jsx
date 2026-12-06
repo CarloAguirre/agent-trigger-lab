@@ -4,7 +4,7 @@ import {Heading,Metric,Panel,Empty,Badge,Modal,Field,KV,Icon} from './components
 import Integrations from './Integrations';
 import Planner,{useProjectPlanner} from './Planner';
 import {usePlanningChannel,PlanningNotice} from './PlanningChannel';
-import {useRunner,RunnerNotice,activityExecution,runnerLabels} from './Runner.jsx';
+import {useRunner,RunnerNotice,activityExecution,runnerLabels} from './Runner';
 import {ProjectLaunchModal} from './LaunchModal.jsx';
 import {phaseLabel,modeLabel,roadmapActivity} from './plan-view';
 import {ActivityDetailModal} from './ActivityDetailModal.jsx';

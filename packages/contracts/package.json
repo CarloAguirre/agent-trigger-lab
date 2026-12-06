@@ -25,6 +25,11 @@
     "./workspace-details": {
       "types": "./src/workspace-details.d.mts",
       "node": "./src/workspace-details.mjs"
+    },
+    "./context-observation": {
+      "types": "./src/context-observation.d.mts",
+      "import": "./src/context-observation.mjs",
+      "default": "./src/context-observation.mjs"
     }
   },
   "scripts": {

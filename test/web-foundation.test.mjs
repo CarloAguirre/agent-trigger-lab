@@ -30,3 +30,23 @@ test('Typed launch boundary treats malformed codes and missing observations cons
  assert.equal(features.readClientFeatures(null).chatgptWeb,false);
  assert.ok(Object.isFrozen(features.readClientFeatures()));
 });
+
+test('React TSX foundation uses real development declarations and strict JSX compilation',()=>{
+ const json=path=>JSON.parse(readFileSync(new URL('../'+path,import.meta.url),'utf8'));
+ const config=json('apps/web/tsconfig.json'),web=json('apps/web/package.json'),lock=json('package-lock.json');
+ assert.equal(config.compilerOptions.strict,true);
+ assert.equal(config.compilerOptions.noEmit,true);
+ assert.equal(config.compilerOptions.jsx,'react-jsx');
+ assert.ok(config.include.includes('src/**/*.tsx'));
+ assert.ok(config.include.includes('type-tests/**/*.tsx'));
+ assert.equal(web.dependencies.react,'19.2.3');
+ assert.equal(web.dependencies['react-dom'],'19.2.3');
+ for(const name of ['@types/react','@types/react-dom']){
+  assert.equal(web.dependencies[name],undefined);
+  assert.match(web.devDependencies[name],/^19\.2\.\d+$/);
+  assert.equal(lock.packages['apps/web'].devDependencies[name],web.devDependencies[name]);
+  assert.equal(lock.packages['node_modules/'+name].version,web.devDependencies[name]);
+  assert.equal(lock.packages['node_modules/'+name].dev,true);
+ }
+ assert.equal(lock.packages['node_modules/csstype'].dev,true);
+});

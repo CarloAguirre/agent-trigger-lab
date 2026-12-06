@@ -1,9 +1,9 @@
 import React from 'react';
 import type {ProjectDetail as ProjectModel} from '@agent/contracts';
-import type {ProjectPlanner} from '../../../Planner';
+import type {ProjectPlanner} from '../../planning';
 import type {RunnerView} from '../../../Runner';
 import {activityExecution} from '../../../Runner';
-import {roadmapActivity} from '../../../plan-view';
+import {roadmapActivity} from '../../planning';
 import {Icon,Empty} from '../../../shared/components';
 import {hh} from '../../../shared/utils/format-hours';
 import {useProjectRoadmap} from '../hooks/useProjectRoadmap';

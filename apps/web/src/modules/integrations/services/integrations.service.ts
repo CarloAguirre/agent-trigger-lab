@@ -1,0 +1,10 @@
+import type {GithubConfigRequest} from '@agent/contracts';
+import {api} from '../../../shared/services/http-client';
+export type IntegrationBase=`projects/${string}/integrations`;
+export const getIntegrations=(id:string)=>api(`projects/${id}/integrations`);
+export const listRepositories=(base:IntegrationBase)=>api(`${base}/repositories`);
+export const getRepositoryOptions=(base:IntegrationBase,repository:string)=>api(`${base}/options`,{repository});
+export const saveGithub=(base:IntegrationBase,data:GithubConfigRequest)=>api(`${base}/github`,data);
+export const saveChat=(base:IntegrationBase,url:string)=>api(`${base}/chat`,{url});
+export const savePstack=(base:IntegrationBase,repository:string,ref:string)=>api(`${base}/pstack`,{repository,ref});
+export const getHealth=(base:IntegrationBase)=>api(`${base}/health`);

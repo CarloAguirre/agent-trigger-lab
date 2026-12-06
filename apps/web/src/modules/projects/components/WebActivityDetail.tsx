@@ -1,9 +1,9 @@
 import React from 'react';
 import type {Activity as ProjectActivity} from '@agent/contracts';
-import type {ProjectPlanner} from '../../../Planner';
+import type {ProjectPlanner} from '../../planning';
 import type {RunnerView} from '../../../Runner';
 import {activityExecution} from '../../../Runner';
-import {roadmapActivity} from '../../../plan-view';
+import {roadmapActivity} from '../../planning';
 import {ActivityDetailModal} from '../../../ActivityDetailModal';
 export function WebActivityDetail({activity,planner,runner,onClose}:{activity:ProjectActivity;planner:ProjectPlanner;runner:RunnerView;onClose:()=>void}){
  const detail=roadmapActivity(activity,planner.state,planner.current),approved=planner.current?planner.state?.plan:undefined;

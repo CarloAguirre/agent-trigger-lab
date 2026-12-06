@@ -2,7 +2,7 @@ import React,{useState} from 'react';
 import type {ProjectDetail as ProjectModel} from '@agent/contracts';
 import {Heading,Metric,Panel,Empty,Badge,Modal,KV,Icon} from '../../../shared/components';
 import {hh} from '../../../shared/utils/format-hours';
-import Integrations from '../../../Integrations';
+import {Integrations} from '../../integrations';
 import {Planner,useProjectPlanner,usePlanningChannel,PlanningNotice} from '../../planning';
 import {useRunner,RunnerNotice,runnerLabels} from '../../../Runner';
 import {ProjectLaunchModal} from '../../../LaunchModal';

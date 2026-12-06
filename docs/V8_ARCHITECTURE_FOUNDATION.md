@@ -338,3 +338,7 @@ Baseline 58.1: 170/170 Windows tests, zero skips, audit 3 full / 0 runtime, Linu
 ### Increment 60 — Project module responsibilities
 
 Extract project import/list/detail, activity row, roadmap and detail composition into modules/projects. Separate file import and roadmap hooks, project service and workbook domain reader. Preserve EDT data, filtering, expansion, review and execution controls, UI markup and legacy entrypoints. Temporary cross-domain imports will be routed through public module exports in 61–63. No new dependencies or behavior authority. Batch validation pending.
+
+### Increment 61 — Planning and integrations boundaries
+
+Separate planner/channel hooks, endpoint service and projections from visual controls; separate integration forms, connection status hooks, endpoint service, typed props and selection logic. Retain exact existing confirmations, polling and backend request semantics. Project detail consumes module public entrypoints. Legacy paths remain facades. No dependency, permission, DB or main changes. Batch validation pending.

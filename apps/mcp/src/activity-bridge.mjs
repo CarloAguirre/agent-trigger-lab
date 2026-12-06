@@ -1,10 +1,10 @@
 import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
-import {PILOT_EDT,pilotBase} from '../../../packages/contracts/src/pilot-targets.mjs';
+import {PILOT_EDT,pilotBase} from '@agent/contracts/pilot-targets';
 import {stages} from './taskflow-scope.mjs';
-import {contextWarningThreshold,observePayload,contextObservation} from '../../../packages/contracts/src/context-observation.mjs';
-import {validWorkspaceDetails} from '../../../packages/contracts/src/workspace-details.mjs';
-import {validWorkspaceView} from '../../../packages/contracts/src/workspace-view.mjs';
-import {isRepository,isSha,validPaths} from '../../../packages/contracts/src/project-policy.mjs';
+import {contextWarningThreshold,observePayload,contextObservation} from '@agent/contracts/context-observation';
+import {validWorkspaceDetails} from '@agent/contracts/workspace-details';
+import {validWorkspaceView} from '@agent/contracts/workspace-view';
+import {isRepository,isSha,validPaths} from '@agent/contracts';
 const hash=s=>createHash('sha256').update(s).digest();
 const hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 const id=s=>typeof s==='string'&&/^[a-f0-9-]{36}$/.test(s);

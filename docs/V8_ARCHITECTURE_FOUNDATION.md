@@ -354,3 +354,7 @@ Move App composition, navigation/layout, refresh state, legacy task view/service
 ### Increment 64 — Recursive modular architecture guard
 
 See [V8_FRONTEND_MODULES.md](V8_FRONTEND_MODULES.md). Expand frontend AST checks recursively to all TS/TSX implementations and protect domain public boundaries, shared independence, visual-to-service separation and the authenticated transport. Detect runtime cycles over resolved literal imports and ensure the read-only Desktop bundle does not reach local HTTP/session/app code. Add one regression; snapshot coverage added in 63. Keep compatibility facades and historical CSS routes. Combined CI and local acceptance pending. No dependency, backend, DB, permission or main changes.
+
+### Increment 65 — MCP modular foundation and public contract boundaries
+
+Baseline 64: 172/172 Windows tests, zero skips, audit 3 full / 0 runtime, Linux CI 47663037269 success. Extract resource loading and the exact public tool catalog from server.mjs into resources/ and protocol/; preserve tool names, metadata, schemas, descriptions, HTML and resource URI order. Replace MCP's direct shared-contract source imports with public package exports. Add inventory and import-boundary regressions. No protocol/authorization/dependency/DB/main changes. Native TypeScript compilation and remaining transport/session splits follow; Windows validation is batched.

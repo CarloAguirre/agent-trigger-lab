@@ -1,8 +1,8 @@
 import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
 import {validatePlan} from '@agent/contracts/planning';
 import {validGeneralContext} from '@agent/contracts';
-import {PILOT_EDT,pilotBase} from '../../../packages/contracts/src/pilot-targets.mjs';
-export {PILOT_EDT,PILOT_SHA,eligiblePilot} from '../../../packages/contracts/src/pilot-targets.mjs';
+import {PILOT_EDT,pilotBase} from '@agent/contracts/pilot-targets';
+export {PILOT_EDT,PILOT_SHA,eligiblePilot} from '@agent/contracts/pilot-targets';
 const digest=s=>createHash('sha256').update(s).digest();
 const uuid=s=>typeof s==='string'&&/^[a-f0-9-]{36}$/.test(s);
 const hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);

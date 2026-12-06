@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {createLocalCd} from '../apps/api/dist/modules/local-cd/local-cd.service.js';
+import {createLocalCdHandler} from '../apps/api/dist/modules/local-cd/local-cd.http.js';
+import {LocalSecurityPolicy} from '../apps/api/dist/security/local-security.policy.js';
+test('Connector HTTP uses loopback, dashboard pairing and separate scoped authorization',async t=>{
+ const service=createLocalCd();let handler;
+ const server=createServer((req,res)=>{if(!handler(req,res)){res.writeHead(404);res.end()}});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
+ const security=new LocalSecurityPolicy(server.address().port,null,'a'.repeat(64));
+ handler=createLocalCdHandler(security,service,()=>{});
+ const post=(path,token,body={},headers={})=>fetch(security.origin+'/api/local-cd/'+path,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json',...headers},body:JSON.stringify(body)});
+ assert.equal((await post('pair','b'.repeat(64),{repository:'Example/sandbox'})).status,401);
+ assert.equal((await post('pair',security.token,{repository:'Example/sandbox'},{origin:security.origin})).status,403);
+ const paired=await post('pair',security.token,{repository:'Example/sandbox'});assert.equal(paired.status,200);
+ const {key}=await paired.json();assert.notEqual(key,security.token);
+ assert.equal((await post('poll',security.token)).status,409);
+ assert.equal((await post('poll',key)).status,200);
+ assert.equal((await post('disconnect',key)).status,200);
+ assert.equal((await post('poll',key)).status,409);
+});

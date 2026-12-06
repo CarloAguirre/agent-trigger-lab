@@ -8,6 +8,7 @@ export interface RuntimeOptions {
  // Explicitly injected by the trusted supervisor; never the dashboard token.
  unifiedBridgeKey?:string;
  unifiedExecution?:boolean;
+ localCd?:boolean;
  integrationOptions?:IntegrationOptions;
  planningBridge?:PlanningBridge;
  runnerOptions?:Pick<GeneralRunnerOptions,'bridge'|'interval'>;

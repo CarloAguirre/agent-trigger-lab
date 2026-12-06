@@ -18,6 +18,7 @@ import {preparePlannerState} from '../modules/planning/services/planner-state.js
 import {createRunner} from '../modules/orchestration/services/pilot-runner.js';
 import {createProjectRunner} from '../modules/orchestration/services/general-runner.js';
 import {createPlanningChannel,callBridge} from '../modules/planning/services/planning-channel.js';
+import {createLocalCd} from '../modules/local-cd/local-cd.service.js';
 import type {RuntimeOptions} from '../config/runtime-options.js';
 
 type Options=RuntimeOptions&{url:string;schema?:string;requireActivation?:boolean;stateRoot:string;onOwnershipLost:()=>void};
@@ -72,12 +73,14 @@ export async function createPostgresRuntime(options:Options){
   const channel=createPlanningChannel(planner,planningBridge,{generic:true});
   const generalStore=context.get(PostgresRunnerStore),pilotStore=context.get(PostgresPilotRunnerStore);
   const runnerOptions={...options.integrationOptions,...options.runnerOptions,planner,projects,integrations,bridge:activityBridge};
-  const general=createProjectRunner(options.stateRoot,{...runnerOptions,storage:generalStore,loadContext:id=>generalStore.loadContext(id)});
+  const localCd=options.localCd&&options.unifiedExecution?createLocalCd():undefined;
+  const general=createProjectRunner(options.stateRoot,{...runnerOptions,localCd,storage:generalStore,loadContext:id=>generalStore.loadContext(id)});
   const legacy=createRunner(options.stateRoot,{...runnerOptions,storage:pilotStore,loadContext:id=>pilotStore.loadContext(id),sequence:true});
   const lifecycle=createUnifiedLaunchLifecycle(unifiedLaunches);
   const execution=options.unifiedExecution&&options.unifiedBridgeKey?createUnifiedExecutionService({lifecycle,read:id=>unifiedLaunches.read(id),readPlanning:(id,rev)=>unifiedLaunches.readPlanning(id,rev),promote:(id,v,h,now)=>unifiedLaunches.promoteForExecution(id,v,h,now),project:id=>projects.get(id),current:id=>current.get(id),runner:general,assertOwned:()=>owned.assertOwned()}):undefined;
   const unifiedLink={...lifecycle,...(execution?{start:execution.start,panelStatus:async(id:string,session:string)=>{await lifecycle.panelStatus(id,session);return execution.observe(id)},stopLinked:async(id:string,session:string)=>{await lifecycle.panelStatus(id,session);return execution.stop(id)}}:{})};
   const unifiedLocal=createUnifiedLocalService({lifecycle,execution,recoverySource:(id,revision)=>unifiedLaunches.recoverySource(id,revision),runner:id=>general.get(id),active:()=>unifiedLaunches.active(),project:id=>projects.get(id),current:id=>current.get(id),prepare:(project,config)=>preparePlannerState(project,config,{...options.integrationOptions,generic:true}),assertOwned:()=>owned.assertOwned(),assertIdle:async id=>{
+   if(localCd)localCd.assertReady((await current.get(id)).integrations.github?.repository);
    const session=await general.getSession(id);
    const phase=typeof session==='string'?session:session.phase;
    if((typeof session==='object'&&(session.busy||session.authorizationPending))||!['NONE','STOPPED','EXPIRED'].includes(phase))throw Error('Sesión MCP no disponible');
@@ -90,6 +93,7 @@ export async function createPostgresRuntime(options:Options){
   function close(){
    return closing??=(async()=>{
     try{
+     localCd?.close();
      const outcomes=await Promise.allSettled([general.close(),legacy.close()]);
      // Wait for both engines before releasing the shared database lease.
      if(outcomes.some(x=>x.status==='rejected'))throw Error('Runner shutdown not confirmed');
@@ -101,6 +105,6 @@ export async function createPostgresRuntime(options:Options){
   }
   onLoss=()=>{void close().catch(()=>{process.exitCode=1;});};
   owned.assertOwned();
-  return {projects,integrations,planner,channel,general,legacy,unifiedLink,unifiedLocal,assertOwned:()=>owned.assertOwned(),close};
+  return {projects,integrations,planner,channel,general,legacy,unifiedLink,unifiedLocal,localCd,assertOwned:()=>owned.assertOwned(),close};
  }catch(error){try{await lease?.release();}finally{await context.close();}throw error;}
 }

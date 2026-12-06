@@ -24,6 +24,7 @@ import {loadApiConfig} from './config/api-config.js';
 import {LocalSecurityPolicy} from './security/local-security.policy.js';
 import {createLocalHttpMiddleware} from './security/local-http.middleware.js';
 import {createUnifiedLinkHandler} from './modules/orchestration/infrastructure/unified-link-http.js';
+import {createLocalCdHandler} from './modules/local-cd/local-cd.http.js';
 import {createUnifiedLocalHandler} from './modules/orchestration/infrastructure/unified-local-http.js';
 
 type Options=LocalControlOptions&{database?:{url:string;schema?:string;requireActivation?:boolean}};
@@ -31,6 +32,7 @@ type ExpressInstance={disable(name:string):void;set(name:string,value:unknown):v
 
 export async function createNestControl(options:Options={}){
  if(options.unifiedExecution&&(!options.unifiedBridgeKey||!options.database))throw Error('Unified execution requires PostgreSQL and bridge authorization');
+ if(options.localCd&&!options.unifiedExecution)throw Error('Local CD requires unified execution');
  const port=options.port??PORTS.api;
  const webOrigin=options.webOrigin===undefined?WEB_ORIGIN:options.webOrigin;
  const stateRoot=options.stateRoot??join(homedir(),'.agent-trigger-lab');
@@ -92,6 +94,7 @@ export async function createNestControl(options:Options={}){
    const local=createUnifiedLocalHandler(security,pg.unifiedLocal);
    app.use((req:import('node:http').IncomingMessage,res:import('node:http').ServerResponse,next:()=>void)=>{if(!internal(req,res)&&!local(req,res))next();});
   }
+  if(pg?.localCd){const handler=createLocalCdHandler(security,pg.localCd,pg.assertOwned);app.use((req:import('node:http').IncomingMessage,res:import('node:http').ServerResponse,next:()=>void)=>{if(!handler(req,res))next();});}
   app.use(createLocalHttpMiddleware(security,compatibility.handle,()=>document));
   await app.init();
   document=createApiDocument(app);
@@ -110,8 +113,9 @@ export async function startNestControl(){
  const {stateRoot,databaseUrl:url}=loadApiConfig();
  if(!readActivation(stateRoot))throw Error('PostgreSQL activation required. Run npm run db:activate offline.');
  const unifiedBridgeKey=process.env.ACC_UNIFIED_BRIDGE_KEY,unifiedExecution=process.env.ACC_UNIFIED_EXECUTION==='1';
- delete process.env.ACC_UNIFIED_BRIDGE_KEY;delete process.env.ACC_UNIFIED_EXECUTION;
- const {server,token,origin,app}=await createNestControl({stateRoot,database:{url,requireActivation:true},unifiedBridgeKey,unifiedExecution});
+ const localCd=process.env.ACC_LOCAL_CD==='1';
+ delete process.env.ACC_UNIFIED_BRIDGE_KEY;delete process.env.ACC_UNIFIED_EXECUTION;delete process.env.ACC_LOCAL_CD;
+ const {server,token,origin,app}=await createNestControl({stateRoot,database:{url,requireActivation:true},unifiedBridgeKey,unifiedExecution,localCd});
  try{await app.listen(PORTS.api,'127.0.0.1');}
  catch(error){await app.close().catch(()=>{});throw error;}
  console.log('API local (NestJS / PostgreSQL): '+origin+'\nFrontend: '+WEB_ORIGIN+'\nCódigo de sesión local: '+token+'\nNo compartas este código ni expongas la API.');

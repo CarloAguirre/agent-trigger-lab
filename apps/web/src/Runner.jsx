@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {api} from './api.ts';
-import {nextActivation} from './launch-view.mjs';
+import {nextActivation} from './launch-view.ts';
 import {buildHandoff} from '../../../packages/contracts/src/context-observation.mjs';
 export const runnerLabels={NEXT_READY:'Siguiente actividad preparada',HUMAN_REQUIRED:'Requiere intervención humana',PROJECT_COMPLETED:'Proyecto completado',PREPARING:'Preparando rama',WAITING_COMMIT:'Esperando desarrollo en ChatGPT',WAITING_CI:'Verificando GitHub Actions',COMPLETED:'Actividad completada',CI_FAILED:'CI no aprobado',BLOCKED:'Ejecución bloqueada',STOPPED:'Detenida',EXPIRED:'Tiempo límite alcanzado',INTERRUPTED:'Seguimiento interrumpido'};
 const active=s=>['PREPARING','WAITING_COMMIT','WAITING_CI'].includes(s?.phase);

@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "npm run dev:mcp",
-    "test": "node --import ./apps/api/dist/config/load-testing-env.js --test",
+    "test": "node --experimental-strip-types --import ./apps/api/dist/config/load-testing-env.js --test",
     "emit": "node scripts/emit.mjs",
     "ci:watch": "node scripts/watch-ci.mjs",
     "repair:v61": "node scripts/repair-v61.mjs",

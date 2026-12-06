@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {api} from './api.ts';
-import {clientFeatures} from './feature-flags.mjs';
+import {clientFeatures} from './feature-flags.ts';
 import {Panel,Badge,Empty,Icon,Metric} from './components.jsx';
 import {phaseLabel,modeLabel,isCurrentPlan,planRows,planCounts,plannedStatus,buildPrompt} from './plan-view.mjs';
 

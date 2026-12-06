@@ -17,8 +17,8 @@ export interface UnifiedLocalPort{
  active(projectId:string):Promise<UnifiedLaunchStatus|null>;
  stop(projectId:string,launchId:string):Promise<UnifiedLaunchStatus>;
 }
-// Current milestone: planning preview only. No approval, GitHub mutation or
-// dispatch is reachable from this service. The store enforces the atomic
+// Play chooses the server runtime's preview or execution intent. No caller
+// can change scope or elevate the intent. The store enforces the atomic
 // current-project fence even if config changes during the GitHub reads.
 export function createUnifiedLocalService(d:Dependencies):UnifiedLocalPort{
  let issuing=false;

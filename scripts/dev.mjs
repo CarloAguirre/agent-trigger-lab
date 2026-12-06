@@ -13,7 +13,9 @@ const children=[];
 const state={WEB:false,API:false,MCP:false,EMITTER:false,NGROK:false};
 let apiChild=null,apiStarted=false,stopping=false,sessionCode='',summaryShown=false,timer=null;
 const skipNgrok=process.argv.includes('--no-ngrok');
-const unifiedPreview=process.argv.includes('--unified-preview');
+const unifiedExecution=process.argv.includes('--unified-execute');
+if(unifiedExecution&&process.argv.includes('--unified-preview'))throw Error('Selecciona un solo modo v8.1');
+const unifiedPreview=process.argv.includes('--unified-preview')||unifiedExecution;
 const unifiedKey=unifiedPreview?randomBytes(32).toString('hex'):undefined;
 const domain=process.env.AGENT_NGROK_DOMAIN||'corruptively-nonadapting-deedee.ngrok-free.dev';
 if(!/^[a-z0-9][a-z0-9.-]*\.(?:ngrok-free\.dev|ngrok-free\.app|ngrok\.app)$/i.test(domain))throw Error('Dominio ngrok inválido');
@@ -52,9 +54,10 @@ function stop(code=0){
 }
 function launch(name,command,args,cwd){
  const env={...process.env,NO_COLOR:'1',FORCE_COLOR:'0'};
- delete env.ACC_UNIFIED_BRIDGE_KEY;delete env.ACC_UNIFIED_PREVIEW;
+ delete env.ACC_UNIFIED_BRIDGE_KEY;delete env.ACC_UNIFIED_PREVIEW;delete env.ACC_UNIFIED_EXECUTION;
  if(unifiedKey&&(name==='API'||name==='MCP'))env.ACC_UNIFIED_BRIDGE_KEY=unifiedKey;
  if(unifiedPreview&&name==='WEB')env.ACC_UNIFIED_PREVIEW='1';
+ if(unifiedExecution&&['API','MCP','WEB'].includes(name))env.ACC_UNIFIED_EXECUTION='1';
  const child=spawn(command,args,{cwd,stdio:name==='API'?['ignore','pipe','pipe','ipc']:['ignore','pipe','pipe'],windowsHide:true,env});
  children.push(child);if(name==='API')apiChild=child;
  for(const [stream,isError] of [[child.stdout,false],[child.stderr,true]]){
@@ -86,7 +89,8 @@ if(!skipNgrok){
 process.on('SIGINT',()=>stop());
 process.on('SIGTERM',()=>stop());
 log('DEV','Iniciando servicios locales...');
-if(unifiedPreview)log('DEV','v8.1: vista previa de vinculación y planificación; sin ejecución automática.');
+if(unifiedExecution)log('DEV','v8.1: ejecución unificada autorizada por Play; rama aislada y CI obligatorio.');
+else if(unifiedPreview)log('DEV','v8.1: vista previa de vinculación y planificación; sin ejecución automática.');
 launch('MCP',process.execPath,[join(root,'apps/mcp/dist/main.mjs')],root);
 launch('WEB',process.execPath,[vite,'--clearScreen','false'],web);
 if(!skipNgrok&&!existing){

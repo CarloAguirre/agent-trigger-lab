@@ -152,19 +152,24 @@ export function createUnifiedWorkspaceTools(client:UnifiedLinkClient,now=Date.no
   if(name==='get_unified_workspace_status_v81'){
    const b=binding;
    if(!b||!exact(args,['launchId','viewKey'])||args.launchId!==b.id||!matchesTicket(args.viewKey,b.viewDigest))return unavailable();
-   if(now()>=b.expiresAt){binding=undefined;return unavailable()}
+   if(now()>=b.expiresAt){if(activity&&b.executionAttempted)await revoke(b);binding=undefined;return unavailable()}
    try{
     const baseline=b.version,s=remember(b,await client.status(b.id,b.session),baseline);
     if(activity&&b.executionAttempted){
      if(!b.executionBusy&&s.phase==='RUNNING'){
       try{poll(b)}catch{await revoke(b);return unavailable()}
+      if(!b.executionToken&&b.runnerPhase&&['HUMAN_REQUIRED','PROJECT_COMPLETED','BLOCKED','CI_FAILED','STOPPED','EXPIRED','INTERRUPTED','NEXT_READY'].includes(b.runnerPhase)&&client.stop){
+       const ended=await client.stop(b.id,b.session);
+       if(!validUnifiedStatus(ended)||ended.launchId!==b.id||ended.projectId!==b.projectId||ended.phase!=='STOPPED')return unavailable();
+       return result({content:[{type:'text',text:'Ejecución finalizada o requiere intervención.'}],structuredContent:ended,_meta:{unifiedExecution:executionMeta(b)}});
+      }
      }
      return result({content:[{type:'text',text:'Estado del workspace.'}],structuredContent:s,_meta:{unifiedExecution:executionMeta(b)}});
     }
     return toolText('Estado del workspace.',s);
-   }catch{if(binding===b)binding=undefined;return unavailable()}
+   }catch{if(binding===b){if(activity&&b.executionAttempted)await revoke(b);binding=undefined}return unavailable()}
   }
   return unavailable();
  }
- return {call,catalog:activity?[...unifiedWorkspaceTools,...executionTools]:unifiedWorkspaceTools,executionEnabled:!!activity};
+ return {call,catalog:activity?[...unifiedWorkspaceTools.map(t=>t.name==='get_unified_workspace_status_v81'?{...t,description:'Consulta estado y reserva la siguiente actividad emitida por el runner para su entrega al mismo chat; no modifica archivos.',annotations:{...t.annotations,readOnlyHint:false,idempotentHint:false}}:t),...executionTools]:unifiedWorkspaceTools,executionEnabled:!!activity};
 }

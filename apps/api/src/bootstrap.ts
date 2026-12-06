@@ -30,6 +30,7 @@ type Options=LocalControlOptions&{database?:{url:string;schema?:string;requireAc
 type ExpressInstance={disable(name:string):void;set(name:string,value:unknown):void};
 
 export async function createNestControl(options:Options={}){
+ if(options.unifiedExecution&&(!options.unifiedBridgeKey||!options.database))throw Error('Unified execution requires PostgreSQL and bridge authorization');
  const port=options.port??PORTS.api;
  const webOrigin=options.webOrigin===undefined?WEB_ORIGIN:options.webOrigin;
  const stateRoot=options.stateRoot??join(homedir(),'.agent-trigger-lab');

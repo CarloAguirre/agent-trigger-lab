@@ -18,7 +18,7 @@ export function createDispatch(planning:ReturnType<typeof createPlanningBridge>,
    case 'tools/list':return result({tools:unified?[...tools,...unified.catalog]:tools});
    case 'resources/list':return result({resources:unified?[...listResources(),unifiedWorkspaceResource]:listResources()});
    case 'resources/templates/list':return result({resourceTemplates:[]});
-   case 'resources/read':{const resource=readResource(params.uri)??(unified?readUnifiedWorkspace(params.uri):null);return resource?result(resource):error(-32602,'Unknown resource')}
+   case 'resources/read':{const resource=readResource(params.uri)??(unified?readUnifiedWorkspace(params.uri,unified.executionEnabled):null);return resource?result(resource):error(-32602,'Unknown resource')}
    case 'tools/call':{
     const name=params.name;if(typeof name!=='string')return error(-32602,'Unknown tool');
     const args=params.arguments??{};

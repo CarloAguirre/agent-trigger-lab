@@ -46,6 +46,7 @@ export function createLocalCd(now=Date.now){
  }
  function cancel(projectId:string){if(work?.job.projectId===projectId)work=undefined}
  function disconnect(key:unknown){authenticate(key);binding=undefined;work=undefined;return {disconnected:true}}
+ function status(){return {connected:!closed&&connected(),repository:binding?.repository??null,busy:!!work&&!work.evidence};}
  function close(){closed=true;binding=undefined;work=undefined}
- return {pair,assertReady,check,poll,report,cancel,disconnect,close};
+ return {pair,assertReady,check,poll,report,cancel,disconnect,status,close};
 }

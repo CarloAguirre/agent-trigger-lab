@@ -57,7 +57,7 @@ function stop(code=0){
 function launch(name,command,args,cwd){
  const env={...process.env,NO_COLOR:'1',FORCE_COLOR:'0'};
  delete env.ACC_UNIFIED_BRIDGE_KEY;delete env.ACC_UNIFIED_PREVIEW;delete env.ACC_UNIFIED_EXECUTION;delete env.ACC_LOCAL_CD;
- if(localCd&&name==='API')env.ACC_LOCAL_CD='1';
+ if(localCd&&(name==='API'||name==='WEB'))env.ACC_LOCAL_CD='1';
  if(unifiedKey&&(name==='API'||name==='MCP'))env.ACC_UNIFIED_BRIDGE_KEY=unifiedKey;
  if(unifiedPreview&&name==='WEB')env.ACC_UNIFIED_PREVIEW='1';
  if(unifiedExecution&&['API','MCP','WEB'].includes(name))env.ACC_UNIFIED_EXECUTION='1';

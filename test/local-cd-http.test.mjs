@@ -17,6 +17,9 @@ test('Connector HTTP uses loopback, dashboard pairing and separate scoped author
  const {key}=await paired.json();assert.notEqual(key,security.token);
  assert.equal((await post('poll',security.token)).status,409);
  assert.equal((await post('poll',key)).status,200);
+ const getStatus=token=>fetch(security.origin+'/api/local-cd/status',{headers:{authorization:'Bearer '+token}});
+ assert.equal((await getStatus(key)).status,401);
+ assert.deepEqual(await (await getStatus(security.token)).json(),{connected:true,repository:'Example/sandbox',busy:false});
  assert.equal((await post('disconnect',key)).status,200);
  assert.equal((await post('poll',key)).status,409);
 });

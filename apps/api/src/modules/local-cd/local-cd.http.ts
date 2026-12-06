@@ -14,6 +14,13 @@ async function body(req:IncomingMessage):Promise<unknown>{
 // all later calls accept only the scoped connector key.
 export function createLocalCdHandler(security:LocalSecurityPolicy,service:Service,assertOwned:()=>void){
  return (req:IncomingMessage,res:ServerResponse):boolean=>{
+  if(req.url==='/api/local-cd/status'){
+   security.headers(res);
+   const denial=security.check(req,true);
+   if(req.socket.remoteAddress!=='127.0.0.1'||req.method!=='GET'){send(res,403,{error:'Local status required'});return true;}
+   if(denial){send(res,denial.status,{error:denial.error});return true;}
+   try{assertOwned();send(res,200,service.status());}catch{send(res,409,{error:'Local connector unavailable'});}return true;
+  }
   const match=route.exec(req.url??'');if(!match)return false;
   security.headers(res);
   if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==new URL(security.origin).host||req.headers.origin!==undefined||req.method!=='POST'||req.headers['content-type']!=='application/json'){send(res,403,{error:'Local connector required'});return true}

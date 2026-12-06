@@ -366,3 +366,7 @@ Declare existing locked TypeScript 5.6.3 and Node types 22.20.7 directly in MCP 
 ### Increment 67 — Typed MCP execution/session bridge
 
 Move activity/session handling to modules/execution in strict TypeScript. Store validated scope metadata separately from the unchanged delivered context, share exact-key and constant-time ticket verification, preserve pilot/generic binding, one-use claims, explicit arming, heartbeat/deadline, stop and final observation behavior. Continue using authoritative shared workspace validators with narrow typed read projections; full shared DTO consolidation remains pending. Add protocol isolation and unchanged context regression. No authorization expansion, dependencies, backend, database or main changes. Batch CI pending.
+
+### Increment 67.1 — Preserve canonical source boundary regression
+
+Increment 65 CI 47663600206 passed. Increment 66 CI 47663709673 passed strict build, but the old nest-layout test read the historical MCP planning bridge wrapper instead of its new implementation. Update that test and MCP import checks to inspect actual typed sources. Explicitly narrow the optional execution session during context accounting. No changes to authority, tests removed, dependencies or runtime paths. Full CI pending.

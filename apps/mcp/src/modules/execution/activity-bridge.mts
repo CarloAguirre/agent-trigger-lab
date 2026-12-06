@@ -79,7 +79,7 @@ export function createActivityBridge({now=Date.now,warningThreshold=contextWarni
   expire();checkSession();
   if(!job||job.protocol!==protocol||(protocol===2&&(!job.dispatched||session?.phase!=='ACTIVE'))||!matchesTicket(ticket,job.key))throw Error('Unavailable');
   const c=job.context;job=null;
-  if(protocol===2&&session?.projectId===c.projectId){const measure=observePayload(c);session.bytes+=measure.bytes;session.estimatedTokens+=measure.estimatedTokens;session.claimed++}
+  if(protocol===2&&session&&session.projectId===c.projectId){const measure=observePayload(c);session.bytes+=measure.bytes;session.estimatedTokens+=measure.estimatedTokens;session.claimed++}
   return c;
  }
  function sessionCall(d:unknown,protocol:Protocol=1){

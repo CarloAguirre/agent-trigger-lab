@@ -170,7 +170,7 @@ test('MCP and API share a Node-only planning policy without importing backend im
  assert.equal(common.genericChanges(['src/a.ts'],[null]),false);
  assert.equal(common.validGeneralContext(null),false);
  assert.equal(common.projectEligible(null,null),false);
- const bridge=readFileSync(new URL('../apps/mcp/src/planning-bridge.mjs',import.meta.url),'utf8');
+ const bridge=readFileSync(new URL('../apps/mcp/src/modules/planning/planning-bridge.mts',import.meta.url),'utf8');
  assert.match(bridge,/@agent\/contracts\/planning/);
  assert.doesNotMatch(bridge,/api\/src/);
  const mcp=JSON.parse(readFileSync(new URL('../apps/mcp/package.json',import.meta.url),'utf8'));

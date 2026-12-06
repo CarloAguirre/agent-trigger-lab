@@ -17,6 +17,7 @@ import {readActivation} from './database/storage-activation.js';
 import {createPostgresRuntime} from './database/postgres-runtime.js';
 import {sendLocalJson} from './security/local-http.filter.js';
 import {AppModule} from './app.module.js';
+import {loadApiConfig} from './config/api-config.js';
 import {LocalSecurityPolicy} from './security/local-security.policy.js';
 import {createLocalHttpMiddleware} from './security/local-http.middleware.js';
 
@@ -62,7 +63,7 @@ export async function createNestControl(options:Options={}){
   configurePstack:async(id,data)=>integrations.configurePstack(id,data),
  },{assertExists:async id=>{await store.get(id);}},{project:async id=>store.get(id),config:async id=>integrations.get(id),prepare:(p,c)=>planner.prepare(p,c),...channel,
   get:async id=>planner.get(id),propose:async(p,c,data)=>planner.propose(p,c,data),approve:async(p,c,data)=>planner.approve(p,c,data)
- },{project:async id=>store.get(id),config:async id=>integrations.get(id),plan:async id=>planner.get(id),legacy,general},security,lifecycle),{bodyParser:false,logger:false,abortOnError:false}).catch(async error=>{await closeRuntime();throw error;});
+ },{project:async id=>store.get(id),config:async id=>integrations.get(id),plan:async id=>planner.get(id),legacy,general},security,lifecycle,{stateRoot,databaseUrl:options.database?.url??null}),{bodyParser:false,logger:false,abortOnError:false}).catch(async error=>{await closeRuntime();throw error;});
  try{
   app.useGlobalPipes(new ValidationPipe({
    whitelist:true,forbidNonWhitelisted:true,transform:true,
@@ -90,12 +91,8 @@ export async function createNestControl(options:Options={}){
 }
 
 export async function startNestControl(){
- const stateRoot=process.env.ACC_STATE_ROOT??join(homedir(),'.agent-trigger-lab');
- const url=process.env.ACC_DATABASE_URL;
+ const {stateRoot,databaseUrl:url}=loadApiConfig();
  if(!readActivation(stateRoot))throw Error('PostgreSQL activation required. Run npm run db:activate offline.');
- if(!url)throw Error('ACC_DATABASE_URL is required; JSON fallback disabled');
- const target=new URL(url);
- if(!['postgres:','postgresql:'].includes(target.protocol)||!['127.0.0.1','localhost'].includes(target.hostname)||target.pathname!=='/acc')throw Error('Use the local acc PostgreSQL database');
  const {server,token,origin,app}=await createNestControl({stateRoot,database:{url,requireActivation:true}});
  try{await app.listen(PORTS.api,'127.0.0.1');}
  catch(error){await app.close().catch(()=>{});throw error;}

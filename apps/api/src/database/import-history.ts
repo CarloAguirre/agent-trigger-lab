@@ -1,7 +1,6 @@
 import 'reflect-metadata';
 import {mkdirSync} from 'node:fs';
-import {homedir} from 'node:os';
-import {join} from 'node:path';
+import {loadApiConfig} from '../config/api-config.js';
 import {connect} from 'node:net';
 import {NestFactory} from '@nestjs/core';
 import {DatabaseModule} from './database.module.js';
@@ -20,12 +19,8 @@ function requireStopped(port:number):Promise<void>{
 async function main(){
  const args=process.argv.slice(2),activation=args[0]==='--activate';if(activation)args.shift();
  if(args.length!==0&&!(args.length===2&&args[0]==='--apply'&&/^[a-f0-9]{64}$/.test(args[1])))throw new HistoricalImportError('Usage: npm run db:import or db:activate [-- --apply <diagnostic digest>]');
- const url=process.env.ACC_DATABASE_URL;
- let target:URL;
- try{target=new URL(url??'');}catch{throw new HistoricalImportError('ACC_DATABASE_URL is required');}
- if(!['postgres:','postgresql:'].includes(target.protocol)||!['127.0.0.1','localhost'].includes(target.hostname)||target.pathname!=='/acc')throw new HistoricalImportError('Historical import requires the local acc database');
+ const {databaseUrl:url,stateRoot:root}=loadApiConfig();
  for(const port of [3000,8787,8788])await requireStopped(port);
- const root=process.env.ACC_STATE_ROOT??join(homedir(),'.agent-trigger-lab');
  if(activation)mkdirSync(root,{recursive:true,mode:0o700});
  const app=await NestFactory.createApplicationContext(DatabaseModule.register(url),{logger:false,abortOnError:false});
  try{

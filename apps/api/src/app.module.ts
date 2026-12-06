@@ -1,3 +1,5 @@
+import {ConfigModule} from '@nestjs/config';
+import type {ApiRuntimeSettings} from './config/api-config.js';
 import {Module,type DynamicModule,type BeforeApplicationShutdown,type OnApplicationShutdown} from '@nestjs/common';
 import {ProjectsModule} from './modules/projects/projects.module.js';
 import type {ProjectStorePort} from './modules/projects/project-store.port.js';
@@ -19,7 +21,7 @@ export type RuntimeLifecycle=BeforeApplicationShutdown&OnApplicationShutdown;
 
 @Module({})
 export class AppModule {
- static register(store:ProjectStorePort,integrations:IntegrationStorePort,projects:ProjectAccessPort,planning:PlanningPort,orchestration:OrchestrationPort,security:LocalSecurityPolicy,lifecycle?:RuntimeLifecycle):DynamicModule{
-  return {module:AppModule,providers:lifecycle?[{provide:RUNTIME_LIFECYCLE,useValue:lifecycle}]:[],imports:[SecurityModule.register(security),ProjectsModule.register(store),IntegrationsModule.register(integrations,projects),PlanningModule.register(planning),OrchestrationModule.register(orchestration)]};
+ static register(store:ProjectStorePort,integrations:IntegrationStorePort,projects:ProjectAccessPort,planning:PlanningPort,orchestration:OrchestrationPort,security:LocalSecurityPolicy,lifecycle?:RuntimeLifecycle,settings?:ApiRuntimeSettings):DynamicModule{
+  return {module:AppModule,providers:lifecycle?[{provide:RUNTIME_LIFECYCLE,useValue:lifecycle}]:[],imports:[ConfigModule.forRoot({ignoreEnvFile:true,ignoreEnvVars:true,skipProcessEnv:true,load:[()=>({acc:settings??null})]}),SecurityModule.register(security),ProjectsModule.register(store),IntegrationsModule.register(integrations,projects),PlanningModule.register(planning),OrchestrationModule.register(orchestration)]};
  }
 }

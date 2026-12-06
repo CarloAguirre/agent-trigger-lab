@@ -1,12 +1,5 @@
-// Native compiled API entrypoint. Load configuration before creating the runtime.
-import {fileURLToPath} from 'node:url';
-
+// Native API entrypoint; the runtime reads its validated configuration.
 try {
- try {
-  process.loadEnvFile(fileURLToPath(new URL('../../../.env',import.meta.url)));
- } catch (error:unknown) {
-  if (!(error instanceof Error) || (error as NodeJS.ErrnoException).code!=='ENOENT') throw error;
- }
  const {startNestControl}=await import('./bootstrap.js');
  await startNestControl();
 } catch {

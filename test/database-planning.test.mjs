@@ -27,7 +27,7 @@ test('PostgreSQL preserves integration snapshots, historical proposal hashes, ap
  await admin.query('CREATE SCHEMA "'+schema+'"');
  app=await NestFactory.createApplicationContext(DatabaseModule.register(url,schema),{logger:false,abortOnError:false});
  const db=app.get(DataSource),projects=app.get(ProjectSnapshotRepository),integrations=app.get(IntegrationSnapshotRepository),plans=app.get(PlanSnapshotRepository);
- assert.equal((await db.runMigrations()).length,6);
+ assert.equal((await db.runMigrations()).length,7);
  root=mkdtempSync(join(tmpdir(),'acc-plan-db-'));
  const digest='a'.repeat(64);
  const parsed=parseEDT({EDT_Detalle:[
@@ -123,9 +123,10 @@ test('PostgreSQL preserves integration snapshots, historical proposal hashes, ap
  await db.undoLastMigration();
  await db.undoLastMigration();
  await db.undoLastMigration();
+ await db.undoLastMigration();
  assert.deepEqual(await plans.get(p.id,saved.revisionHash),approved);
  await db.undoLastMigration();
  assert.deepEqual(await projects.get(p.id),p);
- assert.equal((await db.runMigrations()).length,5);
+ assert.equal((await db.runMigrations()).length,6);
  assert.equal(await plans.get(p.id,saved.revisionHash),null);
 });

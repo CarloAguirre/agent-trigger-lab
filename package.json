@@ -36,7 +36,7 @@
     "db:down": "docker compose stop postgres",
     "db:migrate": "node apps/api/dist/database/migrate.js",
     "predb:migrate": "npm run build:contracts && npm run build:api",
-    "db:test": "node --import ./apps/api/dist/config/load-testing-env.js --test test/database.test.mjs test/database-planning.test.mjs test/database-import.test.mjs",
+    "db:test": "node --import ./apps/api/dist/config/load-testing-env.js --test test/database.test.mjs test/database-planning.test.mjs test/database-import.test.mjs test/database-unified-launch.test.mjs",
     "predb:test": "npm run build:contracts && npm run build:api",
     "db:import": "node apps/api/dist/database/import-history.js",
     "predb:import": "npm run build:contracts && npm run build:api",

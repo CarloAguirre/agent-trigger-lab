@@ -310,5 +310,6 @@ test('explicit PostgreSQL activation requires exact imported inventory and match
  runtime=await createNestControl(options);assert.equal(calls.some(d=>d.action==='start'),false);
  await runtime.app.close();runtime=undefined;
  assert.equal(inspectHistoricalSource(root).digest,inventory.digest);
+ await db.undoLastMigration(); // Empty v8.1 launch tables only.
  await assert.rejects(()=>db.undoLastMigration(),/cannot be rolled back/);
 });

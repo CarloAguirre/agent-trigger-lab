@@ -59,6 +59,7 @@ test('One Play starts the real runner, delivers first task in the same MCP turn,
  assert.equal((await call('start_unified_execution_v81',{launchId,planningKey:view.viewKey})).isError,true);
  const start=await call('start_unified_execution_v81',model);
  assert.equal(start.structuredContent.phase,'READY');assert.equal(start.structuredContent.activity.activityId,'alpha');assert.equal(start.structuredContent.activity.base,base);
+ assert.match(start.content[0].text,/READY: actividad autorizada/);assert.match(start.content[0].text,/usa GitHub ahora/);assert.ok(start.content[0].text.includes(JSON.stringify(start.structuredContent.activity)));
  assert.equal(f.pointer().planner.phase,'PLAN_REVIEWED');assert.equal((await f.lifecycle.get(launchId)).phase,'RUNNING');
  assert.equal((await call('start_unified_execution_v81',model)).isError,true);
  assert.equal((await call('get_unified_next_activity_v81',model)).structuredContent.phase,'WAITING');

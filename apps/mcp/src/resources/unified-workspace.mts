@@ -1,4 +1,4 @@
-import {unifiedWorkspaceUri} from '../modules/workspace/unified-tools.mjs';
+import {unifiedWorkspaceUri,unifiedExecutionUri} from '../modules/workspace/unified-tools.mjs';
 import {mimeType} from './assets.mjs';
 const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 :root{color-scheme:light dark}body{font:14px system-ui;margin:0;padding:20px;color:inherit}h2{font-size:20px;margin:12px 0}p{line-height:1.5}.card{border:1px solid #8885;border-radius:12px;padding:16px;margin-top:16px}.muted{opacity:.7}.loader{display:inline-block;width:13px;height:13px;border:2px solid #8885;border-top-color:currentColor;border-radius:50%;animation:spin 1s linear infinite;margin-right:8px}@keyframes spin{to{transform:rotate(360deg)}}[hidden]{display:none!important}
@@ -55,6 +55,8 @@ const executionHtml=html
  .replace("if(pending!==null&&m.id===pending){pending=null;clearTimeout(timeout);if(m.error||m.result?.isError){halt('Sesión no disponible.');return}show(m.result?.structuredContent);schedule()}","if(stopId!==null&&m.id===stopId){clearTimeout(timeout);halt(m.error||m.result?.isError?'Detención no confirmada. Consulta ACC.':'Sesión detenida.');return}if(messageId!==null&&m.id===messageId){messageId=null;clearTimeout(messageTimer);if(m.error||m.result?.isError){requestStop('El host rechazó la continuación. Revocando sesión…');return}schedule();return}if(pending!==null&&m.id===pending){pending=null;clearTimeout(timeout);if(m.error||m.result?.isError){halt('Sesión no disponible.');return}const s=m.result?.structuredContent,meta=m.result?._meta?.unifiedExecution;if(s?.phase==='STOPPED'&&meta){render(meta);closed=true;stop.disabled=true;clearTimeout(timer);clearTimeout(messageTimer);return}show(s);if(closed)return;if(meta){render(meta);requestNext(meta.readyActivityId)}schedule()}")
 ;
 export const unifiedWorkspaceResource={uri:unifiedWorkspaceUri,name:'Agent Control Workspace v8.1',mimeType};
+export const unifiedExecutionResource={uri:unifiedExecutionUri,name:'Agent Control Execution v8.1',mimeType};
 export function readUnifiedWorkspace(uri:unknown,execution=false){
- return uri===unifiedWorkspaceUri?{contents:[{uri:unifiedWorkspaceUri,mimeType,text:execution?executionHtml:html,_meta:{ui:{csp:{connectDomains:[],resourceDomains:[]}},'openai/widgetDescription':execution?'Workspace de ejecución unificada con roadmap y control de sesión.':'Workspace de vinculación y estado de ACC. Sin despacho automático en esta etapa.'}}]}:null;
+ const expected=execution?unifiedExecutionUri:unifiedWorkspaceUri;
+ return uri===expected?{contents:[{uri:expected,mimeType,text:execution?executionHtml:html,_meta:{ui:{csp:{connectDomains:[],resourceDomains:[]}},'openai/widgetDescription':execution?'Workspace de ejecución unificada con roadmap y control de sesión.':'Workspace de vinculación y estado de ACC. Sin despacho automático en esta etapa.'}}]}:null;
 }

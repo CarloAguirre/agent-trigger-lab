@@ -8,7 +8,7 @@ import {unifiedPreviewEnabled} from '../../../config/unified-preview';
 import {useRunner,RunnerNotice,runnerLabels,ProjectLaunchModal,UnifiedLaunchControls} from '../../orchestration';
 import {Roadmap} from '../components/Roadmap';
 export function ProjectDetail({project:p,onBack}:{project:ProjectModel;onBack:()=>void}){
- const [tab,setTab]=useState<'roadmap'|'assumptions'|'weekly'|'connections'>('roadmap'),[diagnostic,setDiagnostic]=useState(false);const planner=useProjectPlanner(p);const channel=usePlanningChannel(p,planner,!unifiedPreviewEnabled);const runner=useRunner(p,planner,channel.eligible);const dev=p.activities.filter(a=>a.scope==='DEVELOPMENT'),weeks=Math.max(0,...p.stages.map(s=>s.end||0));
+ const [tab,setTab]=useState<'roadmap'|'assumptions'|'weekly'|'connections'>('roadmap'),[diagnostic,setDiagnostic]=useState(false);const planner=useProjectPlanner(p,unifiedPreviewEnabled);const channel=usePlanningChannel(p,planner,!unifiedPreviewEnabled);const runner=useRunner(p,planner,channel.eligible,unifiedPreviewEnabled);const dev=p.activities.filter(a=>a.scope==='DEVELOPMENT'),weeks=Math.max(0,...p.stages.map(s=>s.end||0));
  const plan=planner.state?.plan,context=planner.state?.context;
  const preview=unifiedPreviewEnabled;
  const previewEligible=canPrepareUnifiedLaunch(planner.state)&&runner.state===null&&channel.canStart&&runner.ready&&!!planner.config.github?.permissions?.push;

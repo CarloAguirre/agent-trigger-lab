@@ -8,7 +8,7 @@ import type {createActivityBridge} from '../modules/execution/activity-bridge.mj
 import type {createDiagnostics} from '../modules/legacy/diagnostics.mjs';
 import type {Dict} from '../shared/security/tickets.mjs';
 import {createUnifiedWorkspaceTools} from '../modules/workspace/unified-tools.mjs';
-import {unifiedWorkspaceResource,readUnifiedWorkspace} from '../resources/unified-workspace.mjs';
+import {unifiedWorkspaceResource,unifiedExecutionResource,readUnifiedWorkspace} from '../resources/unified-workspace.mjs';
 const versions=['2025-11-25','2025-06-18','2025-03-26'];
 export function createDispatch(planning:ReturnType<typeof createPlanningBridge>,activity:ReturnType<typeof createActivityBridge>,diagnostics:ReturnType<typeof createDiagnostics>,unified?:ReturnType<typeof createUnifiedWorkspaceTools>){
  return async (method:string,params:Dict):Promise<RpcReply>=>{
@@ -16,7 +16,7 @@ export function createDispatch(planning:ReturnType<typeof createPlanningBridge>,
    case 'initialize':return result({protocolVersion:typeof params.protocolVersion==='string'&&versions.includes(params.protocolVersion)?params.protocolVersion:versions[0],serverInfo:{name:'agent-trigger-lab',version:'0.1.0'},capabilities:{tools:{},resources:{}}});
    case 'ping':return result({});
    case 'tools/list':return result({tools:unified?[...tools,...unified.catalog]:tools});
-   case 'resources/list':return result({resources:unified?[...listResources(),unifiedWorkspaceResource]:listResources()});
+   case 'resources/list':return result({resources:unified?[...listResources(),unified.executionEnabled?unifiedExecutionResource:unifiedWorkspaceResource]:listResources()});
    case 'resources/templates/list':return result({resourceTemplates:[]});
    case 'resources/read':{const resource=readResource(params.uri)??(unified?readUnifiedWorkspace(params.uri,unified.executionEnabled):null);return resource?result(resource):error(-32602,'Unknown resource')}
    case 'tools/call':{

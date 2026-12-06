@@ -10,6 +10,7 @@ import type {createActivityBridge} from '../execution/activity-bridge.mjs';
 import {record} from '../../shared/security/tickets.mjs';
 import type {UnifiedLinkClient} from './unified-link-client.mjs';
 export const unifiedWorkspaceUri='ui://widget/agent-control-workspace-v81.html';
+export const unifiedExecutionUri='ui://widget/agent-control-execution-v81-r1.html';
 const idSchema={type:'string',pattern:'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'};
 const secretSchema={type:'string',pattern:'^[a-f0-9]{64}$'};
 const outputSchema={type:'object',properties:{launchId:idSchema,projectId:idSchema,phase:{type:'string',enum:['WAITING_LINK','LINKED','PLAN_VALIDATED','RUNNING','PAUSED','STOPPED','EXPIRED']},version:{type:'integer',minimum:0},expiresAt:{type:'integer'},proposalHash:{anyOf:[secretSchema,{type:'null'}]}},required:['launchId','projectId','phase','version','expiresAt','proposalHash'],additionalProperties:false};
@@ -141,7 +142,7 @@ export function createUnifiedWorkspaceTools(client:UnifiedLinkClient,now=Date.no
     if(confirmed.phase!=='RUNNING'||confirmed.proposalHash!==b.validatedHash)throw Error('Launch stopped');
     if(!b.pending)poll(b);
     const context=claim(b);
-    if(context)return toolText('Ejecuta exclusivamente la actividad autorizada en structuredContent. Un commit, rama y SHA base exactos, paths autorizados, conserva pruebas y CI, no despliegues. Informa SHA o impedimento. No solicites otra actividad hasta que ACC confirme CI; el panel notificará la continuación.',{phase:'READY',activity:context});
+    if(context)return toolText('READY: actividad autorizada. No finalices el turno con un resumen del plan: usa GitHub ahora para implementar exclusivamente esta actividad si el conector está disponible y respeta sus confirmaciones. Un commit, rama y SHA base exactos, paths autorizados, conserva pruebas y CI, no despliegues. Si no puedes hacerlo, informa el impedimento concreto. No solicites otra actividad hasta que ACC confirme CI; el panel notificará la continuación. Contexto autorizado: '+JSON.stringify(context),{phase:'READY',activity:context});
     if(start)throw Error('First activity not delivered');
     return toolText('ACC aún no ha entregado otra actividad. No inicies trabajo adicional.',{phase:b.executionToken?'WAITING':b.runnerPhase??'STOPPED'});
    }catch{await revoke(b);return toolUnavailable('Ejecución no confirmada o detenida. No repitas el inicio; consulta ACC.')}finally{b.executionBusy=false}
@@ -175,5 +176,5 @@ export function createUnifiedWorkspaceTools(client:UnifiedLinkClient,now=Date.no
   }
   return unavailable();
  }
- return {call,catalog:activity?[...unifiedWorkspaceTools.map(t=>t.name==='get_unified_workspace_status_v81'?{...t,description:'Consulta estado y reserva la siguiente actividad emitida por el runner para su entrega al mismo chat; no modifica archivos.',annotations:{...t.annotations,readOnlyHint:false,idempotentHint:false}}:t),...executionTools]:unifiedWorkspaceTools,executionEnabled:!!activity};
+ return {call,catalog:activity?[...unifiedWorkspaceTools.map(t=>t.name==='open_project_workspace_v81'?{...t,title:'Agent Control Execution · v8.1',_meta:{...t._meta,ui:{...t._meta.ui,resourceUri:unifiedExecutionUri},'openai/outputTemplate':unifiedExecutionUri}}:t.name==='get_unified_workspace_status_v81'?{...t,description:'Consulta estado y reserva la siguiente actividad emitida por el runner para su entrega al mismo chat; no modifica archivos.',annotations:{...t.annotations,readOnlyHint:false,idempotentHint:false}}:t),...executionTools]:unifiedWorkspaceTools,executionEnabled:!!activity};
 }

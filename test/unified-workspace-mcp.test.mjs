@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createLab} from '../apps/mcp/dist/main.mjs';
-import {createUnifiedWorkspaceTools,unifiedWorkspaceUri} from '../apps/mcp/dist/modules/workspace/unified-tools.mjs';
+import {createUnifiedWorkspaceTools,unifiedWorkspaceUri,unifiedExecutionUri} from '../apps/mcp/dist/modules/workspace/unified-tools.mjs';
 const id='12345678-1234-1234-1234-123456789abc',bootstrap='a'.repeat(64),session='b'.repeat(64);
 const status={launchId:id,projectId:id,phase:'LINKED',version:1,expiresAt:Date.now()+60000,proposalHash:null};
 test('Opt-in v8.1 MCP tool opens resource with read-only app capability and no model-visible backend session',async t=>{
@@ -83,4 +83,17 @@ test('TaskFlow QA classification is prevalidated, permits one correction only, a
  submit=await start();failWrite=true;
  const ambiguous=await submit(good);assert.match(ambiguous.content[0].text,/Resultado de planificación no confirmado/);assert.doesNotMatch(JSON.stringify(ambiguous),/private transport detail/);
  assert.equal((await submit(good)).isError,true);assert.equal(writes,2);
+});
+
+test('Execution and preview use different immutable resource identities and matching catalog metadata',async t=>{
+ const {mcp}=createLab({unifiedLink:{},unifiedExecution:true,log:()=>{}});
+ await new Promise(r=>mcp.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>mcp.close(r)));
+ const rpc=async(method,params={})=>(await (await fetch('http://127.0.0.1:'+mcp.address().port+'/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})})).json());
+ assert.notEqual(unifiedExecutionUri,unifiedWorkspaceUri);
+ const opener=(await rpc('tools/list')).result.tools.find(t=>t.name==='open_project_workspace_v81');
+ assert.equal(opener._meta.ui.resourceUri,unifiedExecutionUri);assert.equal(opener._meta['openai/outputTemplate'],unifiedExecutionUri);
+ const resources=(await rpc('resources/list')).result.resources;
+ assert.ok(resources.some(x=>x.uri===unifiedExecutionUri));assert.ok(!resources.some(x=>x.uri===unifiedWorkspaceUri));
+ const resource=(await rpc('resources/read',{uri:unifiedExecutionUri})).result.contents[0];assert.equal(resource.uri,unifiedExecutionUri);assert.match(resource.text,/stop_unified_execution_v81/);assert.match(resource.text,/id="roadmap"/);
+ assert.ok((await rpc('resources/read',{uri:unifiedWorkspaceUri})).error);
 });

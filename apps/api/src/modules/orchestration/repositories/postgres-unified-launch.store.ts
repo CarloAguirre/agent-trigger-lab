@@ -130,6 +130,24 @@ export class PostgresUnifiedLaunchStore implements UnifiedLaunchStore{
    return revision;
   });
  }
+ /** v9 planning-only publication; never promotes a preview to execution.
+  * Atomic with revocation so a late planner cannot replace the proposal. */
+ async publishPreview(id:string,version:number,proposalHash:string,now=Date.now()):Promise<string>{
+  if(!Number.isSafeInteger(now)||!hex(proposalHash))throw Error('Invalid preview request');
+  return this.db.transaction(async m=>{
+   const row=await m.findOneBy(UnifiedLaunchEntity,{id});
+   if(!row||row.version!==version)throw Error('Preview changed');
+   const s=decode(row);
+   if(s.executionAuthorized!==undefined||s.recoveryFrom||s.promotedRevisionHash||s.phase!=='PLAN_VALIDATED'||s.decision?.proposalHash!==proposalHash||!s.planRevisionHash||now<s.grant.issuedAt||now>=s.grant.expiresAt)throw Error('Preview not publishable');
+   const staged=await this.plans.readInTransaction(m,s.grant.projectId,s.planRevisionHash);
+   if(!staged||hash(staged)!==s.planRevisionHash||staged.phase!=='AWAITING_REVIEW'||staged.plan?.proposalHash!==proposalHash||staged.context.contextHash!==s.grant.contextHash)throw Error('Invalid staged preview');
+   const revision=await this.current.publishPreviewPlanInTransaction(m,s.grant.projectId,s.projectVersion,staged);
+   const next:UnifiedLaunchRecord={...s,version:s.version+1,phase:'STOPPED',bootstrapDigest:null,sessionDigest:null},data=encode(next);
+   const changed=await m.update(UnifiedLaunchEntity,{id,version},{version:data.version,phase:data.phase,recordJson:data.recordJson,recordHash:data.recordHash});
+   if(changed.affected!==1)throw Error('Preview changed during publication');
+   await this.event(m,next);return revision;
+  });
+ }
  async compareAndSet(id:string,version:number,next:UnifiedLaunchRecord,planSnapshot?:PlannerState):Promise<boolean>{
   const data=encode(next);
   if(data.id!==id||data.version!==version+1)throw Error('Invalid launch transition version');

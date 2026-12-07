@@ -87,8 +87,13 @@ export async function createPostgresRuntime(options:Options){
   const legacy=createRunner(options.stateRoot,{...runnerOptions,storage:pilotStore,loadContext:id=>pilotStore.loadContext(id),sequence:true});
   const lifecycle=createUnifiedLaunchLifecycle(unifiedLaunches);
   const execution=options.unifiedExecution&&options.unifiedBridgeKey?createUnifiedExecutionService({lifecycle,read:id=>unifiedLaunches.read(id),readPlanning:(id,rev)=>unifiedLaunches.readPlanning(id,rev),promote:(id,v,h,now)=>unifiedLaunches.promoteForExecution(id,v,h,now),project:id=>projects.get(id),current:id=>current.get(id),runner:general,assertOwned:()=>owned.assertOwned()}):undefined;
-  const unifiedLink={...lifecycle,...(execution?{start:execution.start,panelStatus:async(id:string,session:string)=>{await lifecycle.panelStatus(id,session);return execution.observe(id)},stopLinked:async(id:string,session:string)=>{await lifecycle.panelStatus(id,session);return execution.stop(id)}}:{})};
+  const unifiedLink={...lifecycle,...(options.multiAgent?{registerPlan:async(id:string,session:string,proposal:unknown)=>{
+   owned.assertOwned();const receipt=await lifecycle.registerPlan(id,session,proposal);owned.assertOwned();
+   if(!receipt.status.proposalHash)throw Error('Invalid planning receipt');
+   await unifiedLaunches.publishPreview(id,receipt.status.version,receipt.status.proposalHash);return receipt;
+  }}:{}),...(execution?{start:execution.start,panelStatus:async(id:string,session:string)=>{await lifecycle.panelStatus(id,session);return execution.observe(id)},stopLinked:async(id:string,session:string)=>{await lifecycle.panelStatus(id,session);return execution.stop(id)}}:{})};
   const unifiedLocal=createUnifiedLocalService({lifecycle,execution,recoverySource:(id,revision)=>unifiedLaunches.recoverySource(id,revision),runner:id=>general.get(id),active:()=>unifiedLaunches.active(),project:id=>projects.get(id),current:id=>current.get(id),prepare:(project,config)=>preparePlannerState(project,config,{...options.integrationOptions,generic:true}),assertOwned:()=>owned.assertOwned(),assertIdle:async id=>{
+   if(options.multiAgent){if(!multiRuntime||!(await multiRuntime.canPlan(id)))throw Error('Multi-agent runtime unavailable');return;}
    if(localCd)localCd.assertReady((await current.get(id)).integrations.github?.repository);
    if((await general.get(id))?.localCdRequired===true&&!localCd)throw Error('Esta ejecución requiere CD local; inicia ACC con --local-cd.');
    const session=await general.getSession(id);

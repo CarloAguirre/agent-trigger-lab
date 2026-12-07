@@ -129,7 +129,8 @@ export function createMultiRuntime(o:Options){
    if(stop&&outcomes[2].status==='rejected')throw Error('Multi-agent shutdown not confirmed');
   })();
  }
- return {play,claim,status,acceptHuman,stop,step,close};
+ async function canPlan(id:string){return !closed&&!used&&!issuing&&!run&&multiUuid(id)&&!await o.store.read(id)}
+ return {play,claim,status,acceptHuman,stop,step,close,canPlan};
 }
 /** Startup fence for both runtime modes: no automatic remote retry. */
 export async function fencePersistedMultiRuns(store:Options['store'],ids:readonly string[],assertOwned:()=>void,now=Date.now){

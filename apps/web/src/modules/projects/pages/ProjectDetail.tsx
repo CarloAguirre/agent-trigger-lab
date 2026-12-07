@@ -9,7 +9,7 @@ import {useRunner,RunnerNotice,runnerLabels,ProjectLaunchModal,UnifiedLaunchCont
 import {Roadmap} from '../components/Roadmap';
 import {multiAgentEnabled} from '../../../config/multi-agent';
 export function ProjectDetail({project:p,onBack}:{project:ProjectModel;onBack:()=>void}){
- const [tab,setTab]=useState<'roadmap'|'assumptions'|'weekly'|'connections'>('roadmap'),[diagnostic,setDiagnostic]=useState(false);const planner=useProjectPlanner(p,unifiedPreviewEnabled);const channel=usePlanningChannel(p,planner,!unifiedPreviewEnabled&&!multiAgentEnabled);const runner=useRunner(p,planner,channel.eligible&&!multiAgentEnabled,unifiedPreviewEnabled||multiAgentEnabled);const dev=p.activities.filter(a=>a.scope==='DEVELOPMENT'),weeks=Math.max(0,...p.stages.map(s=>s.end||0));
+ const [tab,setTab]=useState<'roadmap'|'assumptions'|'weekly'|'connections'>('roadmap'),[diagnostic,setDiagnostic]=useState(false);const planner=useProjectPlanner(p,unifiedPreviewEnabled||multiAgentEnabled);const channel=usePlanningChannel(p,planner,!unifiedPreviewEnabled&&!multiAgentEnabled);const runner=useRunner(p,planner,channel.eligible&&!multiAgentEnabled,unifiedPreviewEnabled||multiAgentEnabled);const dev=p.activities.filter(a=>a.scope==='DEVELOPMENT'),weeks=Math.max(0,...p.stages.map(s=>s.end||0));
  const plan=planner.state?.plan,context=planner.state?.context;
  const preview=unifiedPreviewEnabled;
  const recoverable=unifiedExecutionEnabled&&planner.current&&planner.state?.phase==='PLAN_REVIEWED'&&runner.state?.schema===2&&canResumeUnifiedRunner(runner.state.phase);

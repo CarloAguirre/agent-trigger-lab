@@ -65,6 +65,16 @@ export class CurrentProjectStateRepository{
   if(changed.affected!==1)throw Error('Project state changed during promotion');
   return saved.revisionHash;
  }
+ // v9 preview publication is NOT execution approval. It installs only the
+ // already validated immutable proposal; local review remains a separate CAS.
+ async publishPreviewPlanInTransaction(m:EntityManager,id:string,expectedVersion:number,staged:PlannerState):Promise<string>{
+  await this.assertFreshLaunchInTransaction(m,id,expectedVersion);
+  if(staged.phase!=='AWAITING_REVIEW'||!staged.plan||staged.reviewedAt!==undefined)throw Error('Invalid preview proposal');
+  const saved=await this.plans.saveSnapshotInTransaction(m,id,staged);
+  const changed=await m.update(ProjectCurrentStateEntity,{projectId:id,version:expectedVersion},{planRevisionHash:saved.revisionHash,version:expectedVersion+1});
+  if(changed.affected!==1)throw Error('Project state changed during publication');
+  return saved.revisionHash;
+ }
  async initializeInTransaction(m:EntityManager,id:string,config:Integrations,planRevisionHash:string|null):Promise<'inserted'|'unchanged'>{
   await this.lock(m,id);
   validateIntegrationSnapshot(config);

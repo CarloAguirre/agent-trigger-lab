@@ -92,8 +92,9 @@ export async function createNestControl(options:Options={}){
    next();
   });
   let document:OpenAPIObject|undefined;
-  if(pg&&options.unifiedBridgeKey){
-   const internal=createUnifiedLinkHandler(port,options.unifiedBridgeKey,pg.unifiedLink,pg.assertOwned);
+  const planningKey=options.multiAgent?options.multiClaimKey:options.unifiedBridgeKey;
+  if(pg&&planningKey){
+   const internal=createUnifiedLinkHandler(port,planningKey,pg.unifiedLink,pg.assertOwned);
    const local=createUnifiedLocalHandler(security,pg.unifiedLocal);
    app.use((req:import('node:http').IncomingMessage,res:import('node:http').ServerResponse,next:()=>void)=>{if(!internal(req,res)&&!local(req,res))next();});
   }

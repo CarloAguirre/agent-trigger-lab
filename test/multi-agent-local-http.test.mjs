@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {randomUUID} from 'node:crypto';
+import {LocalSecurityPolicy} from '../apps/api/dist/security/local-security.policy.js';
+import {createMultiLocalHandler} from '../apps/api/dist/modules/multi-agent/infrastructure/multi-local-http.js';
+const id=randomUUID(),hash='a'.repeat(64),key='b'.repeat(64);
+test('Multi-agent Play and human acceptance are local dashboard actions, not model credentials',async t=>{
+ let handler,plays=0,accepts=0,stops=0;
+ const server=createServer((req,res)=>{if(!handler(req,res)){res.statusCode=404;res.end()}});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
+ const port=server.address().port,origin='http://127.0.0.1:'+port,security=new LocalSecurityPolicy(port,null,key);
+ handler=createMultiLocalHandler(security,{status:async()=>({state:'NOT_STARTED',snapshot:null}),play:async(p,data)=>{assert.equal(p,id);assert.equal(data.agentCount,2);plays++;return {launches:[]}},stop:async()=>{stops++;return {state:'STOPPED'}},acceptHuman:async()=>{accepts++;return {state:'RUNNING'}}},()=>{});
+ const call=(action,data,authorization=key,from=origin)=>fetch(origin+'/api/projects/'+id+'/multi-agent'+(action?'/'+action:''),{method:data===undefined?'GET':'POST',headers:{Authorization:'Bearer '+authorization,...(from?{Origin:from}:{}),...(data===undefined?{}:{'Content-Type':'application/json'})},...(data===undefined?{}:{body:JSON.stringify(data)})});
+ const play={proposalHash:hash,agentCount:2,experimentalHostConfirmed:true};
+ assert.equal((await call('play',play,'0'.repeat(64))).status,401);
+ assert.equal((await call('play',play,key,'')).status,403);
+ assert.equal((await call('play',{...play,provider:'claude'})).status,400);
+ assert.equal((await call('play',{...play,experimentalHostConfirmed:false})).status,400);assert.equal(plays,0);
+ assert.equal((await call('play',play)).status,200);assert.equal(plays,1);
+ assert.equal((await call('accept-human',{proposalHash:hash,activityId:'qa',evidence:'Reviewed'})).status,200);assert.equal(accepts,1);
+ assert.equal((await call('stop',{})).status,200);assert.equal(stops,1);
+ assert.equal((await call(undefined,undefined)).status,200);
+});

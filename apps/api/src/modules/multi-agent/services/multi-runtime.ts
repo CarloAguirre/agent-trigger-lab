@@ -66,14 +66,13 @@ export function createMultiRuntime(o:Options){
  }
  async function play(id:string,data:MultiPlayRequest){
   check(!closed&&!used&&!issuing&&multiUuid(id)&&multiSecret(data.proposalHash)&&[1,2].includes(data.agentCount)&&data.experimentalHostConfirmed===true,'Experimental Play unavailable');
-  // Reserve the process before awaiting any DB or remote call.
-  used=true;
+  // The issuing lock protects preflight; consume the run only before the first durable write.
   const work=(async()=>{
    o.assertOwned();
    const current=await o.current(id),p=current.planner,g=current.integrations.github;
    check(current.planRevisionHash&&p?.phase==='PLAN_REVIEWED'&&p.context.schema===2&&p.plan?.proposalHash===data.proposalHash&&p.context.projectId===id,'Reviewed scoped plan required');
    const repo=p.context.repository;
-   check(g&&g.repository===repo.name&&g.branch===repo.branch&&g.baseSha===repo.sha&&isDeepStrictEqual(g.workflow,repo.workflow)&&g.permissions.push===true,'GitHub configuration differs from reviewed plan');
+   check(g&&g.repository===repo.name&&g.branch===repo.branch&&g.baseSha===repo.sha&&isDeepStrictEqual(g.workflow,repo.workflow)&&g.permissions.push===true&&p.pstackRef===current.integrations.pstack?.ref&&p.context.methodology.repository===current.integrations.pstack?.repository,'GitHub or Pstack configuration differs from reviewed plan');
    const activities=p.plan.activities.map(a=>{check('paths' in a,'Exact activity scope required');return a as ScopedPlannedActivity});
    check(activities.some(a=>a.mode==='AGENT'),'No agent work');
    scheduleMultiAgent({activities,order:p.plan.order,records:[],agents:[],maxConcurrent:data.agentCount});
@@ -86,6 +85,7 @@ export function createMultiRuntime(o:Options){
    const readPolicy=(o.readPolicy??createGithubPrPolicyReader)(repo.name);
    const coordinator=(o.makeCoordinator??createMultiCoordinator)({initial,activities,order:p.plan.order,policy:{repository:repo.name,workflowId:repo.workflow.id},store:{read:async id=>{o.assertOwned();return o.store.read(id)},compareAndSwap:async(before,after)=>{o.assertOwned();return o.store.compareAndSwap(before,after)}},sessions,github:(o.github??createGithubActivityAdapter)(config),native:(o.native??createGithubNativeMergeAdapter)(config,readPolicy),readPolicy,cd:createCandidateCdQueue(o.localCd,now),now,deadline,assertOwned:o.assertOwned});
    o.assertOwned();check(!closed,'Runtime closed');
+   used=true; // An ambiguous initialize is not retried within this runtime.
    check(await o.store.initialize(initial,current.planRevisionHash,current.version),'Execution already exists');
    const r:Run={id,deadline,sessions,coordinator,started:false,halted:false,failure:false};run=r;
    try{
@@ -104,9 +104,9 @@ export function createMultiRuntime(o:Options){
   const r=run;
   if(r?.id===id){
    const state=r.coordinator.status();
-   return {state:r.failure?'RECONCILE_REQUIRED':r.halted?'STOPPED':state.snapshot.phase==='COMPLETED'?'COMPLETED':r.started?'RUNNING':'WAITING_AGENTS',...state,agents:r.sessions.slots(),expiresAt:r.deadline};
+   return {state:state.snapshot.phase==='COMPLETED'?'COMPLETED':r.failure||state.snapshot.phase==='RECONCILING'||state.snapshot.phase==='STOPPED'&&!r.halted?'RECONCILE_REQUIRED':r.halted?'STOPPED':r.started?'RUNNING':'WAITING_AGENTS',...state,agents:r.sessions.slots(),expiresAt:r.deadline};
   }
-  const snapshot=await o.store.read(id);return {state:snapshot?snapshot.phase:'NOT_STARTED',snapshot};
+  const snapshot=await o.store.read(id);return {state:snapshot?snapshot.phase:used?'RUNTIME_BUSY':'NOT_STARTED',snapshot};
  }
  async function acceptHuman(id:string,proposalHash:string,activityId:string,evidence:string){
   const r=run;check(r&&r.id===id&&r.started&&r.coordinator.status().snapshot.proposalHash===proposalHash,'Human acceptance unavailable');active(r);

@@ -26,7 +26,7 @@ import type {RuntimeOptions} from '../config/runtime-options.js';
 
 type Options=RuntimeOptions&{url:string;schema?:string;requireActivation?:boolean;stateRoot:string;onOwnershipLost:()=>void};
 export async function createPostgresRuntime(options:Options){
- if(options.multiAgent&&(!options.multiBridgeKey||!options.multiClaimKey||options.unifiedBridgeKey||options.unifiedExecution||!options.localCd))throw Error('Invalid multi-agent runtime options');
+ if(options.multiAgent&&(!options.multiBridgeKey||!options.multiClaimKey||options.multiBridgeKey===options.multiClaimKey||options.unifiedBridgeKey||options.unifiedExecution||!options.localCd))throw Error('Invalid multi-agent runtime options');
  const context=await NestFactory.createApplicationContext(DatabaseModule.register(options.url,options.schema),{logger:false,abortOnError:false});
  const db=context.get(DataSource);
  let lease:RuntimeLease|undefined;

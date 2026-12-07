@@ -34,7 +34,7 @@ type ExpressInstance={disable(name:string):void;set(name:string,value:unknown):v
 
 export async function createNestControl(options:Options={}){
  if(options.unifiedExecution&&(!options.unifiedBridgeKey||!options.database))throw Error('Unified execution requires PostgreSQL and bridge authorization');
- if(options.multiAgent&&(!options.database||!options.multiBridgeKey||!options.multiClaimKey||options.unifiedBridgeKey||options.unifiedExecution||!options.localCd))throw Error('Multi-agent execution requires PostgreSQL, isolated MCP and local CD');
+ if(options.multiAgent&&(!options.database||!options.multiBridgeKey||!options.multiClaimKey||options.multiBridgeKey===options.multiClaimKey||options.unifiedBridgeKey||options.unifiedExecution||!options.localCd))throw Error('Multi-agent execution requires PostgreSQL, isolated MCP and local CD');
  if(options.localCd&&!options.unifiedExecution&&!options.multiAgent)throw Error('Local CD requires unified execution');
  const port=options.port??PORTS.api;
  const webOrigin=options.webOrigin===undefined?WEB_ORIGIN:options.webOrigin;

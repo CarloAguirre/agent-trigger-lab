@@ -101,3 +101,22 @@ CI evidence through 10dd8ed: 259/259 passed, no failures/skips, audit 3 full / 0
 - v9 now exposes only its own execution tools plus the audited v8.1 planning-only tools. The local planning Play uses an isolated preview grant, retrieves the exact EDT/GitHub/Pstack context and validates a proposal. The server publishes the immutable staged proposal to the project pointer as AWAITING_REVIEW, atomically revoking the planning grant. The MCP receipt describes the validated proposal, not a development authorization. Local review and v9 Play remain explicit. The planning channel cannot dispatch either historical or v9 execution.
 - A new project can be launched in the same process only after the previous v9 run is COMPLETED, has no reservations, its remote session revocation is confirmed, and no supervisor operation is in flight. Reset is authenticated, checks the previous execution ID, requires all sessions revoked and zero in-flight claims, then clears old credentials. Stopped or ambiguous runs remain fenced; no silent reset or resume. Previous snapshots remain durable.
 - Timing is still conservative: one hour per session and ten minutes per activity including CI/CD. Phase-specific durable authorization windows and live provider acceptance remain pending.
+
+
+## Independent validation budgets
+
+The earlier single ten-minute activity deadline is superseded by the following explicit runtime policy:
+
+| Scope | Limit | Start |
+| --- | --- | --- |
+| Execution/session | 60 minutes | Explicit v9 Play |
+| Model authorization | 10 minutes maximum | Durable activity reservation |
+| Supervisor validation | 45 minutes maximum, capped by execution deadline | Confirmed PR_OPEN transition |
+| Candidate CI | 10 minutes maximum | First candidate observation |
+| Candidate CD / PR review | 10 minutes maximum | First verified candidate CI |
+| Actual merged SHA CI | 10 minutes maximum | First quarantined merge observation |
+| Actual merged SHA CD | 10 minutes maximum | First verified merged CI |
+
+The model lease remains immutable. The append-only PR_OPEN event carries a supervisor-only verification deadline; the domain and PostgreSQL CAS require the confirmed PR journal and an unexpired original lease before adding it. The independent CI/CD clocks are bounded by that durable deadline and the run deadline; polling does not reset them. CD job expiry is fixed for the exact candidate. Review shares the pre-CD budget in this cut. No credentials or model grant are renewed automatically. An expired stage fences the run; on restart the existing recovery fence prevents reconstructing or replaying any ephemeral clocks. Already-delivered GitHub connector permissions are not revoked by ACC; later writes invalidate the exact-head evidence rather than being accepted as authorized work.
+
+These budgets are initial experimental defaults, not measured production SLAs. Large repositories, required human PR reviews and long CI queues can exceed them; measure before widening. No automatic repair or resume of an ambiguous merge. Actual Desktop, native GitHub PR behavior and Claude host acceptance are still pending.

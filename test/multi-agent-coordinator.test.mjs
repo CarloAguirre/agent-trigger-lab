@@ -13,8 +13,8 @@ const sha=v=>createHash('sha1').update(v).digest('hex');
 const task=(id,dependencies=[],mode='AGENT')=>({id,paths:mode==='AGENT'?['src/'+id+'.ts']:[],dependencies,mode,blockers:[],objective:id,acceptance:['CI'],validation:'CI',principles:['prove-it-works']});
 const activities=[task('api'),task('web'),task('tests',['api','web']),task('qa',['tests'],'EXTERNAL')];
 const caps={readRepository:true,writeRepository:true,scopedContext:true,automaticContinuation:true,heartbeat:true,stopDispatch:true};
-function fixture({canPromote=true}={}){
- let current=initialMultiExecution(id,id,'b'.repeat(64),base,2),integration=base,now=1000,stopped=false,policy='ALLOWED',ci=true;
+function fixture({canPromote=true,useNative=false}={}){
+ let current=initialMultiExecution(id,id,'b'.repeat(64),base,2),integration=base,now=1000,stopped=false,policy='ALLOWED',ci=true,mergedCi=true,wrongTree=false;
  const attached=new Map(),heads=new Map(),ready=new Set(),promotions=[],prepared=[];
  const slots=['a','b'].map(id=>({id,provider:id==='a'?'chatgpt':'claude',state:'AVAILABLE',capabilities:caps}));
  const store={read:async()=>structuredClone(current),compareAndSwap:async(old,next)=>{if(!isDeepStrictEqual(old,current))return false;current=structuredClone(next);return true}};
@@ -33,10 +33,15 @@ function fixture({canPromote=true}={}){
   }
  };
  const local=createLocalCd(()=>now,{allowCombined:true}),{key}=local.pair(repo),cd=createCandidateCdQueue(local,()=>now);
- const coordinator=createMultiCoordinator({initial:current,activities,order:activities.map(a=>a.id),policy:{repository:repo,workflowId:5},store,github,sessions,cd,readPolicy:async()=>policy,now:()=>now,...(canPromote?{promote:async(o,f)=>{await f();assert.equal(o.integrationHead,integration);integration=o.candidate.sha;promotions.push(integration);return integration}}:{})});
+ const native={
+  prepareTree:async(s,l,t,p)=>sha('tree:'+p.sha),
+  merge:async(s,l,t,o,f)=>{await f();assert.equal(s.integrationSha,integration);integration=sha('native:'+o.candidateSha);promotions.push(integration);return integration},
+  observe:async(s,l,t,o,actual)=>mergedCi?{phase:'CI_VERIFIED',observation:{sha:actual,treeSha:wrongTree?sha('wrong'):o.candidateTreeSha,parents:[o.baseSha,o.headSha],files:t.paths.map(filename=>({filename,status:'modified'})),filesComplete:true,prNumber:o.prNumber,prMerged:true,integrationHead:integration,repository:repo,ci:{id:String(Number(o.ciRunId)+100),workflowId:5,headSha:actual,status:'completed',conclusion:'success'}}}:{phase:'WAITING_CI'}
+ };
+ const coordinator=createMultiCoordinator({initial:current,activities,order:activities.map(a=>a.id),policy:{repository:repo,workflowId:5},store,github,sessions,cd,readPolicy:async()=>policy,now:()=>now,...(useNative?{native}:canPromote?{promote:async(o,f)=>{await f();assert.equal(o.integrationHead,integration);integration=o.candidate.sha;promotions.push(integration);return integration}}:{})});
  function report(status='PASS'){const {job}=local.poll(key);assert.ok(job);local.report(key,{jobId:job.jobId,commit:job.commit,status,steps:status==='PASS'?localCdSteps.map(name=>({name,exitCode:0,durationMs:1})):[{name:'fetch',exitCode:1,durationMs:1}]});return job}
  async function claimBoth(){await coordinator.start();const r=await coordinator.dispatchReady();assert.deepEqual(r.map(a=>a.activityId),['api','web']);assert.deepEqual(await Promise.all([...attached.values()].map(c=>coordinator.claim(c))),[true,true]);ready.add('api');ready.add('web')}
- return {coordinator,attached,prepared,promotions,report,claimBoth,ready,setPolicy:v=>policy=v,setCi:v=>ci=v,stopped:()=>stopped,current:()=>current};
+ return {coordinator,attached,prepared,promotions,report,claimBoth,ready,setPolicy:v=>policy=v,setCi:v=>ci=v,setMergedCi:v=>mergedCi=v,setWrongTree:v=>wrongTree=v,stopped:()=>stopped,current:()=>current};
 }
 test('Two agent claims in parallel, serial combined CI/CD, exact promotion and DAG unlock',async()=>{
  const f=fixture();await f.claimBoth();const c=f.coordinator;
@@ -64,4 +69,30 @@ test('Failed local evidence fences both outstanding leases without new dispatch'
  const f=fixture();await f.claimBoth();await f.coordinator.tick();f.report('FAIL');
  await assert.rejects(()=>f.coordinator.tick(),/CD failed/);assert.ok(f.stopped());assert.equal(f.current().phase,'STOPPED');
  assert.ok(f.current().records.every(r=>r.phase==='RECONCILING'));assert.equal(f.promotions.length,0);
+});
+
+test('Native PR merge quarantines a different SHA until fresh CI and CD pass; second PR uses verified result',async()=>{
+ const f=fixture({useNative:true});await f.claimBoth();const c=f.coordinator;
+ await c.tick();const pre=f.report();
+ f.setMergedCi(false);assert.equal((await c.tick()).waiting,'WAITING_MERGED_CI');
+ const actual=f.promotions[0];assert.notEqual(actual,pre.commit);assert.equal(f.current().integrationSha,base);
+ assert.equal(f.current().integrations.length,0);assert.equal((await c.dispatchReady()).length,0);
+ assert.equal((await c.tick()).waiting,'WAITING_MERGED_CI');assert.equal(f.prepared.length,1);
+ f.setMergedCi(true);assert.equal((await c.tick()).waiting,'WAITING_MERGED_CD');
+ const post=f.report();assert.equal(post.commit,actual);assert.equal(post.branch,integrationBranch(id));assert.notEqual(post.jobId,pre.jobId);
+ await c.tick();assert.equal(f.current().integrationSha,actual);assert.equal(f.current().integrations[0].nativeMerge.preCandidateSha,pre.commit);
+ await c.tick();assert.equal(f.prepared[1].integrationBase,actual);
+ f.report();await c.tick();await c.tick();f.report();await c.tick();
+ assert.equal(f.current().integrations.length,2);assert.deepEqual((await c.dispatchReady()).map(a=>a.activityId),['tests']);
+});
+test('Failed post-merge validation preserves old verified pointer and blocks both agents',async()=>{
+ const f=fixture({useNative:true});await f.claimBoth();const c=f.coordinator;
+ await c.tick();f.report();await c.tick();await c.tick();f.report('FAIL');
+ await assert.rejects(()=>c.tick(),/Merged CD failed/);assert.equal(f.current().integrationSha,base);
+ assert.equal(f.current().integrations.length,0);assert.equal(f.current().phase,'STOPPED');assert.equal(f.current().leases.length,2);
+});
+test('Wrong merged tree is rejected despite fresh CI and CD',async()=>{
+ const f=fixture({useNative:true});await f.claimBoth();const c=f.coordinator;
+ await c.tick();f.report();await c.tick();f.setWrongTree(true);await c.tick();f.report();
+ await assert.rejects(()=>c.tick(),/tree, parents or scope mismatch/);assert.equal(f.current().integrationSha,base);assert.equal(f.current().phase,'STOPPED');
 });

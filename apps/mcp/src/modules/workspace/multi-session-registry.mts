@@ -6,8 +6,8 @@ const key=()=>randomBytes(32).toString('hex');
 const digest=(v:string)=>createHash('sha256').update(v).digest();
 const matches=(v:unknown,d:Buffer|undefined)=>hex(v)&&!!d&&timingSafeEqual(digest(v),d);
 function requireSession(condition:unknown):asserts condition{if(!condition)throw Error('Multi-agent session unavailable')}
-type Pending={context:MultiAuthorizedActivity;state:'READY'|'CLAIMING'|'CLAIMED'};
-type Session={id:string;binding:MultiAgentBinding;bootstrap?:Buffer;model?:Buffer;view?:Buffer;expiresAt:number;lastSeen:number;phase:'ISSUED'|'BOUND'|'REVOKED';pending?:Pending;used:Set<string>};
+type Pending={context:MultiAuthorizedActivity;state:'READY'|'CLAIMING'|'CLAIMED';announced:boolean};
+type Session={id:string;binding:MultiAgentBinding;bootstrap?:Buffer;model?:Buffer;view?:Buffer;expiresAt:number;lastSeen:number;panelReady:boolean;phase:'ISSUED'|'BOUND'|'REVOKED';pending?:Pending;used:Set<string>};
 function validBinding(b:MultiAgentBinding){
  return uuid(b.projectId)&&uuid(b.executionId)&&hex(b.proposalHash)&&isRepository(b.repository)&&typeof b.agentId==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(b.agentId)&&['chatgpt','claude','codex'].includes(b.provider)&&Object.keys(b).length===6;
 }
@@ -39,7 +39,7 @@ export function createMultiSessionRegistry({now=Date.now,maxConcurrent=2,heartbe
   const existing=[...sessions.values()];
   requireSession(existing.length<maxConcurrent&&existing.every(s=>sameRun(s.binding,binding)&&s.binding.agentId!==binding.agentId));
   const bootstrap=key(),id=randomUUID();
-  sessions.set(id,{id,binding:structuredClone(binding),bootstrap:digest(bootstrap),expiresAt,lastSeen:now(),phase:'ISSUED',used:new Set()});
+  sessions.set(id,{id,binding:structuredClone(binding),bootstrap:digest(bootstrap),expiresAt,lastSeen:now(),panelReady:false,phase:'ISSUED',used:new Set()});
   return {sessionId:id,bootstrap};
  }
  function bind(id:string,bootstrap:unknown){
@@ -55,11 +55,14 @@ export function createMultiSessionRegistry({now=Date.now,maxConcurrent=2,heartbe
   expire();const s=sessions.get(id);
   requireSession(s&&live(s)&&!s.pending&&!s.used.has(context.lease.leaseId)&&validContext(context,s.binding,now(),s.expiresAt));
   requireSession(![...sessions.values()].some(x=>x.pending&&(x.pending.context.lease.leaseId===context.lease.leaseId||x.pending.context.lease.activityId===context.lease.activityId)));
-  s.pending={context:structuredClone(context),state:'READY'};
+  s.pending={context:structuredClone(context),state:'READY',announced:false};
  }
  function heartbeat(id:string,viewKey:unknown){
-  const s=session(id,viewKey,'view');s.lastSeen=now();
-  return {agentId:s.binding.agentId,phase:s.pending?.state??'IDLE',activityId:s.pending?.context.activity.id??null};
+  const s=session(id,viewKey,'view');s.lastSeen=now();s.panelReady=true;
+  const p=s.pending;
+  let dispatchLeaseId:string|null=null;
+  if(p?.state==='READY'&&!p.announced&&now()<p.context.lease.expiresAt){p.announced=true;dispatchLeaseId=p.context.lease.leaseId}
+  return {sessionId:s.id,agentId:s.binding.agentId,phase:p?.state??'IDLE',activityId:p?.context.activity.id??null,dispatchLeaseId};
  }
  async function claim(id:string,modelKey:unknown,commitClaim:(context:MultiAuthorizedActivity)=>Promise<boolean>){
   const s=session(id,modelKey,'model'),p=s.pending;
@@ -81,6 +84,6 @@ export function createMultiSessionRegistry({now=Date.now,maxConcurrent=2,heartbe
   delete s.pending;
  }
  function stop(){closed=true;for(const s of sessions.values())revoke(s)}
- function status(){expire();return [...sessions.values()].map(s=>({sessionId:s.id,agentId:s.binding.agentId,provider:s.binding.provider,phase:s.phase,activityId:s.pending?.context.activity.id??null}))}
+ function status(){expire();return [...sessions.values()].map(s=>({sessionId:s.id,agentId:s.binding.agentId,provider:s.binding.provider,phase:s.phase,panelReady:s.phase==='BOUND'&&s.panelReady,activityId:s.pending?.context.activity.id??null}))}
  return {issue,bind,attach,heartbeat,claim,complete,expire,stop,status};
 }

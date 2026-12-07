@@ -10,11 +10,11 @@ function context(b,id){
 }
 test('Supervisor issues exactly two grants, observes bound sessions and cannot attach another agent context',async()=>{
  const remote=[],attached=[],completed=[];let stopped=0;
- const client={issue:async b=>{const sessionId=randomUUID();remote.push({sessionId,agentId:b.agentId,provider:b.provider,phase:'ISSUED',activityId:null});return {sessionId,bootstrap:'c'.repeat(64)}},status:async()=>structuredClone(remote),attach:async(...v)=>attached.push(v),complete:async(...v)=>completed.push(v),stop:async()=>{stopped++}};
+ const client={issue:async b=>{const sessionId=randomUUID();remote.push({sessionId,agentId:b.agentId,provider:b.provider,phase:'ISSUED',activityId:null,panelReady:false});return {sessionId,bootstrap:'c'.repeat(64)}},status:async()=>structuredClone(remote),attach:async(...v)=>attached.push(v),complete:async(...v)=>completed.push(v),stop:async()=>{stopped++}};
  const port=createCoordinatorSessionPort(client,definitions,2),launches=await port.issue(60000);
  assert.equal(launches.length,2);assert.equal((await port.refresh()).allBound,false);assert.ok(port.slots().every(s=>s.state==='UNAVAILABLE'));
- remote[0].phase='BOUND';assert.equal((await port.refresh()).allBound,false);assert.equal(port.slots()[0].state,'AVAILABLE');
- remote[1].phase='BOUND';assert.equal((await port.refresh()).allBound,true);
+ remote[0].phase='BOUND';assert.equal((await port.refresh()).allBound,false);assert.equal(port.slots()[0].state,'UNAVAILABLE');remote[0].panelReady=true;assert.equal((await port.refresh()).allBound,false);assert.equal(port.slots()[0].state,'AVAILABLE');
+ remote[1].phase='BOUND';remote[1].panelReady=true;assert.equal((await port.refresh()).allBound,true);
  const a=context(definitions[0].binding,'api'),b=context(definitions[1].binding,'web');
  await assert.rejects(()=>port.attach('a',b),/attachment unavailable/);await port.attach('a',a);await port.attach('b',b);assert.equal(attached.length,2);
  await port.complete('a',a.lease.leaseId);assert.equal(completed[0][0],launches[0].sessionId);

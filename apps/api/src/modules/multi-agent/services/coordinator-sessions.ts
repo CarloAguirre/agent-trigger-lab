@@ -39,7 +39,7 @@ export function createCoordinatorSessionPort(client:Client,definitions:AgentDefi
   for(const d of defs){
    const r=remote.find(x=>x.sessionId===ids.get(d.binding.agentId));
    check(r&&r.agentId===d.binding.agentId&&r.provider===d.binding.provider&&r.phase!=='REVOKED','Agent session revoked or changed');
-   if(r.phase==='BOUND')next.add(r.agentId);
+   if(r.phase==='BOUND'&&r.panelReady)next.add(r.agentId);
    else check(!bound.has(r.agentId),'Agent session regressed');
   }
   bound.clear();for(const id of next)bound.add(id);

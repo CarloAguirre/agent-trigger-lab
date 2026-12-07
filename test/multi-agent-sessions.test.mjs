@@ -38,3 +38,11 @@ test('Lost heartbeat or ambiguous durable claim fences all sessions, including i
  release(true);await assert.rejects(()=>pending,/reconciliation/);
  assert.ok(f.registry.status().every(s=>s.phase==='REVOKED'));
 });
+
+test('Panel heartbeat advertises each reserved lease only once, without exposing model credentials',()=>{
+ const {registry:r,sa:a,ca}=fixture();
+ assert.equal(r.status()[0].panelReady,false);
+ const first=r.heartbeat(a.sessionId,a.viewKey);assert.equal(first.dispatchLeaseId,ca.lease.leaseId);
+ assert.equal(r.status()[0].panelReady,true);assert.equal(r.heartbeat(a.sessionId,a.viewKey).dispatchLeaseId,null);
+ assert.ok(!JSON.stringify(first).includes(a.modelKey));
+});

@@ -1,0 +1,141 @@
+import {randomUUID} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
+import {multiUuid,multiSecret,type MultiAuthorizedActivity,type ScopedPlannedActivity,type AgentCapabilities} from '@agent/contracts';
+import type {CurrentProjectState} from '../../projects/repositories/current-project-state.repository.js';
+import type {PostgresMultiExecutionStore} from '../repositories/postgres-multi-execution.store.js';
+import {initialMultiExecution,fenceExecution} from '../domain/execution-state.js';
+import {scheduleMultiAgent} from '../domain/scheduler.js';
+import {createMultiCoordinator,type CoordinatorOptions} from './coordinator.js';
+import {createCoordinatorSessionPort} from './coordinator-sessions.js';
+import {createCandidateCdQueue} from './candidate-cd-queue.js';
+import {createGithubActivityAdapter,type GithubActivityConfig} from '../infrastructure/github-activity.js';
+import {createGithubNativeMergeAdapter} from '../infrastructure/github-native-merge.js';
+import {createGithubPrPolicyReader} from '../infrastructure/github-pr-policy.js';
+import type {createMultiMcpClient} from '../infrastructure/multi-mcp-client.js';
+import type {createLocalCd} from '../../local-cd/local-cd.service.js';
+type SessionPort=ReturnType<typeof createCoordinatorSessionPort>;
+type Coordinator=ReturnType<typeof createMultiCoordinator>;
+export interface MultiPlayRequest {proposalHash:string;agentCount:1|2;experimentalHostConfirmed:true}
+interface Options {
+ store:Pick<PostgresMultiExecutionStore,'initialize'|'read'|'compareAndSwap'>;
+ current:(id:string)=>Promise<CurrentProjectState>;
+ client:ReturnType<typeof createMultiMcpClient>;
+ localCd:ReturnType<typeof createLocalCd>;
+ assertOwned:()=>void;
+ now?:()=>number;
+ interval?:number;
+ /** Trusted test/composition ports; not user-controlled. */
+ makeCoordinator?:(options:CoordinatorOptions)=>Coordinator;
+ github?:(config:GithubActivityConfig)=>CoordinatorOptions['github'];
+ native?:(config:GithubActivityConfig,reader:CoordinatorOptions['readPolicy'])=>CoordinatorOptions['native'];
+ readPolicy?:(repository:string)=>CoordinatorOptions['readPolicy'];
+}
+const capabilities:AgentCapabilities={readRepository:true,writeRepository:true,scopedContext:true,automaticContinuation:true,heartbeat:true,stopDispatch:true};
+function check(v:unknown,m:string):asserts v{if(!v)throw Error(m)}
+/** One explicit experimental Play per process. A new process is required for
+ * another launch, and interrupted projects cannot silently be restarted. */
+export function createMultiRuntime(o:Options){
+ const now=o.now??Date.now,interval=o.interval??5000;
+ check(Number.isSafeInteger(interval)&&interval>=0,'Invalid polling interval');
+ type Run={id:string;deadline:number;sessions:SessionPort;coordinator:Coordinator;started:boolean;halted:boolean;failure:boolean};
+ let run:Run|undefined,used=false,closed=false,timer:ReturnType<typeof setTimeout>|undefined,pumping:Promise<void>|undefined,issuing:Promise<unknown>|undefined,shutdown:Promise<void>|undefined;
+ function clear(){if(timer)clearTimeout(timer);timer=undefined}
+ function active(r:Run){o.assertOwned();check(!closed&&!r.halted&&run===r&&now()<r.deadline,'Run stopped or expired')}
+ function schedule(r:Run){
+  clear();
+  if(interval>0&&!closed&&!r.halted&&run===r&&r.coordinator.status().snapshot.phase==='RUNNING')timer=setTimeout(()=>{timer=undefined;void step().catch(()=>{})},interval);
+ }
+ function step(){
+  if(pumping)return pumping;
+  const r=run;if(!r||closed||r.halted)return Promise.resolve();
+  pumping=(async()=>{
+   try{
+    active(r);
+    if(!r.started){
+     const ready=await r.sessions.refresh();active(r);
+     if(!ready.allBound)return;
+     await r.coordinator.start();active(r);r.started=true;
+    }
+    await r.coordinator.tick();
+    if(r.coordinator.status().snapshot.phase==='RUNNING'){active(r);await r.coordinator.dispatchReady()}
+   }catch{
+    if(!r.halted){r.failure=true;r.halted=true;await r.coordinator.stop().catch(()=>{})}
+   }
+  })().finally(()=>{pumping=undefined;schedule(r)});
+  return pumping;
+ }
+ async function play(id:string,data:MultiPlayRequest){
+  check(!closed&&!used&&!issuing&&multiUuid(id)&&multiSecret(data.proposalHash)&&[1,2].includes(data.agentCount)&&data.experimentalHostConfirmed===true,'Experimental Play unavailable');
+  // Reserve the process before awaiting any DB or remote call.
+  used=true;
+  const work=(async()=>{
+   o.assertOwned();
+   const current=await o.current(id),p=current.planner,g=current.integrations.github;
+   check(current.planRevisionHash&&p?.phase==='PLAN_REVIEWED'&&p.context.schema===2&&p.plan?.proposalHash===data.proposalHash&&p.context.projectId===id,'Reviewed scoped plan required');
+   const repo=p.context.repository;
+   check(g&&g.repository===repo.name&&g.branch===repo.branch&&g.baseSha===repo.sha&&isDeepStrictEqual(g.workflow,repo.workflow)&&g.permissions.push===true,'GitHub configuration differs from reviewed plan');
+   const activities=p.plan.activities.map(a=>{check('paths' in a,'Exact activity scope required');return a as ScopedPlannedActivity});
+   check(activities.some(a=>a.mode==='AGENT'),'No agent work');
+   scheduleMultiAgent({activities,order:p.plan.order,records:[],agents:[],maxConcurrent:data.agentCount});
+   o.localCd.assertReady(repo.name);
+   check(!closed&&!await o.store.read(id),'Project already has multi-agent history');
+   const initial=initialMultiExecution(id,randomUUID(),p.plan.proposalHash,repo.sha,data.agentCount),deadline=now()+3600000;
+   const defs=Array.from({length:data.agentCount},(_,i)=>({binding:{projectId:id,executionId:initial.executionId,proposalHash:initial.proposalHash,repository:repo.name,agentId:'agent-'+(i+1),provider:'chatgpt' as const},capabilities}));
+   const sessions=createCoordinatorSessionPort(o.client,defs,data.agentCount);
+   const config:GithubActivityConfig={repository:repo.name,baseBranch:repo.branch,baseSha:repo.sha,workflowId:repo.workflow.id,workflowPath:repo.workflow.path};
+   const readPolicy=(o.readPolicy??createGithubPrPolicyReader)(repo.name);
+   const coordinator=(o.makeCoordinator??createMultiCoordinator)({initial,activities,order:p.plan.order,policy:{repository:repo.name,workflowId:repo.workflow.id},store:o.store,sessions,github:(o.github??createGithubActivityAdapter)(config),native:(o.native??createGithubNativeMergeAdapter)(config,readPolicy),readPolicy,cd:createCandidateCdQueue(o.localCd,now),now,deadline,assertOwned:o.assertOwned});
+   o.assertOwned();check(!closed,'Runtime closed');
+   check(await o.store.initialize(initial,current.planRevisionHash,current.version),'Execution already exists');
+   const r:Run={id,deadline,sessions,coordinator,started:false,halted:false,failure:false};run=r;
+   try{
+    active(r);const launches=await sessions.issue(deadline);active(r);schedule(r);
+    return {projectId:id,executionId:initial.executionId,expiresAt:deadline,launches:launches.map(l=>({...l,prompt:'Vincula únicamente este agente ACC v9 con bind_multi_agent_v90 usando sessionId '+l.sessionId+' y bootstrap '+l.bootstrap+'. No ejecutes actividades hasta recibir la continuación del panel. Conserva modelKey solo para argumentos MCP y respeta las confirmaciones del host.'}))};
+   }catch(e){r.failure=true;r.halted=true;await coordinator.stop().catch(()=>{});throw e}
+  })();
+  issuing=work;try{return await work}finally{issuing=undefined}
+ }
+ async function claim(c:MultiAuthorizedActivity){
+  const r=run;if(!r||!r.started||r.halted||closed||c.projectId!==r.id)return false;
+  try{active(r);return await r.coordinator.claim(c)}catch{return false}
+ }
+ async function status(id:string){
+  check(multiUuid(id),'Invalid project');
+  const r=run;
+  if(r?.id===id){
+   const state=r.coordinator.status();
+   return {state:r.failure?'RECONCILE_REQUIRED':r.halted?'STOPPED':state.snapshot.phase==='COMPLETED'?'COMPLETED':r.started?'RUNNING':'WAITING_AGENTS',...state,agents:r.sessions.slots(),expiresAt:r.deadline};
+  }
+  const snapshot=await o.store.read(id);return {state:snapshot?snapshot.phase:'NOT_STARTED',snapshot};
+ }
+ async function acceptHuman(id:string,proposalHash:string,activityId:string,evidence:string){
+  const r=run;check(r&&r.id===id&&r.started&&r.coordinator.status().snapshot.proposalHash===proposalHash,'Human acceptance unavailable');active(r);
+  await r.coordinator.acceptHuman(activityId,evidence);return status(id);
+ }
+ async function stop(id:string){
+  const r=run;check(r&&r.id===id,'Execution unavailable');
+  r.halted=true;clear();await r.coordinator.stop();await pumping;return status(id);
+ }
+ function close(){
+  closed=true;clear();
+  if(run)run.halted=true;
+  return shutdown??=(async()=>{
+   // Stop in-flight dispatch immediately. If initialization was in flight,
+   // wait for its own failure path to persist the fence.
+   const before=run;
+   const stop=before?.coordinator.stop();
+   await issuing?.catch(()=>{});await pumping?.catch(()=>{});
+   if(stop)await stop;else if(run)await run.coordinator.stop();
+  })();
+ }
+ return {play,claim,status,acceptHuman,stop,step,close};
+}
+/** Startup fence for both runtime modes: no automatic remote retry. */
+export async function fencePersistedMultiRuns(store:Options['store'],ids:readonly string[],assertOwned:()=>void,now=Date.now){
+ for(const id of ids){
+  assertOwned();const s=await store.read(id);
+  if(s?.phase==='RUNNING'){
+   assertOwned();check(await store.compareAndSwap(s,fenceExecution(s,s.version,now(),true)),'Interrupted multi-agent state changed');
+  }
+ }
+}

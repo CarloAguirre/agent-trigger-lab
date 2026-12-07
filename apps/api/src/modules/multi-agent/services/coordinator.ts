@@ -37,6 +37,8 @@ export interface CoordinatorOptions {
  native?:ReturnType<typeof createGithubNativeMergeAdapter>;
  now?:()=>number;
  ttl?:number;
+ deadline?:number;
+ assertOwned?:()=>void;
 }
 function check(condition:unknown,message:string):asserts condition{if(!condition)throw Error(message)}
 /** Experimental coordinator. Caller must hold ACC exclusive runtime ownership,
@@ -60,9 +62,11 @@ export function createMultiCoordinator(o:CoordinatorOptions){
  };
  const context=(l:MultiLease):MultiAuthorizedActivity=>({...binding(l),lease:structuredClone(l),activity:structuredClone(task(l.activityId))});
  async function fence(){
+  o.assertOwned?.();
+  check(o.deadline===undefined||now()<o.deadline,'Execution authorization expired');
   check(!stopping&&state.phase==='RUNNING'&&state.leases.every(l=>now()<l.expiresAt),'Execution fenced or expired');
   check(isDeepStrictEqual(await store.read(state.projectId),state),'Durable execution changed');
-  check(!stopping,'Execution fenced');
+  o.assertOwned?.();check(!stopping,'Execution fenced');
  }
  async function save(next:MultiExecutionSnapshot){
   if(next===state)return;
@@ -103,7 +107,8 @@ export function createMultiCoordinator(o:CoordinatorOptions){
    check(started,'Coordinator not started');await fence();
    await sessions.refresh?.();await fence();
    if(quarantinedNativeMerge(state))return [];
-   const r=reserveReady(state,state.version,{activities,order,agents:slots()},now(),ttl);
+   const at=now(),duration=Math.min(ttl,o.deadline===undefined?ttl:o.deadline-at);
+   const r=reserveReady(state,state.version,{activities,order,agents:slots()},at,duration);
    await save(r.snapshot);
    for(const l of r.leases){
     const key=remoteKey('ACTIVITY_REF',l.leaseId);

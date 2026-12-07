@@ -7,7 +7,7 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><style>bo
  const idOk=v=>typeof v==='string'&&/^[a-f0-9-]{36}$/.test(v),keyOk=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
  const watchdog=setTimeout(()=>halt('Diagnóstico expirado o metadata privada no disponible.'),120000);
  function halt(text){closed=true;clearTimeout(watchdog);clearTimeout(timer);clearTimeout(timeout);view=null;output=null;metadata=null;pending=null;status.textContent=text}
- function call(method,params,kind){const id=++seq;pending={id,kind};clearTimeout(timeout);timeout=setTimeout(()=>halt('Respuesta no confirmada; diagnóstico inconcluso.'),15000);post({id,method,params})}
+ function call(method,params,kind){const id=++seq;pending={id,kind};clearTimeout(timeout);timeout=setTimeout(()=>halt('Respuesta no confirmada; diagnóstico inconcluso.'),kind==='message'?30000:15000);post({id,method,params})}
  function ask(){if(!ready||!view||closed||pending)return;clearTimeout(timer);timer=setTimeout(()=>call('tools/call',{name:'poll_acc_host_probe_v91',arguments:view},'challenge'),3000)}
  function poll(){if(closed||!view)return;timer=setTimeout(()=>call('tools/call',{name:'status_acc_host_probe_v91',arguments:view},'status'),3000)}
  function unwrap(value){const q=[value],out=[],seen=new Set();while(q.length&&out.length<24){const v=q.shift();if(!v||typeof v!=='object'||seen.has(v))continue;seen.add(v);out.push(v);for(const k of ['_meta','structuredContent','result','call_tool_result','mcp_tool_result'])if(v[k])q.push(v[k])}return out}
@@ -20,8 +20,9 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><style>bo
   if(m.id===1&&!ready){if(m.error||!m.result){halt('Host rechazó inicialización.');return}ready=true;post({method:'ui/notifications/initialized',params:{}});hydrate(window.openai?.toolOutput,window.openai?.toolResponseMetadata);ask();return}
   if(m.method==='ui/notifications/tool-result'){hydrate(m.params?.structuredContent,m.params);return}
   if(!pending||m.id!==pending.id)return;const kind=pending.kind;pending=null;clearTimeout(timeout);
-  if(m.error||!m.result||m.result.isError){halt('Host rechazó la operación.');return}
-  const s=m.result.structuredContent;
+  if(m.error||m.result?.isError){halt(kind==='message'?'CONTINUATION_REJECTED: host rechazó ui/message.':'Host rechazó la operación.');return}
+  if(kind!=='message'&&!m.result){halt('Respuesta de diagnóstico ausente.');return}
+  const s=m.result?.structuredContent;
   if(kind==='challenge'){
    if(s?.probeId!==view.probeId||!keyOk(s.challenge)){halt('Desafío inválido.');return}
    status.textContent='Desafío recibido. Probando ui/message…';

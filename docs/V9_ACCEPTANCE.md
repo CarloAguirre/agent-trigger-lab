@@ -77,3 +77,8 @@ Generate a fresh diagnostic, submit its prompt once, observe panel hydration, ti
 ## Limitations and rollback
 
 No automatic retry/resume after uncertain writes or failed post-merge validation. Ten-minute model lease, bounded validation windows and one-hour session can stop long work. Local CD worktrees are not OS sandboxes. v9 does not enforce external connector GitHub ACLs; exact scope is verified after remote effects. Real provider permissions and concurrent panel liveness are unverified until the experiment. Stop ACC and return to the v8.2 branch for ordinary use only after graceful shutdown and confirming no active run. Do not downgrade a database by deleting migration rows; keep the backup and use an appropriate separate database if the older runtime cannot accept the newer schema.
+
+
+### First live observation (2026-12-07)
+
+Two ChatGPT sessions bound and the supervisor created two activity refs plus integration ref for project 580180d5-f116-4647-8927-0e6853760428. All three refs remained at the original SHA; no agent commit observed. Both panels stopped after dispatch reservation. The original panel masked the initiating error behind its final revocation message, so the precise host failure is not established. The v9 panel now follows v8.2's empty correlated acknowledgement handling and 30-second continuation timeout, with 60-second heartbeat tolerance. Empty acknowledgements never prove claim or execution. Explicit errors and missing responses still fence, and the panel retains a sanitized reason code. No retry of an ambiguous request. Use the no-write host diagnostic first, then a new project and fresh grants after graceful restart; preserve the interrupted project's evidence. Do not reuse or remove its branches to bypass reconciliation.

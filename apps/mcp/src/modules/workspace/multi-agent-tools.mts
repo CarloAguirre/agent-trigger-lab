@@ -3,7 +3,7 @@ import {createMultiSessionRegistry} from './multi-session-registry.mjs';
 import {exact,hex,digest,matchesTicket} from '../../shared/security/tickets.mjs';
 import {result,toolText,toolUnavailable,error,type RpcReply} from '../../protocol/reply.mjs';
 import {createHostProbe,hostProbeCatalog} from './host-probe.mjs';
-export const multiAgentUri='ui://widget/acc-multi-agent-v90-r1.html';
+export const multiAgentUri='ui://widget/acc-multi-agent-v90-r2.html';
 const idSchema={type:'string',pattern:'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'};
 const secretSchema={type:'string',pattern:'^[a-f0-9]{64}$'};
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);

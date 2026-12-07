@@ -22,7 +22,7 @@ function validContext(c:MultiAuthorizedActivity,b:MultiAgentBinding,now:number,s
  * each bootstrap, attach persisted reservations, and durably claim the lease.
  * No shared model/view keys and no restoration of live credentials on restart.
  */
-export function createMultiSessionRegistry({now=Date.now,maxConcurrent=2,heartbeatMs=30000}:{now?:()=>number;maxConcurrent?:1|2;heartbeatMs?:number}={}){
+export function createMultiSessionRegistry({now=Date.now,maxConcurrent=2,heartbeatMs=60000}:{now?:()=>number;maxConcurrent?:1|2;heartbeatMs?:number}={}){
  const sessions=new Map<string,Session>();let closed=false,claimsInFlight=0;
  requireSession((maxConcurrent===1||maxConcurrent===2)&&Number.isSafeInteger(heartbeatMs)&&heartbeatMs>0&&heartbeatMs<=120000);
  function live(s:Session){return !closed&&s.phase==='BOUND'&&now()<s.expiresAt&&now()-s.lastSeen<=heartbeatMs}

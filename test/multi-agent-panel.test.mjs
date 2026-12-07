@@ -30,5 +30,24 @@ test('Rejected continuation revokes dispatch instead of retrying',()=>{
  const h=harness();h.send({id:1,result:{}});h.send({method:'ui/notifications/tool-result',params:{_meta:meta,structuredContent:output}});h.advance(3000);
  const p=h.posted.at(-1);h.send({id:p.id,result:{structuredContent:{sessionId:id,agentId:'agent-1',phase:'READY',activityId:'api',dispatchLeaseId:lease}}});
  h.send({id:h.posted.at(-1).id,error:{code:-1}});const stop=h.posted.at(-1);assert.equal(stop.params.name,'stop_multi_agent_v90');
- h.send({id:stop.id,result:{structuredContent:{dispatchRevoked:true}}});assert.equal(h.timers.size,0);assert.match(h.elements.status.textContent,/revocado/);
+ h.send({id:stop.id,result:{structuredContent:{dispatchRevoked:true}}});assert.equal(h.timers.size,0);assert.match(h.elements.status.textContent,/revocado/);assert.match(h.elements.status.textContent,/CONTINUATION_REJECTED/);
+});
+
+test('Desktop empty correlated acknowledgement does not revoke or repeat a dispatch',()=>{
+ const h=harness();h.send({id:1,result:{}});h.send({method:'ui/notifications/tool-result',params:{_meta:meta,structuredContent:output}});h.advance(3000);
+ const p=h.posted.at(-1);const ready={sessionId:id,agentId:'agent-1',phase:'READY',activityId:'api',dispatchLeaseId:lease};
+ h.send({id:p.id,result:{structuredContent:ready}});const msg=h.posted.at(-1);
+ h.send({id:msg.id});h.advance(3000);
+ const poll=h.posted.at(-1);assert.equal(poll.params.name,'get_multi_agent_status_v90');
+ h.send({id:poll.id,result:{structuredContent:{...ready,dispatchLeaseId:null}}});
+ assert.equal(h.posted.filter(m=>m.method==='ui/message').length,1);
+ assert.ok(!h.posted.some(m=>m.params?.name==='stop_multi_agent_v90'));
+});
+test('Missing continuation acknowledgement still fences after 30 seconds and retains cause',()=>{
+ const h=harness();h.send({id:1,result:{}});h.send({method:'ui/notifications/tool-result',params:{_meta:meta,structuredContent:output}});h.advance(3000);
+ h.send({id:h.posted.at(-1).id,result:{structuredContent:{sessionId:id,agentId:'agent-1',phase:'READY',activityId:'api',dispatchLeaseId:lease}}});
+ h.advance(15000);assert.equal(h.posted.at(-1).method,'ui/message');
+ h.advance(30000);const stop=h.posted.at(-1);assert.equal(stop.params.name,'stop_multi_agent_v90');
+ h.send({id:stop.id,result:{structuredContent:{dispatchRevoked:true}}});
+ assert.match(h.elements.status.textContent,/CONTINUATION_TIMEOUT/);assert.equal(h.posted.filter(m=>m.method==='ui/message').length,1);
 });

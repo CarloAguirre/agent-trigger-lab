@@ -21,7 +21,7 @@ export function activityBranch(projectId:string,activityId:string,attempt:number
 }
 export function initialMultiExecution(projectId:string,executionId:string,proposalHash:string,integrationSha:string,maxConcurrent:1|2):MultiExecutionSnapshot{
  requireState(uuid(projectId)&&uuid(executionId)&&hash(proposalHash)&&isSha(integrationSha)&&(maxConcurrent===1||maxConcurrent===2),'Invalid execution identity');
- return {schema:3,projectId,executionId,proposalHash,integrationSha,maxConcurrent,phase:'RUNNING',version:0,records:[],leases:[],audit:[],integrations:[],remoteJournal:[]};
+ return {schema:3,projectId,executionId,proposalHash,integrationSha,maxConcurrent,phase:'RUNNING',version:0,records:[],leases:[],audit:[],integrations:[],remoteJournal:[],humanEvidence:[]};
 }
 function replaceRecord(s:MultiExecutionSnapshot,r:MultiActivityRecord){
  return [...s.records.filter(x=>x.activityId!==r.activityId),r];
@@ -103,4 +103,21 @@ export function recordIntegrated(s:MultiExecutionSnapshot,expected:number,leaseI
  return appendMultiEvent(s,'INTEGRATED',now,{integrationSha:evidence.candidateSha,
   records:replaceRecord(s,{...record,phase:'INTEGRATED'}),leases:s.leases.filter(l=>l.leaseId!==leaseId),
   integrations:[...s.integrations,{...evidence,integratedAt:now}]},lease);
+}
+
+/** Human acceptance originates in an authenticated dashboard action, never from an agent. */
+export function acceptMultiHuman(s:MultiExecutionSnapshot,expected:number,input:PlanInput,activityId:string,evidence:string,now:number){
+ atVersion(s,expected,now);requireState(s.phase==='RUNNING'&&s.leases.every(l=>now<l.expiresAt),'Execution is not running');
+ const task=input.activities.find(a=>a.id===activityId);
+ const selected=scheduleMultiAgent({...input,records:s.records,maxConcurrent:s.maxConcurrent});
+ requireState(task&&task.mode!=='AGENT'&&task.paths.length===0&&selected.waiting.some(w=>w.activityId===activityId&&w.reason==='HUMAN'),'Human checkpoint not ready');
+ requireState(typeof evidence==='string'&&evidence.trim()===evidence&&evidence.length>=1&&evidence.length<=2000,'Human evidence required');
+ return appendMultiEvent(s,'HUMAN_ACCEPTED',now,{records:replaceRecord(s,{activityId,phase:'HUMAN_ACCEPTED'}),humanEvidence:[...s.humanEvidence,{activityId,evidence,at:now}]},undefined,activityId);
+}
+export function finishMultiExecution(s:MultiExecutionSnapshot,expected:number,input:PlanInput,now:number){
+ atVersion(s,expected,now);requireState(s.phase==='RUNNING'&&!s.leases.length,'Execution has active leases');
+ requireState(scheduleMultiAgent({...input,records:s.records,maxConcurrent:s.maxConcurrent}).completed,'Plan not completed');
+ const confirmations=new Set(s.remoteJournal.filter(e=>e.state==='CONFIRMED').map(e=>e.key));
+ requireState(s.remoteJournal.every(e=>e.state!=='INTENT'||confirmations.has(e.operation.key)),'Remote operation unresolved');
+ return appendMultiEvent(s,'PROJECT_COMPLETED',now,{phase:'COMPLETED'});
 }

@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from 'node:util';
 import type {AgentSlot,MultiAgentBinding,MultiAuthorizedActivity,MultiExecutionSnapshot,MultiLease,ScopedPlannedActivity,LocalCdCandidate,MultiRemoteIntent,MultiRemoteResult} from '@agent/contracts';
-import {advanceLease,fenceExecution,recordIntegrated,reserveReady,integrationBranch,type MultiExecutionStore} from '../domain/execution-state.js';
+import {advanceLease,fenceExecution,recordIntegrated,reserveReady,integrationBranch,acceptMultiHuman,finishMultiExecution,type MultiExecutionStore} from '../domain/execution-state.js';
 import {verifyIntegrationCandidate,type CandidateObservation,type IntegrationPolicy} from '../domain/integration-policy.js';
 import {beginRemote,confirmRemote,remoteKey,pendingRemoteOperations} from '../domain/remote-journal.js';
 import {candidateBranch} from '../domain/candidate-branch.js';
@@ -165,6 +165,19 @@ export function createMultiCoordinator(o:CoordinatorOptions){
   const schedule=scheduleMultiAgent({activities,order,agents:slots(),records:state.records,maxConcurrent:state.maxConcurrent});
   return {snapshot:structuredClone(state),waiting,eligible:stopping?[]:schedule.assignments,blocked:schedule.waiting,completed:schedule.completed,pendingRemote:pendingRemoteOperations(state).map(e=>structuredClone(e.operation))};
  }
+ /** Internal supervisor-only method; not an MCP tool. */
+ async function acceptHuman(activityId:string,evidence:string){
+  return serial(async()=>{
+   check(started,'Coordinator not started');await fence();
+   const input={activities,order,agents:slots()};
+   const next=acceptMultiHuman(state,state.version,input,activityId,evidence,now());
+   await save(next);
+   if(scheduleMultiAgent({...input,records:state.records,maxConcurrent:state.maxConcurrent}).completed){
+    await save(finishMultiExecution(state,state.version,input,now()));revoke();
+   }
+   return status();
+  });
+ }
  function stop(){revoke();return serial(persistStop)}
- return {start,dispatchReady,claim,tick,status,stop};
+ return {start,dispatchReady,claim,tick,status,stop,acceptHuman};
 }

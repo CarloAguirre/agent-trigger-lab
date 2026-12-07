@@ -60,11 +60,12 @@ export interface MultiExecutionSnapshot {
  audit:MultiAuditEvent[];
  integrations:MultiIntegrationEvidence[];
  remoteJournal:MultiRemoteEvent[];
+ humanEvidence:MultiHumanEvidence[];
 }
 export interface MultiAuditEvent {
  version:number;
  at:number;
- action:'RESERVE'|'CLAIM'|'PR_OPEN'|'VERIFYING'|'INTEGRATING'|'RECONCILE'|'INTEGRATED'|'CANCEL'|'STOP'|'HUMAN_ACCEPTED'|'RESUME'|'REMOTE_INTENT'|'REMOTE_CONFIRMED';
+ action:'RESERVE'|'CLAIM'|'PR_OPEN'|'VERIFYING'|'INTEGRATING'|'RECONCILE'|'INTEGRATED'|'CANCEL'|'STOP'|'HUMAN_ACCEPTED'|'RESUME'|'REMOTE_INTENT'|'REMOTE_CONFIRMED'|'PROJECT_COMPLETED';
  activityId?:string;
  leaseId?:string;
 }
@@ -119,3 +120,5 @@ export interface MultiRemoteResult {
 export type MultiRemoteEvent=
  | {version:number;at:number;state:'INTENT';operation:MultiRemoteIntent}
  | {version:number;at:number;state:'CONFIRMED';key:string;result:MultiRemoteResult};
+
+export interface MultiHumanEvidence {activityId:string;evidence:string;at:number}

@@ -17,11 +17,11 @@ const hex=(s:string)=>/^[a-f0-9]{64}$/.test(s);
 const uuid=(s:string)=>/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(s);
 const exact=(v:object,keys:string[])=>Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const active=new Set(['RESERVED','DEVELOPING','PR_OPEN','VERIFYING','INTEGRATING','RECONCILING']);
-const eventKinds=['RESERVE','CLAIM','PR_OPEN','VERIFYING','INTEGRATING','RECONCILE','INTEGRATED','CANCEL','STOP','HUMAN_ACCEPTED','RESUME','REMOTE_INTENT','REMOTE_CONFIRMED'];
+const eventKinds=['RESERVE','CLAIM','PR_OPEN','VERIFYING','INTEGRATING','RECONCILE','INTEGRATED','CANCEL','STOP','HUMAN_ACCEPTED','RESUME','REMOTE_INTENT','REMOTE_CONFIRMED','PROJECT_COMPLETED'];
 const caps={readRepository:true,writeRepository:true,scopedContext:true,automaticContinuation:true,heartbeat:true,stopDispatch:true};
 function check(condition:unknown,message:string):asserts condition{if(!condition)throw Error(message)}
 function encode(s:MultiExecutionSnapshot,revisionHash:string){
- check(exact(s,['schema','projectId','executionId','proposalHash','integrationSha','phase','version','maxConcurrent','records','leases','audit','integrations','remoteJournal'])&&s.schema===3&&uuid(s.projectId)&&uuid(s.executionId)&&hex(s.proposalHash)&&hex(revisionHash)&&isSha(s.integrationSha)&&['RUNNING','STOPPED','RECONCILING','COMPLETED'].includes(s.phase)&&[1,2].includes(s.maxConcurrent),'Invalid multi-agent identity');
+ check(exact(s,['schema','projectId','executionId','proposalHash','integrationSha','phase','version','maxConcurrent','records','leases','audit','integrations','remoteJournal','humanEvidence'])&&s.schema===3&&uuid(s.projectId)&&uuid(s.executionId)&&hex(s.proposalHash)&&hex(revisionHash)&&isSha(s.integrationSha)&&['RUNNING','STOPPED','RECONCILING','COMPLETED'].includes(s.phase)&&[1,2].includes(s.maxConcurrent),'Invalid multi-agent identity');
  check(Number.isSafeInteger(s.version)&&s.version>=0&&s.audit.length===s.version&&s.audit.every((e,i)=>e.version===i+1&&Number.isSafeInteger(e.at)&&e.at>=0&&e.at>=(s.audit[i-1]?.at??0)&&eventKinds.includes(e.action)&&Object.keys(e).every(k=>['version','at','action','activityId','leaseId'].includes(k))),'Invalid audit sequence');
  check(s.leases.length<=s.maxConcurrent&&new Set(s.leases.map(l=>l.leaseId)).size===s.leases.length&&new Set(s.leases.map(l=>l.agentId)).size===s.leases.length&&new Set(s.leases.map(l=>l.activityId)).size===s.leases.length,'Invalid lease capacity');
  for(const l of s.leases){
@@ -36,6 +36,12 @@ function encode(s:MultiExecutionSnapshot,revisionHash:string){
   seen.add(e.activityId);last=e.candidateSha;
  }
  check(s.records.every(r=>r.phase!=='INTEGRATED'||seen.has(r.activityId))&&(!last||s.integrationSha===last),'Missing integration evidence');
+ const humanIds=new Set<string>();
+ for(const e of s.humanEvidence){
+  check(exact(e,['activityId','evidence','at'])&&!humanIds.has(e.activityId)&&typeof e.evidence==='string'&&e.evidence.trim()===e.evidence&&e.evidence.length>=1&&e.evidence.length<=2000&&Number.isSafeInteger(e.at)&&s.records.some(r=>r.activityId===e.activityId&&r.phase==='HUMAN_ACCEPTED')&&s.audit.some(a=>a.action==='HUMAN_ACCEPTED'&&a.activityId===e.activityId&&a.at===e.at),'Invalid human evidence');
+  humanIds.add(e.activityId);
+ }
+ check(s.records.every(r=>r.phase!=='HUMAN_ACCEPTED'||humanIds.has(r.activityId)),'Missing human evidence');
  validateRemoteJournal(s);
  const stateJson=JSON.stringify(s);check(Buffer.byteLength(stateJson)<=1048576,'Multi-agent snapshot too large');
  return {projectId:s.projectId,version:s.version,executionId:s.executionId,revisionHash,stateJson,snapshotHash:digest(stateJson)};
@@ -64,7 +70,8 @@ export class PostgresMultiExecutionStore implements MultiExecutionStore{
   check(plan?.phase==='PLAN_REVIEWED'&&plan.context.schema===2&&plan.plan?.proposalHash===s.proposalHash,'Reviewed plan required');
   const activities=plan.plan.activities.map(a=>{check('paths' in a,'Scoped plan required');return a as ScopedPlannedActivity});
   // Synthetic slots here validate stored locks only; never authorize a provider.
-  scheduleMultiAgent({activities,order:plan.plan.order,records:s.records,maxConcurrent:s.maxConcurrent,agents:s.leases.map(l=>({id:l.agentId,provider:'chatgpt',state:'UNAVAILABLE',capabilities:caps}))});
+  const schedule=scheduleMultiAgent({activities,order:plan.plan.order,records:s.records,maxConcurrent:s.maxConcurrent,agents:s.leases.map(l=>({id:l.agentId,provider:'chatgpt',state:'UNAVAILABLE',capabilities:caps}))});
+  check(s.phase!=='COMPLETED'||schedule.completed&&!s.leases.length,'Incomplete terminal state');
   check((s.integrations[0]?.integrationBase??s.integrationSha)===plan.context.repository.sha,'Initial integration base mismatch');
   return plan;
  }
@@ -85,11 +92,12 @@ export class PostgresMultiExecutionStore implements MultiExecutionStore{
  }
  async compareAndSwap(previous:MultiExecutionSnapshot,next:MultiExecutionSnapshot):Promise<boolean>{
   check(next.projectId===previous.projectId&&next.executionId===previous.executionId&&next.proposalHash===previous.proposalHash&&next.maxConcurrent===previous.maxConcurrent&&next.version>previous.version&&next.version<=previous.version+2,'Invalid multi-agent transition identity');
-  check(isDeepStrictEqual(next.audit.slice(0,previous.audit.length),previous.audit)&&isDeepStrictEqual(next.integrations.slice(0,previous.integrations.length),previous.integrations)&&isDeepStrictEqual(next.remoteJournal.slice(0,previous.remoteJournal.length),previous.remoteJournal),'Historical evidence changed');
+  check(isDeepStrictEqual(next.audit.slice(0,previous.audit.length),previous.audit)&&isDeepStrictEqual(next.integrations.slice(0,previous.integrations.length),previous.integrations)&&isDeepStrictEqual(next.remoteJournal.slice(0,previous.remoteJournal.length),previous.remoteJournal)&&isDeepStrictEqual(next.humanEvidence.slice(0,previous.humanEvidence.length),previous.humanEvidence),'Historical evidence changed');
   // One transition, or an atomic reservation of two independent activities.
   const events=next.audit.slice(previous.audit.length);
   check(events.length===next.version-previous.version&&(events.length===1||events.every(e=>e.action==='RESERVE')),'Invalid transition batch');
   check(next.integrations.length===previous.integrations.length+events.filter(e=>e.action==='INTEGRATED').length,'Invalid integration evidence append');
+  check(next.humanEvidence.length===previous.humanEvidence.length+events.filter(e=>e.action==='HUMAN_ACCEPTED').length,'Invalid human evidence append');
   check(events.some(e=>e.action==='INTEGRATED')||next.integrationSha===previous.integrationSha,'Unexpected integration SHA change');
   return this.db.transaction(async m=>{
    await this.lock(m,previous.projectId);

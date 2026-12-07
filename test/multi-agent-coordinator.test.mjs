@@ -48,6 +48,9 @@ test('Two agent claims in parallel, serial combined CI/CD, exact promotion and D
  const r=await c.dispatchReady();assert.deepEqual(r.map(a=>a.activityId),['tests']);assert.equal(f.current().integrations.length,2);assert.equal(f.current().remoteJournal.filter(e=>e.state==='CONFIRMED'&&e.key.startsWith('PROMOTION:')).length,2);assert.equal(f.current().integrationSha,second.commit);
  assert.equal(await c.claim([...f.attached.values()][0]),true);f.ready.add('tests');await c.tick();f.report();await c.tick();
  assert.equal(c.status().blocked.find(a=>a.activityId==='qa').reason,'HUMAN');assert.equal(c.status().completed,false);assert.equal((await c.dispatchReady()).length,0);
+ const done=await c.acceptHuman('qa','QA reviewed by supervisor');
+ assert.equal(done.snapshot.phase,'COMPLETED');assert.equal(done.completed,true);assert.equal(done.snapshot.humanEvidence[0].activityId,'qa');
+ assert.ok(f.stopped());await assert.rejects(()=>c.acceptHuman('qa','Again'));
 });
 test('Unverified PR policy and absent exact promotion cannot advance integration',async()=>{
  const f=fixture({canPromote:false});await f.claimBoth();const c=f.coordinator;

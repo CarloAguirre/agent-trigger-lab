@@ -1,0 +1,61 @@
+import type {MultiAgentBinding,MultiAuthorizedActivity} from '@agent/contracts';
+import {createMultiSessionRegistry} from './multi-session-registry.mjs';
+import {exact,hex,digest,matchesTicket} from '../../shared/security/tickets.mjs';
+import {result,toolText,toolUnavailable,error,type RpcReply} from '../../protocol/reply.mjs';
+const idSchema={type:'string',pattern:'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'};
+const secretSchema={type:'string',pattern:'^[a-f0-9]{64}$'};
+const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
+const schema=(key:string)=>({type:'object',properties:{sessionId:idSchema,[key]:secretSchema},required:['sessionId',key],additionalProperties:false});
+const stateful={readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:false};
+const bindingKeys=['projectId','executionId','proposalHash','repository','agentId','provider'];
+export const multiAgentCatalog=[
+ {name:'bind_multi_agent_v90',title:'Vincular agente ACC v9',description:'Consume una autorización individual emitida por el supervisor local. No inicia trabajo ni devuelve la actividad. Conserva modelKey únicamente como argumento de las herramientas siguientes, nunca en texto visible.',inputSchema:schema('bootstrap'),annotations:stateful,_meta:{ui:{visibility:['model']}}},
+ {name:'get_multi_agent_activity_v90',title:'Recuperar actividad individual autorizada',description:'Entrega una sola actividad reservada para esta sesión, después de confirmar su reclamación persistente. Ejecuta únicamente el commit autorizado, respeta el SHA base, rama y archivos exactos. No crees ni integres PR, no despliegues, no reintentes errores ambiguos. Si no hay actividad conserva la sesión.',inputSchema:schema('modelKey'),annotations:stateful,_meta:{ui:{visibility:['model']}}},
+ {name:'get_multi_agent_status_v90',title:'Estado individual del agente ACC',description:'Consulta el estado de la sesión vinculada, sin entregar contexto de código. Herramienta del panel.',inputSchema:schema('viewKey'),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:true},_meta:{ui:{visibility:['app']},'openai/widgetAccessible':true}}
+];
+export interface MultiAgentMcpOptions {
+ bridgeKey:string;
+ commitClaim:(context:MultiAuthorizedActivity)=>Promise<boolean>;
+ now?:()=>number;
+ maxConcurrent?:1|2;
+ heartbeatMs?:number;
+}
+/** Opt-in server composition. A trusted local supervisor alone can issue,
+ * attach, complete and revoke grants. Public tools never accept those actions.
+ */
+export function createMultiAgentTools(options:MultiAgentMcpOptions){
+ if(!hex(options.bridgeKey))throw Error('Invalid multi-agent bridge configuration');
+ const key=digest(options.bridgeKey);
+ const registry=createMultiSessionRegistry({now:options.now,maxConcurrent:options.maxConcurrent,heartbeatMs:options.heartbeatMs});
+ function authenticated(authorization:unknown){return typeof authorization==='string'&&authorization.startsWith('Bearer ')&&matchesTicket(authorization.slice(7),key)}
+ async function call(name:string,args:unknown):Promise<RpcReply>{
+  try{
+   if(name==='bind_multi_agent_v90'&&exact(args,['sessionId','bootstrap'])&&uuid(args.sessionId)&&hex(args.bootstrap)){
+    const {sessionId,modelKey,viewKey,binding}=registry.bind(args.sessionId,args.bootstrap);
+    return result({content:[{type:'text',text:'Agente vinculado. No se ha entregado actividad.'}],structuredContent:{sessionId,modelKey,agentId:binding.agentId,provider:binding.provider,phase:'BOUND'},_meta:{multiAgentView:{sessionId,viewKey}}});
+   }
+   if(name==='get_multi_agent_activity_v90'&&exact(args,['sessionId','modelKey'])&&uuid(args.sessionId)&&hex(args.modelKey)){
+    const activity=await registry.claim(args.sessionId,args.modelKey,options.commitClaim);
+    return toolText('Actividad individual autorizada. Un commit dentro del alcance exacto; ACC administra PR y CI/CD.',{phase:'READY',activity});
+   }
+   if(name==='get_multi_agent_status_v90'&&exact(args,['sessionId','viewKey'])&&uuid(args.sessionId)&&hex(args.viewKey)){
+    return toolText('Estado de sesión individual.',registry.heartbeat(args.sessionId,args.viewKey));
+   }
+   if(!multiAgentCatalog.some(t=>t.name===name))return error(-32602,'Unknown tool');
+   return toolUnavailable('Multi-agent session unavailable');
+  }catch{return toolUnavailable('Multi-agent session unavailable; do not retry an uncertain claim.')}
+ }
+ function admin(value:unknown){
+  if(exact(value,['action','binding','expiresAt'])&&value.action==='issue'&&exact(value.binding,bindingKeys)&&typeof value.expiresAt==='number')return registry.issue(value.binding as unknown as MultiAgentBinding,value.expiresAt);
+  if(exact(value,['action','sessionId','context'])&&value.action==='attach'&&uuid(value.sessionId)&&exact(value.context,[...bindingKeys,'lease','activity'])&&exact(value.context.lease,['leaseId','activityId','agentId','attempt','baseSha','branch','expiresAt'])&&exact(value.context.activity,['id','mode','paths','objective','dependencies','blockers','validation','acceptance','principles'])){
+   registry.attach(value.sessionId,value.context as unknown as MultiAuthorizedActivity);return {attached:true};
+  }
+  if(exact(value,['action','sessionId','leaseId'])&&value.action==='complete'&&uuid(value.sessionId)&&uuid(value.leaseId)){
+   registry.complete(value.sessionId,value.leaseId);return {completed:true};
+  }
+  if(exact(value,['action'])&&value.action==='status')return {sessions:registry.status()};
+  if(exact(value,['action'])&&value.action==='stop'){registry.stop();return {stopped:true}}
+  throw Error('Invalid multi-agent operation');
+ }
+ return {catalog:multiAgentCatalog,call,admin,authenticated};
+}

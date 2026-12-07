@@ -5,10 +5,17 @@ import {json,readJson,localPort} from './http.mjs';
 import type {createActivityBridge} from '../modules/execution/activity-bridge.mjs';
 import type {createPlanningBridge} from '../modules/planning/planning-bridge.mjs';
 import type {createDiagnostics} from '../modules/legacy/diagnostics.mjs';
+import type {createMultiAgentTools} from '../modules/workspace/multi-agent-tools.mjs';
 // Local emitter only. Never expose through the public MCP listener.
-export function createAdminServer(activity:ReturnType<typeof createActivityBridge>,planning:ReturnType<typeof createPlanningBridge>,diagnostics:ReturnType<typeof createDiagnostics>){
+export function createAdminServer(activity:ReturnType<typeof createActivityBridge>,planning:ReturnType<typeof createPlanningBridge>,diagnostics:ReturnType<typeof createDiagnostics>,multi?:ReturnType<typeof createMultiAgentTools>){
  const admin=http.createServer(async(req,res)=>{
   const path=req.url;
+  if(path==='/multi-agent-v90'){
+   if(!multi)return json(res,404,{error:'not found'});
+   if(req.method!=='POST'||req.headers.host!=='127.0.0.1:'+localPort(admin)||req.headers.origin||!String(req.headers['content-type']).startsWith('application/json')||!multi.authenticated(req.headers.authorization))return json(res,403,{error:'Local supervisor only'});
+   try{return json(res,200,multi.admin(await readJson(req,25000)))}catch{return json(res,400,{error:'invalid multi-agent operation'})}
+  }
+  if(multi)return json(res,404,{error:'not found'});
   if(req.method!=='POST'||!path||!['/emit','/ci-report-v5','/planner-v67','/activity-v68','/workspace-details'].includes(path))return json(res,404,{error:'not found'});
   if(!String(req.headers['content-type']).startsWith('application/json')||req.headers.origin)return json(res,403,{error:'Local CLI only'});
   try{

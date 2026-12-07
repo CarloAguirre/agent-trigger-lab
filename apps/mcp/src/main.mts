@@ -9,9 +9,12 @@ import {localPort} from './transport/http.mjs';
 import {readMcpPorts,LOOPBACK} from './config/ports.mjs';
 import {createUnifiedWorkspaceTools} from './modules/workspace/unified-tools.mjs';
 import {createUnifiedLinkClient,type UnifiedLinkClient} from './modules/workspace/unified-link-client.mjs';
-export function createLab({log=console.log,unifiedLink,unifiedExecution=false}:{log?:Log;unifiedLink?:UnifiedLinkClient;unifiedExecution?:boolean}={}){
+import {createMultiAgentTools,type MultiAgentMcpOptions} from './modules/workspace/multi-agent-tools.mjs';
+export function createLab({log=console.log,unifiedLink,unifiedExecution=false,multiAgent}:{log?:Log;unifiedLink?:UnifiedLinkClient;unifiedExecution?:boolean;multiAgent?:MultiAgentMcpOptions}={}){
+ if(multiAgent&&(unifiedLink||unifiedExecution))throw Error('Choose one execution runtime');
+ const multi=multiAgent?createMultiAgentTools(multiAgent):undefined;
  const planning=createPlanningBridge(),activity=createActivityBridge(),diagnostics=createDiagnostics(log);
- return {mcp:createPublicServer(createDispatch(planning,activity,diagnostics,unifiedLink?createUnifiedWorkspaceTools(unifiedLink,Date.now,unifiedExecution?activity:undefined):undefined)),admin:createAdminServer(activity,planning,diagnostics)};
+ return {mcp:createPublicServer(createDispatch(planning,activity,diagnostics,unifiedLink?createUnifiedWorkspaceTools(unifiedLink,Date.now,unifiedExecution?activity:undefined):undefined,multi)),admin:createAdminServer(activity,planning,diagnostics,multi)};
 }
 export function startMcp(){
  const key=process.env.ACC_UNIFIED_BRIDGE_KEY,unifiedExecution=process.env.ACC_UNIFIED_EXECUTION==='1';

@@ -1,3 +1,4 @@
+import {allLeasesLive} from '../domain/timing.js';
 import {isDeepStrictEqual} from 'node:util';
 import {isBranch,isRepository,isSha,validPaths,genericChanges,type MultiExecutionSnapshot,type MultiLease,type ScopedPlannedActivity} from '@agent/contracts';
 import {activityBranch,integrationBranch} from '../domain/execution-state.js';
@@ -40,7 +41,7 @@ export function createGithubActivityAdapter(config:GithubActivityConfig,gh:Gh=ru
   await verifyBase();await fence();return {branch,sha};
  }
  function validateLease(s:MultiExecutionSnapshot,l:MultiLease,phase:string){
-  requireEvidence(s.phase==='RUNNING'&&s.leases.every(x=>x.expiresAt>now())&&s.leases.some(x=>isDeepStrictEqual(x,l))&&s.records.some(r=>r.activityId===l.activityId&&r.agentId===l.agentId&&r.attempt===l.attempt&&r.phase===phase)&&l.branch===activityBranch(s.projectId,l.activityId,l.attempt),'Lease not authorized');
+  requireEvidence(s.phase==='RUNNING'&&allLeasesLive(s,now())&&s.leases.some(x=>isDeepStrictEqual(x,l))&&s.records.some(r=>r.activityId===l.activityId&&r.agentId===l.agentId&&r.attempt===l.attempt&&r.phase===phase)&&l.branch===activityBranch(s.projectId,l.activityId,l.attempt),'Lease not authorized');
  }
  async function createIntegration(s:MultiExecutionSnapshot,fence:OperationFence){
   requireEvidence(s.phase==='RUNNING'&&(s.version===0||s.version===1&&s.remoteJournal.length===1&&s.remoteJournal[0].state==='INTENT'&&s.remoteJournal[0].operation.kind==='INTEGRATION_REF')&&s.integrationSha===c.baseSha&&!s.leases.length,'Initial execution required');

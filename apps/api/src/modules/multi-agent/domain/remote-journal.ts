@@ -1,3 +1,4 @@
+import {allLeasesLive} from './timing.js';
 import {isSha,validLocalCdEvidence,type MultiExecutionSnapshot,type MultiRemoteIntent,type MultiRemoteResult,type MultiRemoteKind,type MultiRemoteEvent} from '@agent/contracts';
 import {integrationBranch,activityBranch,appendMultiEvent} from './execution-state.js';
 import {candidateBranch} from './candidate-branch.js';
@@ -54,7 +55,7 @@ export function validateRemoteJournal(s:MultiExecutionSnapshot){
  check(s.audit.filter(e=>e.action==='REMOTE_INTENT'||e.action==='REMOTE_CONFIRMED').length===s.remoteJournal.length,'Missing remote event');
 }
 function requireRunning(s:MultiExecutionSnapshot,now:number){
- check(s.phase==='RUNNING'&&Number.isSafeInteger(now)&&now>=(s.audit.at(-1)?.at??0)&&s.leases.every(l=>now<l.expiresAt),'Remote execution fenced');
+ check(s.phase==='RUNNING'&&Number.isSafeInteger(now)&&now>=(s.audit.at(-1)?.at??0)&&allLeasesLive(s,now),'Remote execution fenced');
 }
 export function beginRemote(s:MultiExecutionSnapshot,o:MultiRemoteIntent,now:number){
  requireRunning(s,now);validateIntentShape(o,s.projectId,s.executionId);

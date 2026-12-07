@@ -10,6 +10,7 @@ import {ExecutionCurrentStateEntity} from '../../orchestration/entities/executio
 import {PlanSnapshotRepository} from '../../planning/repositories/plan-snapshot.repository.js';
 import {activityBranch,initialMultiExecution,type MultiExecutionStore} from '../domain/execution-state.js';
 import {beginRemote,confirmRemote,remoteKey,validateRemoteJournal,quarantinedNativeMerge} from '../domain/remote-journal.js';
+import {validVerificationDeadline} from '../domain/timing.js';
 import {scheduleMultiAgent} from '../domain/scheduler.js';
 
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
@@ -22,7 +23,7 @@ const caps={readRepository:true,writeRepository:true,scopedContext:true,automati
 function check(condition:unknown,message:string):asserts condition{if(!condition)throw Error(message)}
 function encode(s:MultiExecutionSnapshot,revisionHash:string){
  check(exact(s,['schema','projectId','executionId','proposalHash','integrationSha','phase','version','maxConcurrent','records','leases','audit','integrations','remoteJournal','humanEvidence'])&&s.schema===3&&uuid(s.projectId)&&uuid(s.executionId)&&hex(s.proposalHash)&&hex(revisionHash)&&isSha(s.integrationSha)&&['RUNNING','STOPPED','RECONCILING','COMPLETED'].includes(s.phase)&&[1,2].includes(s.maxConcurrent),'Invalid multi-agent identity');
- check(Number.isSafeInteger(s.version)&&s.version>=0&&s.audit.length===s.version&&s.audit.every((e,i)=>e.version===i+1&&Number.isSafeInteger(e.at)&&e.at>=0&&e.at>=(s.audit[i-1]?.at??0)&&eventKinds.includes(e.action)&&Object.keys(e).every(k=>['version','at','action','activityId','leaseId'].includes(k))),'Invalid audit sequence');
+ check(Number.isSafeInteger(s.version)&&s.version>=0&&s.audit.length===s.version&&s.audit.every((e,i)=>e.version===i+1&&Number.isSafeInteger(e.at)&&e.at>=0&&e.at>=(s.audit[i-1]?.at??0)&&eventKinds.includes(e.action)&&Object.keys(e).every(k=>['version','at','action','activityId','leaseId','verificationDeadline'].includes(k))&&(e.verificationDeadline===undefined||e.action==='PR_OPEN'&&!!e.leaseId&&!!e.activityId&&validVerificationDeadline(e.at,e.verificationDeadline))),'Invalid audit sequence');
  check(s.leases.length<=s.maxConcurrent&&new Set(s.leases.map(l=>l.leaseId)).size===s.leases.length&&new Set(s.leases.map(l=>l.agentId)).size===s.leases.length&&new Set(s.leases.map(l=>l.activityId)).size===s.leases.length,'Invalid lease capacity');
  for(const l of s.leases){
   const r=s.records.find(x=>x.activityId===l.activityId);
@@ -104,6 +105,10 @@ export class PostgresMultiExecutionStore implements MultiExecutionStore{
   // One transition, or an atomic reservation of two independent activities.
   const events=next.audit.slice(previous.audit.length);
   check(events.length===next.version-previous.version&&(events.length===1||events.every(e=>e.action==='RESERVE')),'Invalid transition batch');
+  for(const event of events)if(event.verificationDeadline!==undefined){
+   const l=previous.leases.find(x=>x.leaseId===event.leaseId&&x.activityId===event.activityId);
+   check(l&&event.action==='PR_OPEN'&&validVerificationDeadline(event.at,event.verificationDeadline)&&event.at<l.expiresAt&&previous.records.some(r=>r.activityId===l.activityId&&r.phase==='DEVELOPING')&&next.records.some(r=>r.activityId===l.activityId&&r.phase==='PR_OPEN')&&isDeepStrictEqual(previous.leases,next.leases)&&previous.remoteJournal.some(e=>e.state==='CONFIRMED'&&e.key===remoteKey('PR_OPEN',l.leaseId)),'Invalid durable verification window');
+  }
   check(next.integrations.length===previous.integrations.length+events.filter(e=>e.action==='INTEGRATED').length,'Invalid integration evidence append');
   check(next.humanEvidence.length===previous.humanEvidence.length+events.filter(e=>e.action==='HUMAN_ACCEPTED').length,'Invalid human evidence append');
   const remote=next.remoteJournal.slice(previous.remoteJournal.length),remoteEvents=events.filter(e=>e.action==='REMOTE_INTENT'||e.action==='REMOTE_CONFIRMED');

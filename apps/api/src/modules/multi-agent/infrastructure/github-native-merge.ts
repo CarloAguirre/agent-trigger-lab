@@ -1,3 +1,4 @@
+import {allLeasesLive} from '../domain/timing.js';
 import {isDeepStrictEqual} from 'node:util';
 import {isRepository,isBranch,isSha,genericChanges,validPaths,type MultiExecutionSnapshot,type MultiLease,type MultiRemoteIntent,type ScopedPlannedActivity} from '@agent/contracts';
 import {activityBranch,integrationBranch} from '../domain/execution-state.js';
@@ -24,7 +25,7 @@ export function createGithubNativeMergeAdapter(config:GithubActivityConfig,readP
   check(await ref(c.baseBranch)===c.baseSha&&w.id===c.workflowId&&w.path===c.workflowPath&&w.state==='active','Base or CI changed');
  }
  function lease(s:MultiExecutionSnapshot,l:MultiLease,t:ScopedPlannedActivity){
-  check(s.phase==='RUNNING'&&s.leases.every(x=>now()<x.expiresAt)&&s.leases.some(x=>isDeepStrictEqual(x,l))&&s.records.some(r=>r.activityId===l.activityId&&r.phase==='INTEGRATING'&&r.agentId===l.agentId)&&l.branch===activityBranch(s.projectId,l.activityId,l.attempt)&&t.id===l.activityId&&t.mode==='AGENT'&&!t.blockers.length&&validPaths(t.paths),'Native merge scope unavailable');
+  check(s.phase==='RUNNING'&&allLeasesLive(s,now())&&s.leases.some(x=>isDeepStrictEqual(x,l))&&s.records.some(r=>r.activityId===l.activityId&&r.phase==='INTEGRATING'&&r.agentId===l.agentId)&&l.branch===activityBranch(s.projectId,l.activityId,l.attempt)&&t.id===l.activityId&&t.mode==='AGENT'&&!t.blockers.length&&validPaths(t.paths),'Native merge scope unavailable');
  }
  async function commit(sha:string,first:string,second:string){
   const r=obj(await get('commits/'+sha+'?per_page=100')),tree=obj(obj(r.commit).tree).sha;

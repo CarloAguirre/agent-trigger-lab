@@ -80,7 +80,7 @@ export function createMultiSessionRegistry({now=Date.now,maxConcurrent=2,heartbe
   }finally{claimsInFlight--}
  }
  function complete(id:string,leaseId:string){
-  expire();const s=sessions.get(id);requireSession(s&&live(s)&&s.pending?.state==='CLAIMED'&&s.pending.context.lease.leaseId===leaseId&&now()<s.pending.context.lease.expiresAt);
+  expire();const s=sessions.get(id);requireSession(s&&live(s)&&s.pending?.state==='CLAIMED'&&s.pending.context.lease.leaseId===leaseId);
   delete s.pending;
  }
  function stop(){closed=true;for(const s of sessions.values())revoke(s)}

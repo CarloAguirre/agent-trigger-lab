@@ -68,6 +68,8 @@ export interface MultiAuditEvent {
  action:'RESERVE'|'CLAIM'|'PR_OPEN'|'VERIFYING'|'INTEGRATING'|'RECONCILE'|'INTEGRATED'|'CANCEL'|'STOP'|'HUMAN_ACCEPTED'|'RESUME'|'REMOTE_INTENT'|'REMOTE_CONFIRMED'|'PROJECT_COMPLETED';
  activityId?:string;
  leaseId?:string;
+ /** Supervisor validation window; never extends the model's original grant. */
+ verificationDeadline?:number;
 }
 
 /** Evidence collected by ACC adapters, not supplied by agents. */

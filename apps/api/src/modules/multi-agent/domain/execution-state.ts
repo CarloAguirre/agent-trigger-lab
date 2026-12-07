@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {isSha,type MultiExecutionSnapshot,type MultiScheduleInput,type MultiLease,type MultiActivityRecord,type MultiAuditEvent,type ScopedPlannedActivity} from '@agent/contracts';
+import {allLeasesLive,leaseDeadline,validVerificationDeadline} from './timing.js';
 import {quarantinedNativeMerge} from './remote-journal.js';
 import {verifyNativeMergeCompletion} from './native-merge-policy.js';
 import {scheduleMultiAgent} from './scheduler.js';
@@ -35,7 +36,7 @@ export function appendMultiEvent(s:MultiExecutionSnapshot,action:MultiAuditEvent
 export function reserveReady(s:MultiExecutionSnapshot,expected:number,input:PlanInput,now:number,ttl:number,makeId=randomUUID){
  atVersion(s,expected,now);requireState(s.phase==='RUNNING','Execution is not running');
  requireState(Number.isSafeInteger(ttl)&&ttl>0&&ttl<=600000,'Invalid lease duration');
- requireState(s.leases.every(l=>now<l.expiresAt),'Expired lease requires reconciliation');
+ requireState(allLeasesLive(s,now),'Expired lease requires reconciliation');
  const confirmed=new Set(s.remoteJournal.filter(e=>e.state==='CONFIRMED').map(e=>e.key));
  requireState(s.remoteJournal.every(e=>e.state!=='INTENT'||confirmed.has(e.operation.key))&&!quarantinedNativeMerge(s),'Remote operation unresolved');
  const selection=scheduleMultiAgent({...input,records:s.records,maxConcurrent:s.maxConcurrent});
@@ -53,8 +54,8 @@ export function reserveReady(s:MultiExecutionSnapshot,expected:number,input:Plan
 function owned(s:MultiExecutionSnapshot,leaseId:string,agentId:string,now:number){
  requireState(s.phase==='RUNNING','Execution is not running');
  const lease=s.leases.find(l=>l.leaseId===leaseId&&l.agentId===agentId);
- requireState(lease&&now<lease.expiresAt,'Lease unavailable');
- requireState(s.leases.every(l=>now<l.expiresAt),'Expired lease requires reconciliation');
+ requireState(lease&&now<leaseDeadline(s,lease),'Lease unavailable');
+ requireState(allLeasesLive(s,now),'Expired lease requires reconciliation');
  const record=s.records.find(r=>r.activityId===lease.activityId);
  requireState(record&&active.has(record.phase)&&record.agentId===agentId&&record.attempt===lease.attempt,'Lease record mismatch');
  return {lease,record};
@@ -65,16 +66,19 @@ type NextPhase=keyof typeof actions;
 /** Called only by an authorized service after its external operation is verified.
  * The lease ID alone does not authenticate the caller.
  */
-export function advanceLease(s:MultiExecutionSnapshot,expected:number,leaseId:string,agentId:string,phase:NextPhase,now:number){
+export function advanceLease(s:MultiExecutionSnapshot,expected:number,leaseId:string,agentId:string,phase:NextPhase,now:number,verificationDeadline?:number){
  atVersion(s,expected,now);const {lease,record}=owned(s,leaseId,agentId,now);
  requireState(Object.hasOwn(transitions,record.phase)&&transitions[record.phase as keyof typeof transitions]===phase,'Invalid activity transition');
  if(phase==='INTEGRATING')requireState(!s.records.some(r=>r.phase==='INTEGRATING'),'Integration queue is busy');
- return appendMultiEvent(s,actions[phase],now,{records:replaceRecord(s,{...record,phase})},lease);
+ if(verificationDeadline!==undefined)requireState(phase==='PR_OPEN'&&validVerificationDeadline(now,verificationDeadline)&&now<lease.expiresAt&&s.remoteJournal.some(e=>e.state==='CONFIRMED'&&e.key==='PR_OPEN:'+lease.leaseId),'Invalid supervisor verification window');
+ const next=appendMultiEvent(s,actions[phase],now,{records:replaceRecord(s,{...record,phase})},lease);
+ if(verificationDeadline!==undefined)next.audit[next.audit.length-1]={...next.audit.at(-1)!,verificationDeadline};
+ return next;
 }
 export function fenceExecution(s:MultiExecutionSnapshot,expected:number,now:number,stop=false){
  atVersion(s,expected,now);
  requireState(s.phase==='RUNNING','Execution is not running');
- requireState(stop||s.leases.some(l=>now>=l.expiresAt),'No expired lease');
+ requireState(stop||!allLeasesLive(s,now),'No expired lease');
  // All outstanding operations may still be in flight. Retain every reservation.
  const records=s.records.map(r=>active.has(r.phase)?{...r,phase:'RECONCILING' as const}:r);
  return appendMultiEvent(s,stop?'STOP':'RECONCILE',now,{phase:stop?'STOPPED':'RECONCILING',records});
@@ -111,7 +115,7 @@ export function recordIntegrated(s:MultiExecutionSnapshot,expected:number,leaseI
 
 /** Human acceptance originates in an authenticated dashboard action, never from an agent. */
 export function acceptMultiHuman(s:MultiExecutionSnapshot,expected:number,input:PlanInput,activityId:string,evidence:string,now:number){
- atVersion(s,expected,now);requireState(s.phase==='RUNNING'&&s.leases.every(l=>now<l.expiresAt),'Execution is not running');
+ atVersion(s,expected,now);requireState(s.phase==='RUNNING'&&allLeasesLive(s,now),'Execution is not running');
  const confirmed=new Set(s.remoteJournal.filter(e=>e.state==='CONFIRMED').map(e=>e.key));
  requireState(s.remoteJournal.every(e=>e.state!=='INTENT'||confirmed.has(e.operation.key))&&!quarantinedNativeMerge(s),'Remote operation unresolved');
  const task=input.activities.find(a=>a.id===activityId);

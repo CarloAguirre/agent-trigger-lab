@@ -42,3 +42,14 @@ Use a new synthetic EDT with contracts first, two independent activities with di
 
 ## Delivery policy
 Publish traceable increments and verify cumulative CI. One local integration request at end of a coherent block; no request to test a foundation without a wired runnable system. Explicitly distinguish tested pure logic, simulated integration, live host and Windows acceptance.
+
+
+## Integration block — experimental internal coordinator
+
+- v8.2 reference remains unchanged at 182efe8. v9 cumulative CI through 84b6df0: 241/241, no failures or skips, audit 3 full / 0 runtime findings.
+- Candidate identity binds project, lease, activity attempt, current integration base and exact PR head. Build on an isolated candidate ref; use a two-parent commit with the activity tree when base is unchanged, otherwise merge only on the disposable candidate branch. Verify the combined first-parent diff, exact parent order, workflow, CI run and jobs. No integration/base ref mutation during preparation.
+- Local CD accepts candidate refs only through explicit backend opt-in. One candidate at a time; same SHA/run ID, ordered validation steps, consume evidence once. Extension supports the bounded candidate ref namespace without exposing arbitrary commands.
+- Internal coordinator reserves activities via durable CAS, creates branches, attaches contexts, commits claims, observes scoped commits, opens PRs and serializes candidate preparation/CI/CD. Integration can release a dependency only after policy approval and exact promotion observation. Simulated coordinator tests exercise two agents, stale/unknown policy and failed CD.
+- **Do not enable production/real-host v9 yet.** The coordinator is not registered in the HTTP/MCP runtime. PR number/candidate tracking is runtime-only in this increment; a restart must fence and reconcile, never replay a write. Explicit human acceptance, lifecycle authorization, durable candidate recovery, session transport, dashboard and host acceptance remain pending.
+- **Promotion boundary:** normal GitHub PR merge may create a different commit and its head guard does not constitute an atomic compare-and-swap on the integration base. The coordinator intentionally has no default promoter. Until an approved, independently verified exact-candidate promotion mechanism and PR policy reader are available, it reports WAITING_REVIEW or WAITING_PROMOTION and retains reservations. Do not bypass branch protection, force push, or weaken CI/CD to resolve this. Validate actual PR closure/merge and resulting SHA before releasing dependencies.
+- The target repository must already have a suitable workflow that runs on candidate branch pushes. If no matching CI is observed, wait within the authorized lease; do not change target workflows automatically. Existing v8.2 extension need not be replaced until coherent v9 acceptance.

@@ -92,6 +92,14 @@ boot=setTimeout(()=>halt('El host no entregó la vinculación privada. Consulta 
 })();
 </script></body></html>`;
 export const multiAgentResource={uri:multiAgentUri,name:'ACC Multi-Agent · v9',mimeType};
+// Desktop may retain an older tool catalog after a server upgrade. Only
+// historical panel URIs are aliases; always serve the current dispatch protocol.
+// Keep the requested URI in the response for MCP resource correlation.
+const compatibleMultiAgentUris=new Set<string>([
+ multiAgentUri,
+ 'ui://widget/acc-multi-agent-v90-r1.html',
+ 'ui://widget/acc-multi-agent-v90-r2.html'
+]);
 export function readMultiAgentResource(uri:unknown){
- return uri===multiAgentUri?{contents:[{...multiAgentResource,text:html,_meta:{ui:{csp:{connectDomains:[],resourceDomains:[]}},'openai/widgetDescription':'Panel individual de ACC v9. Heartbeat, continuación de una actividad reservada y revocación de despacho.'}}]}:null;
+ return typeof uri==='string'&&compatibleMultiAgentUris.has(uri)?{contents:[{...multiAgentResource,uri,text:html,_meta:{ui:{csp:{connectDomains:[],resourceDomains:[]}},'openai/widgetDescription':'Panel individual de ACC v9. Heartbeat, continuación de una actividad reservada y revocación de despacho.'}}]}:null;
 }

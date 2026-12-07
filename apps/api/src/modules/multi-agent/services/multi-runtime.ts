@@ -84,13 +84,13 @@ export function createMultiRuntime(o:Options){
    const sessions=createCoordinatorSessionPort(o.client,defs,data.agentCount);
    const config:GithubActivityConfig={repository:repo.name,baseBranch:repo.branch,baseSha:repo.sha,workflowId:repo.workflow.id,workflowPath:repo.workflow.path};
    const readPolicy=(o.readPolicy??createGithubPrPolicyReader)(repo.name);
-   const coordinator=(o.makeCoordinator??createMultiCoordinator)({initial,activities,order:p.plan.order,policy:{repository:repo.name,workflowId:repo.workflow.id},store:o.store,sessions,github:(o.github??createGithubActivityAdapter)(config),native:(o.native??createGithubNativeMergeAdapter)(config,readPolicy),readPolicy,cd:createCandidateCdQueue(o.localCd,now),now,deadline,assertOwned:o.assertOwned});
+   const coordinator=(o.makeCoordinator??createMultiCoordinator)({initial,activities,order:p.plan.order,policy:{repository:repo.name,workflowId:repo.workflow.id},store:{read:async id=>{o.assertOwned();return o.store.read(id)},compareAndSwap:async(before,after)=>{o.assertOwned();return o.store.compareAndSwap(before,after)}},sessions,github:(o.github??createGithubActivityAdapter)(config),native:(o.native??createGithubNativeMergeAdapter)(config,readPolicy),readPolicy,cd:createCandidateCdQueue(o.localCd,now),now,deadline,assertOwned:o.assertOwned});
    o.assertOwned();check(!closed,'Runtime closed');
    check(await o.store.initialize(initial,current.planRevisionHash,current.version),'Execution already exists');
    const r:Run={id,deadline,sessions,coordinator,started:false,halted:false,failure:false};run=r;
    try{
     active(r);const launches=await sessions.issue(deadline);active(r);schedule(r);
-    return {projectId:id,executionId:initial.executionId,expiresAt:deadline,launches:launches.map(l=>({...l,prompt:'Vincula únicamente este agente ACC v9 con bind_multi_agent_v90 usando sessionId '+l.sessionId+' y bootstrap '+l.bootstrap+'. No ejecutes actividades hasta recibir la continuación del panel. Conserva modelKey solo para argumentos MCP y respeta las confirmaciones del host.'}))};
+    return {projectId:id,executionId:initial.executionId,expiresAt:deadline,launches:launches.map(l=>({agentId:l.agentId,provider:l.provider,sessionId:l.sessionId,prompt:'Vincula únicamente este agente ACC v9 con bind_multi_agent_v90 usando sessionId '+l.sessionId+' y bootstrap '+l.bootstrap+'. No ejecutes actividades hasta recibir la continuación del panel. Conserva modelKey solo para argumentos MCP y respeta las confirmaciones del host.'}))};
    }catch(e){r.failure=true;r.halted=true;await coordinator.stop().catch(()=>{});throw e}
   })();
   issuing=work;try{return await work}finally{issuing=undefined}
@@ -124,8 +124,9 @@ export function createMultiRuntime(o:Options){
    // wait for its own failure path to persist the fence.
    const before=run;
    const stop=before?.coordinator.stop();
-   await issuing?.catch(()=>{});await pumping?.catch(()=>{});
-   if(stop)await stop;else if(run)await run.coordinator.stop();
+   const outcomes=await Promise.allSettled([issuing,pumping,stop]);
+   if(!before&&run)await run.coordinator.stop();
+   if(stop&&outcomes[2].status==='rejected')throw Error('Multi-agent shutdown not confirmed');
   })();
  }
  return {play,claim,status,acceptHuman,stop,step,close};

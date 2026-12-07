@@ -19,10 +19,14 @@ import {createRunner} from '../modules/orchestration/services/pilot-runner.js';
 import {createProjectRunner} from '../modules/orchestration/services/general-runner.js';
 import {createPlanningChannel,callBridge} from '../modules/planning/services/planning-channel.js';
 import {createLocalCd} from '../modules/local-cd/local-cd.service.js';
+import {PostgresMultiExecutionStore} from '../modules/multi-agent/repositories/postgres-multi-execution.store.js';
+import {createMultiMcpClient} from '../modules/multi-agent/infrastructure/multi-mcp-client.js';
+import {createMultiRuntime,fencePersistedMultiRuns} from '../modules/multi-agent/services/multi-runtime.js';
 import type {RuntimeOptions} from '../config/runtime-options.js';
 
 type Options=RuntimeOptions&{url:string;schema?:string;requireActivation?:boolean;stateRoot:string;onOwnershipLost:()=>void};
 export async function createPostgresRuntime(options:Options){
+ if(options.multiAgent&&(!options.multiBridgeKey||!options.multiClaimKey||options.unifiedBridgeKey||options.unifiedExecution||!options.localCd))throw Error('Invalid multi-agent runtime options');
  const context=await NestFactory.createApplicationContext(DatabaseModule.register(options.url,options.schema),{logger:false,abortOnError:false});
  const db=context.get(DataSource);
  let lease:RuntimeLease|undefined;
@@ -36,8 +40,9 @@ export async function createPostgresRuntime(options:Options){
   const planner=new PostgresPlannerStore(current,{...options.integrationOptions,generic:true});
   const rawActivity=options.runnerOptions?.bridge??createActivityBridge(),rawPlanning=options.planningBridge??callBridge;
   const owned=lease;
-  const unifiedLaunches=context.get(PostgresUnifiedLaunchStore);
+  const unifiedLaunches=context.get(PostgresUnifiedLaunchStore),multiStore=context.get(PostgresMultiExecutionStore);
   const activityBridge=async (data:Record<string,unknown>)=>{
+   if(options.multiAgent)throw Error('Historical dispatch disabled in multi-agent mode');
    if(data.action==='start'||data.action==='session-reset')owned.assertOwned();
    if(options.unifiedExecution&&data.action==='start'){
     const launch=await unifiedLaunches.active(),c=data.context as Record<string,unknown>|undefined;
@@ -49,6 +54,7 @@ export async function createPostgresRuntime(options:Options){
    return rawActivity(data);
   };
   const planningBridge:typeof callBridge=async data=>{
+   if(options.multiAgent)throw Error('Historical MCP planning disabled in multi-agent mode');
    if(data.action!=='cancel')owned.assertOwned();
    return rawPlanning(data);
   };
@@ -61,9 +67,11 @@ export async function createPostgresRuntime(options:Options){
   // tickets, timers or turns. Every project must have a valid current pointer.
   owned.assertOwned();
   await unifiedLaunches.revokeActive();
-  for(const {id} of await projects.list()){
+  const known=await projects.list();
+  await fencePersistedMultiRuns(multiStore,known.map(p=>p.id),()=>owned.assertOwned());
+  for(const {id} of known){
    await current.get(id);
-   await revoke(id);
+   if(!options.multiAgent)await revoke(id);
    for(const engine of [1,2] as const){
     const record=await executions.get(id,engine);
     if(record)await executions.markInterrupted(id,engine,record.version,new Date());
@@ -73,7 +81,8 @@ export async function createPostgresRuntime(options:Options){
   const channel=createPlanningChannel(planner,planningBridge,{generic:true});
   const generalStore=context.get(PostgresRunnerStore),pilotStore=context.get(PostgresPilotRunnerStore);
   const runnerOptions={...options.integrationOptions,...options.runnerOptions,planner,projects,integrations,bridge:activityBridge};
-  const localCd=options.localCd&&options.unifiedExecution?createLocalCd():undefined;
+  const localCd=options.localCd&&(options.unifiedExecution||options.multiAgent)?createLocalCd(Date.now,{allowCombined:options.multiAgent===true}):undefined;
+  const multiRuntime=options.multiAgent&&options.multiBridgeKey&&localCd?createMultiRuntime({store:multiStore,current:id=>current.get(id),client:createMultiMcpClient(options.multiBridgeKey),localCd,assertOwned:()=>owned.assertOwned()}):undefined;
   const general=createProjectRunner(options.stateRoot,{...runnerOptions,localCd,storage:generalStore,loadContext:id=>generalStore.loadContext(id)});
   const legacy=createRunner(options.stateRoot,{...runnerOptions,storage:pilotStore,loadContext:id=>pilotStore.loadContext(id),sequence:true});
   const lifecycle=createUnifiedLaunchLifecycle(unifiedLaunches);
@@ -94,18 +103,18 @@ export async function createPostgresRuntime(options:Options){
   function close(){
    return closing??=(async()=>{
     try{
+     const outcomes=await Promise.allSettled([multiRuntime?.close(),general.close(),legacy.close()]);
      localCd?.close();
-     const outcomes=await Promise.allSettled([general.close(),legacy.close()]);
      // Wait for both engines before releasing the shared database lease.
      if(outcomes.some(x=>x.status==='rejected'))throw Error('Runner shutdown not confirmed');
      owned.assertOwned();
      await unifiedLaunches.revokeActive();
-     for(const {id} of await projects.list())await revoke(id);
+     if(!options.multiAgent)for(const {id} of await projects.list())await revoke(id);
     }finally{try{await owned.release();}finally{await context.close();}}
    })();
   }
   onLoss=()=>{void close().catch(()=>{process.exitCode=1;});};
   owned.assertOwned();
-  return {projects,integrations,planner,channel,general,legacy,unifiedLink,unifiedLocal,localCd,assertOwned:()=>owned.assertOwned(),close};
+  return {projects,integrations,planner,channel,general,legacy,unifiedLink,unifiedLocal,localCd,multiRuntime,assertOwned:()=>owned.assertOwned(),close};
  }catch(error){try{await lease?.release();}finally{await context.close();}throw error;}
 }

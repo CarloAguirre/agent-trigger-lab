@@ -25,6 +25,8 @@ import {LocalSecurityPolicy} from './security/local-security.policy.js';
 import {createLocalHttpMiddleware} from './security/local-http.middleware.js';
 import {createUnifiedLinkHandler} from './modules/orchestration/infrastructure/unified-link-http.js';
 import {createLocalCdHandler} from './modules/local-cd/local-cd.http.js';
+import {createMultiLocalHandler} from './modules/multi-agent/infrastructure/multi-local-http.js';
+import {createMultiClaimHandler} from './modules/multi-agent/infrastructure/multi-claim-http.js';
 import {createUnifiedLocalHandler} from './modules/orchestration/infrastructure/unified-local-http.js';
 
 type Options=LocalControlOptions&{database?:{url:string;schema?:string;requireActivation?:boolean}};
@@ -32,7 +34,8 @@ type ExpressInstance={disable(name:string):void;set(name:string,value:unknown):v
 
 export async function createNestControl(options:Options={}){
  if(options.unifiedExecution&&(!options.unifiedBridgeKey||!options.database))throw Error('Unified execution requires PostgreSQL and bridge authorization');
- if(options.localCd&&!options.unifiedExecution)throw Error('Local CD requires unified execution');
+ if(options.multiAgent&&(!options.database||!options.multiBridgeKey||!options.multiClaimKey||options.unifiedBridgeKey||options.unifiedExecution||!options.localCd))throw Error('Multi-agent execution requires PostgreSQL, isolated MCP and local CD');
+ if(options.localCd&&!options.unifiedExecution&&!options.multiAgent)throw Error('Local CD requires unified execution');
  const port=options.port??PORTS.api;
  const webOrigin=options.webOrigin===undefined?WEB_ORIGIN:options.webOrigin;
  const stateRoot=options.stateRoot??join(homedir(),'.agent-trigger-lab');
@@ -44,7 +47,7 @@ export async function createNestControl(options:Options={}){
  const integrations=pg?.integrations??createIntegrations(stateRoot,options.integrationOptions);
  const planner=pg?.planner??createPlanner(stateRoot,{...options.integrationOptions,generic:true});
  const channel=pg?.channel??createPlanningChannel(planner,options.planningBridge,{generic:true});
- const previewOnly=!!(pg&&options.unifiedBridgeKey);
+ const previewOnly=!!(pg&&(options.unifiedBridgeKey||options.multiAgent));
  const rejectLegacy=async()=>{throw Error('Modo v8.1: usa Play del workspace unificado; planificación histórica deshabilitada.');};
  const runnerOptions={planner,projects:store,integrations,...options.integrationOptions,...options.runnerOptions};
  const legacy=pg?.legacy??createRunner(stateRoot,{...runnerOptions,sequence:true});
@@ -71,9 +74,9 @@ export async function createNestControl(options:Options={}){
   repositories:()=>integrations.repositories(),options:repo=>integrations.options(repo),health:()=>integrations.health(),configureGithub:(id,data)=>integrations.configureGithub(id,data),get:async id=>integrations.get(id),
   configureChat:async(id,data)=>integrations.configureChat(id,data),
   configurePstack:async(id,data)=>integrations.configurePstack(id,data),
- },{assertExists:async id=>{await store.get(id);}},{project:async id=>store.get(id),config:async id=>integrations.get(id),prepare:previewOnly?rejectLegacy:(p,c)=>planner.prepare(p,c),...channel,
+ },{assertExists:async id=>{await store.get(id);}},{project:async id=>store.get(id),config:async id=>integrations.get(id),prepare:previewOnly&&!options.multiAgent?rejectLegacy:(p,c)=>planner.prepare(p,c),...channel,
   ...(previewOnly?{dispatch:rejectLegacy,sync:rejectLegacy}:{}),
-  get:async id=>planner.get(id),propose:previewOnly?rejectLegacy:async(p,c,data)=>planner.propose(p,c,data),approve:previewOnly?rejectLegacy:async(p,c,data)=>planner.approve(p,c,data)
+  get:async id=>planner.get(id),propose:previewOnly&&!options.multiAgent?rejectLegacy:async(p,c,data)=>planner.propose(p,c,data),approve:previewOnly&&!options.multiAgent?rejectLegacy:async(p,c,data)=>planner.approve(p,c,data)
  },{project:async id=>store.get(id),config:async id=>integrations.get(id),plan:async id=>planner.get(id),legacy,general,previewOnly},security,lifecycle,{stateRoot,databaseUrl:options.database?.url??null}),{bodyParser:false,logger:false,abortOnError:false}).catch(async error=>{await closeRuntime();throw error;});
  try{
   app.useGlobalPipes(new ValidationPipe({
@@ -94,6 +97,10 @@ export async function createNestControl(options:Options={}){
    const local=createUnifiedLocalHandler(security,pg.unifiedLocal);
    app.use((req:import('node:http').IncomingMessage,res:import('node:http').ServerResponse,next:()=>void)=>{if(!internal(req,res)&&!local(req,res))next();});
   }
+  if(pg?.multiRuntime&&options.multiClaimKey){
+   const claim=createMultiClaimHandler(port,options.multiClaimKey,pg.multiRuntime.claim,pg.assertOwned),local=createMultiLocalHandler(security,pg.multiRuntime,pg.assertOwned);
+   app.use((req:import('node:http').IncomingMessage,res:import('node:http').ServerResponse,next:()=>void)=>{if(!claim(req,res)&&!local(req,res))next()});
+  }
   if(pg?.localCd){const handler=createLocalCdHandler(security,pg.localCd,pg.assertOwned);app.use((req:import('node:http').IncomingMessage,res:import('node:http').ServerResponse,next:()=>void)=>{if(!handler(req,res))next();});}
   app.use(createLocalHttpMiddleware(security,compatibility.handle,()=>document));
   await app.init();
@@ -113,9 +120,11 @@ export async function startNestControl(){
  const {stateRoot,databaseUrl:url}=loadApiConfig();
  if(!readActivation(stateRoot))throw Error('PostgreSQL activation required. Run npm run db:activate offline.');
  const unifiedBridgeKey=process.env.ACC_UNIFIED_BRIDGE_KEY,unifiedExecution=process.env.ACC_UNIFIED_EXECUTION==='1';
- const localCd=process.env.ACC_LOCAL_CD==='1';
+ const localCd=process.env.ACC_LOCAL_CD==='1',multiAgent=process.env.ACC_MULTI_AGENT==='1';
+ const multiBridgeKey=process.env.ACC_MULTI_BRIDGE_KEY,multiClaimKey=process.env.ACC_MULTI_CLAIM_KEY;
+ delete process.env.ACC_MULTI_AGENT;delete process.env.ACC_MULTI_BRIDGE_KEY;delete process.env.ACC_MULTI_CLAIM_KEY;
  delete process.env.ACC_UNIFIED_BRIDGE_KEY;delete process.env.ACC_UNIFIED_EXECUTION;delete process.env.ACC_LOCAL_CD;
- const {server,token,origin,app}=await createNestControl({stateRoot,database:{url,requireActivation:true},unifiedBridgeKey,unifiedExecution,localCd});
+ const {server,token,origin,app}=await createNestControl({stateRoot,database:{url,requireActivation:true},unifiedBridgeKey,unifiedExecution,localCd,multiAgent,multiBridgeKey,multiClaimKey});
  try{await app.listen(PORTS.api,'127.0.0.1');}
  catch(error){await app.close().catch(()=>{});throw error;}
  console.log('API local (NestJS / PostgreSQL): '+origin+'\nFrontend: '+WEB_ORIGIN+'\nCódigo de sesión local: '+token+'\nNo compartas este código ni expongas la API.');

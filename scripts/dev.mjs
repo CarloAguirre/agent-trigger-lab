@@ -14,8 +14,11 @@ const state={WEB:false,API:false,MCP:false,EMITTER:false,NGROK:false};
 let apiChild=null,apiStarted=false,stopping=false,sessionCode='',summaryShown=false,timer=null;
 const skipNgrok=process.argv.includes('--no-ngrok');
 const unifiedExecution=process.argv.includes('--unified-execute');
-const localCd=process.argv.includes('--local-cd');
-if(localCd&&!unifiedExecution)throw Error('--local-cd requiere --unified-execute');
+const multiAgent=process.argv.includes('--multi-agent');
+const localCd=process.argv.includes('--local-cd')||multiAgent;
+if(multiAgent&&(unifiedExecution||process.argv.includes('--unified-preview')))throw Error('Selecciona un solo modo de ejecución');
+const multiBridgeKey=multiAgent?randomBytes(32).toString('hex'):undefined,multiClaimKey=multiAgent?randomBytes(32).toString('hex'):undefined;
+if(localCd&&!unifiedExecution&&!multiAgent)throw Error('--local-cd requiere --unified-execute');
 if(unifiedExecution&&process.argv.includes('--unified-preview'))throw Error('Selecciona un solo modo v8.1');
 const unifiedPreview=process.argv.includes('--unified-preview')||unifiedExecution;
 const unifiedKey=unifiedPreview?randomBytes(32).toString('hex'):undefined;
@@ -56,6 +59,9 @@ function stop(code=0){
 }
 function launch(name,command,args,cwd){
  const env={...process.env,NO_COLOR:'1',FORCE_COLOR:'0'};
+ delete env.ACC_MULTI_AGENT;delete env.ACC_MULTI_BRIDGE_KEY;delete env.ACC_MULTI_CLAIM_KEY;
+ if(multiAgent&&['API','MCP','WEB'].includes(name))env.ACC_MULTI_AGENT='1';
+ if(multiAgent&&multiBridgeKey&&multiClaimKey&&(name==='API'||name==='MCP')){env.ACC_MULTI_BRIDGE_KEY=multiBridgeKey;env.ACC_MULTI_CLAIM_KEY=multiClaimKey}
  delete env.ACC_UNIFIED_BRIDGE_KEY;delete env.ACC_UNIFIED_PREVIEW;delete env.ACC_UNIFIED_EXECUTION;delete env.ACC_LOCAL_CD;
  if(localCd&&(name==='API'||name==='WEB'))env.ACC_LOCAL_CD='1';
  if(unifiedKey&&(name==='API'||name==='MCP'))env.ACC_UNIFIED_BRIDGE_KEY=unifiedKey;
@@ -92,7 +98,8 @@ if(!skipNgrok){
 process.on('SIGINT',()=>stop());
 process.on('SIGTERM',()=>stop());
 log('DEV','Iniciando servicios locales...');
-if(unifiedExecution)log('DEV','v8.1: ejecución unificada autorizada por Play; rama aislada y CI obligatorio.');
+if(multiAgent)log('DEV','v9 experimental: plan revisado, sesiones aisladas, CI/CD obligatorio.');
+else if(unifiedExecution)log('DEV','v8.1: ejecución unificada autorizada por Play; rama aislada y CI obligatorio.');
 else if(unifiedPreview)log('DEV','v8.1: vista previa de vinculación y planificación; sin ejecución automática.');
 if(localCd)log('DEV','CD local obligatorio: conecta ACC Connector antes de Play.');
 launch('MCP',process.execPath,[join(root,'apps/mcp/dist/main.mjs')],root);

@@ -94,3 +94,10 @@ CI evidence through 10dd8ed: 259/259 passed, no failures/skips, audit 3 full / 0
 - One new run per runtime process in this first cut. Preflight errors before durable initialization may be corrected; uncertain initialization or issued grants are not replayed. The current session authorization ceiling is one hour, lease ceiling ten minutes, including both CI/CD passes. The design still needs phase-specific budgets, complete restart reconciliation and multiple sequential launches.
 - This block adds actual HTTP composition, simulated lifecycle and VM panel tests; it does not establish live ChatGPT Desktop acceptance, real target GitHub PR permissions, or Claude compatibility. Keep v8.2 installed until the complete v9 acceptance block. The first dashboard architecture regression was fixed by moving transport behind a service and hook, not by weakening the cross-module checks.
 
+
+
+## Planning and successive completed runs
+
+- v9 now exposes only its own execution tools plus the audited v8.1 planning-only tools. The local planning Play uses an isolated preview grant, retrieves the exact EDT/GitHub/Pstack context and validates a proposal. The server publishes the immutable staged proposal to the project pointer as AWAITING_REVIEW, atomically revoking the planning grant. The MCP receipt describes the validated proposal, not a development authorization. Local review and v9 Play remain explicit. The planning channel cannot dispatch either historical or v9 execution.
+- A new project can be launched in the same process only after the previous v9 run is COMPLETED, has no reservations, its remote session revocation is confirmed, and no supervisor operation is in flight. Reset is authenticated, checks the previous execution ID, requires all sessions revoked and zero in-flight claims, then clears old credentials. Stopped or ambiguous runs remain fenced; no silent reset or resume. Previous snapshots remain durable.
+- Timing is still conservative: one hour per session and ten minutes per activity including CI/CD. Phase-specific durable authorization windows and live provider acceptance remain pending.

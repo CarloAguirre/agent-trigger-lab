@@ -107,7 +107,9 @@ export function createMultiRuntime(o:Options){
   issuing=work;try{return await work}finally{issuing=undefined}
  }
  async function claim(c:MultiAuthorizedActivity){
-  const r=run;if(!r||!r.started||r.halted||closed||c.projectId!==r.id)return false;
+  const r=run;if(!r||!r.started||r.halted||closed||issuing||c.projectId!==r.id)return false;
+  const snapshot=r.coordinator.status().snapshot;
+  if(snapshot.phase!=='RUNNING'||c.executionId!==snapshot.executionId||c.proposalHash!==snapshot.proposalHash)return false;
   try{active(r);return await r.coordinator.claim(c)}catch{return false}
  }
  async function status(id:string){
@@ -140,7 +142,10 @@ export function createMultiRuntime(o:Options){
    if(stop&&outcomes[2].status==='rejected')throw Error('Multi-agent shutdown not confirmed');
   })();
  }
- async function canPlan(id:string){return !closed&&(!used||reusable())&&!issuing&&multiUuid(id)&&!await o.store.read(id)}
+ async function canPlan(id:string){
+  const idle=()=>!closed&&(!used||reusable())&&!issuing;
+  return multiUuid(id)&&idle()&&!await o.store.read(id)&&idle();
+ }
  return {play,claim,status,acceptHuman,stop,step,close,canPlan};
 }
 /** Startup fence for both runtime modes: no automatic remote retry. */

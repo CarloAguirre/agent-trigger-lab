@@ -56,3 +56,29 @@ test('Reviewed Pstack mismatch refuses Play without remote mutations',async()=>{
  await assert.rejects(()=>f.runtime.play(projectId,play),/Pstack configuration/);assert.equal(f.calls.length,0);assert.equal(f.snapshot(),null);
  await f.runtime.close();
 });
+
+test('Only a verified completed run can reset MCP and launch a different project; old claims stay fenced',async()=>{
+ const another=randomUUID(),snapshots=new Map(),sessions=[],coordinators=[],resets=[];
+ const current=id=>({version:3,planRevisionHash:revision,integrations:{github:{repository,branch:'main',baseSha:base,workflow,permissions:{push:true}},pstack:{repository:'Example/pstack',ref:'main'}},planner:{phase:'PLAN_REVIEWED',pstackRef:'main',context:{schema:2,projectId:id,repository:{name:repository,branch:'main',sha:base,workflow},methodology:{repository:'Example/pstack'}},plan:{proposalHash,activities:tasks,order:['api','web']}}});
+ const store={initialize:async s=>{if(snapshots.has(s.projectId))return false;snapshots.set(s.projectId,s);return true},read:async id=>snapshots.get(id)??null,compareAndSwap:async()=>false};
+ const client={issue:async b=>{const sessionId=randomUUID();sessions.push({sessionId,agentId:b.agentId,provider:b.provider,phase:'BOUND',panelReady:true,activityId:null});return {sessionId,bootstrap:'d'.repeat(64)}},status:async()=>structuredClone(sessions),stop:async()=>{for(const s of sessions)s.phase='REVOKED'},reset:async id=>{assert.ok(sessions.every(s=>s.phase==='REVOKED'));resets.push(id);sessions.length=0}};
+ const localCd=createLocalCd(()=>1000,{allowCombined:true});localCd.pair(repository);
+ // Test the supervisor's lifecycle boundary; actual integration evidence is
+ // tested by the native coordinator and PostgreSQL suites independently.
+ const runtime=createMultiRuntime({store,current:async id=>current(id),client,localCd,assertOwned:()=>{},now:()=>1000,interval:0,github:()=>({}),native:()=>({}),readPolicy:()=>async()=> 'ALLOWED',makeCoordinator:o=>{
+  let snapshot=o.initial,revoked=false;
+  const c={start:async()=>{},tick:async()=>{},dispatchReady:async()=>{},claim:async()=>assert.fail('Stale claim reached coordinator'),status:()=>({snapshot,sessionRevocationConfirmed:revoked}),stop:async()=>{await o.sessions.stop();revoked=true;snapshot={...snapshot,phase:'STOPPED'}},complete:async()=>{await o.sessions.stop();revoked=true;snapshot={...snapshot,phase:'COMPLETED'};snapshots.set(snapshot.projectId,snapshot)}};
+  coordinators.push(c);return c;
+ }});
+ const first=await runtime.play(projectId,play);await runtime.step();
+ await assert.rejects(()=>runtime.play(another,play),/unavailable/);assert.equal(resets.length,0);
+ await coordinators[0].complete();
+ assert.equal((await runtime.status(another)).state,'NOT_STARTED');assert.equal(await runtime.canPlan(another),true);
+ const next=await runtime.play(another,play);assert.deepEqual(resets,[first.executionId]);assert.notEqual(next.executionId,first.executionId);
+ await runtime.step();
+ assert.equal(await runtime.claim({projectId,executionId:first.executionId,proposalHash}),false);
+ assert.equal(await runtime.claim({projectId:another,executionId:first.executionId,proposalHash}),false);
+ assert.equal((await runtime.status(projectId)).state,'COMPLETED');
+ await runtime.stop(another);await assert.rejects(()=>runtime.play(randomUUID(),play),/unavailable/);
+ await runtime.close();
+});

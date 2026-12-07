@@ -92,3 +92,11 @@ export function confirmRemote(s:MultiExecutionSnapshot,key:string,result:MultiRe
  const entry:MultiRemoteEvent={version:s.version+1,at:now,state:'CONFIRMED',key,result:structuredClone(result)};
  return appendMultiEvent(s,'REMOTE_CONFIRMED',now,{remoteJournal:[...s.remoteJournal,entry]},undefined,e.operation.activityId);
 }
+
+/** The integration ref may have advanced, but the verified pointer has not. */
+export function quarantinedNativeMerge(s:MultiExecutionSnapshot){
+ const integrated=new Set(s.integrations.map(e=>e.leaseId));
+ const pending=s.remoteJournal.filter((e):e is Extract<MultiRemoteEvent,{state:'INTENT'}>=>e.state==='INTENT'&&e.operation.kind==='NATIVE_MERGE'&&!integrated.has(e.operation.leaseId!));
+ check(pending.length<=1,'Multiple quarantined integrations');
+ return pending[0]?.operation;
+}

@@ -9,7 +9,7 @@ import {ProjectCurrentStateEntity} from '../../projects/entities/project-current
 import {ExecutionCurrentStateEntity} from '../../orchestration/entities/execution-current-state.entity.js';
 import {PlanSnapshotRepository} from '../../planning/repositories/plan-snapshot.repository.js';
 import {activityBranch,initialMultiExecution,type MultiExecutionStore} from '../domain/execution-state.js';
-import {beginRemote,confirmRemote,remoteKey,validateRemoteJournal} from '../domain/remote-journal.js';
+import {beginRemote,confirmRemote,remoteKey,validateRemoteJournal,quarantinedNativeMerge} from '../domain/remote-journal.js';
 import {scheduleMultiAgent} from '../domain/scheduler.js';
 
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
@@ -46,6 +46,7 @@ function encode(s:MultiExecutionSnapshot,revisionHash:string){
  }
  check(s.records.every(r=>r.phase!=='HUMAN_ACCEPTED'||humanIds.has(r.activityId)),'Missing human evidence');
  validateRemoteJournal(s);
+ check(!quarantinedNativeMerge(s)||s.phase!=='COMPLETED','Unverified native merge in completed execution');
  const stateJson=JSON.stringify(s);check(Buffer.byteLength(stateJson)<=1048576,'Multi-agent snapshot too large');
  return {projectId:s.projectId,version:s.version,executionId:s.executionId,revisionHash,stateJson,snapshotHash:digest(stateJson)};
 }

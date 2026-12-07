@@ -1,11 +1,12 @@
 import {isDeepStrictEqual} from 'node:util';
 import type {AgentSlot,MultiAgentBinding,MultiAuthorizedActivity,MultiExecutionSnapshot,MultiLease,ScopedPlannedActivity,LocalCdCandidate,MultiRemoteIntent,MultiRemoteResult} from '@agent/contracts';
-import {advanceLease,fenceExecution,recordIntegrated,reserveReady,integrationBranch,acceptMultiHuman,finishMultiExecution,type MultiExecutionStore} from '../domain/execution-state.js';
+import {advanceLease,fenceExecution,recordIntegrated,recordNativeIntegrated,reserveReady,integrationBranch,acceptMultiHuman,finishMultiExecution,type MultiExecutionStore} from '../domain/execution-state.js';
 import {verifyIntegrationCandidate,type CandidateObservation,type IntegrationPolicy} from '../domain/integration-policy.js';
-import {beginRemote,confirmRemote,remoteKey,pendingRemoteOperations} from '../domain/remote-journal.js';
+import {beginRemote,confirmRemote,remoteKey,pendingRemoteOperations,quarantinedNativeMerge} from '../domain/remote-journal.js';
 import {candidateBranch} from '../domain/candidate-branch.js';
 import {scheduleMultiAgent} from '../domain/scheduler.js';
 import type {createGithubActivityAdapter,PreparedCandidate,OperationFence,PrPolicyReader} from '../infrastructure/github-activity.js';
+import type {createGithubNativeMergeAdapter} from '../infrastructure/github-native-merge.js';
 import type {createCandidateCdQueue} from './candidate-cd-queue.js';
 
 type GitHubPort=ReturnType<typeof createGithubActivityAdapter>;
@@ -31,6 +32,8 @@ export interface CoordinatorOptions {
  cd:CdPort;
  readPolicy:PrPolicyReader;
  promote?:ExactPromoter;
+ /** Explicitly selected native PR quarantine policy; never combined with exact promoter. */
+ native?:ReturnType<typeof createGithubNativeMergeAdapter>;
  now?:()=>number;
  ttl?:number;
 }
@@ -40,11 +43,12 @@ function check(condition:unknown,message:string):asserts condition{if(!condition
  * No automatic recovery of in-flight GitHub operations or live capabilities.
  */
 export function createMultiCoordinator(o:CoordinatorOptions){
- const {store,github,sessions,cd,readPolicy,promote}=o,now=o.now??Date.now,ttl=o.ttl??600000;
+ const {store,github,sessions,cd,readPolicy,promote,native}=o,now=o.now??Date.now,ttl=o.ttl??600000;
  const initial=structuredClone(o.initial),activities=structuredClone(o.activities),order=[...o.order],policy=structuredClone(o.policy);
+ check(!(promote&&native),'Choose one promotion policy');
  let state=initial,started=false,stopping=false,tail:Promise<unknown>=Promise.resolve();
  const prs=new Map<string,{number:number;headSha:string}>(),candidates=new Map<string,PreparedCandidate>();
- let waiting:'IDLE'|'WAITING_CI'|'WAITING_CD'|'WAITING_REVIEW'|'WAITING_PROMOTION'='IDLE';
+ let waiting:'IDLE'|'WAITING_CI'|'WAITING_CD'|'WAITING_REVIEW'|'WAITING_PROMOTION'|'WAITING_MERGED_CI'|'WAITING_MERGED_CD'='IDLE';
  const task=(id:string)=>{const a=activities.find(x=>x.id===id);check(a,'Unknown activity');return a};
  const serial=<T>(fn:()=>Promise<T>):Promise<T>=>{const p=tail.then(fn);tail=p.catch(()=>{});return p};
  const slots=()=>sessions.slots();
@@ -91,6 +95,7 @@ export function createMultiCoordinator(o:CoordinatorOptions){
  async function dispatchReady(){
   return serial(()=>guarded(async()=>{
    check(started,'Coordinator not started');await fence();
+   if(quarantinedNativeMerge(state))return [];
    const r=reserveReady(state,state.version,{activities,order,agents:slots()},now(),ttl);
    await save(r.snapshot);
    for(const l of r.leases){
@@ -114,9 +119,34 @@ export function createMultiCoordinator(o:CoordinatorOptions){
    }catch{revoke();await persistStop();return false}
   });
  }
+ async function afterIntegration(l:MultiLease){
+  await sessions.complete(l.agentId,l.leaseId);
+  prs.delete(l.leaseId);candidates.delete(l.leaseId);waiting='IDLE';
+  await finalizeIfComplete();return status();
+ }
+ async function verifyQuarantine(o:MultiRemoteIntent){
+  check(native,'Native merge adapter unavailable');
+  const l=state.leases.find(x=>x.leaseId===o.leaseId),confirmation=state.remoteJournal.find(e=>e.state==='CONFIRMED'&&e.key===o.key);
+  check(l&&confirmation?.state==='CONFIRMED','Native merge outcome uncertain; reconcile');
+  const sha=confirmation.result.sha;
+  const result=await native.observe(state,l,task(l.activityId),o,sha);
+  if(result.phase==='WAITING_CI'){waiting='WAITING_MERGED_CI';return status()}
+  const job:LocalCdCandidate={projectId:state.projectId,executionId:state.executionId,proposalHash:state.proposalHash,activityId:l.activityId,repository:policy.repository,branch:integrationBranch(state.projectId),commit:sha,runId:result.observation.ci.id,expiresAt:l.expiresAt};
+  const local=cd.check(job);
+  if(local.phase==='PENDING'){waiting='WAITING_MERGED_CD';return status()}
+  check(local.phase==='PASS','Merged CD failed or unavailable');
+  // Re-read the actual remote result after local evidence is available.
+  const final=await native.observe(state,l,task(l.activityId),o,sha);
+  check(final.phase==='CI_VERIFIED'&&isDeepStrictEqual(final.observation,result.observation),'Merged evidence changed');
+  await fence();
+  const next=recordNativeIntegrated(state,state.version,l.leaseId,l.agentId,task(l.activityId),policy,final.observation,local.evidence,now());
+  const consumed=cd.consume(job);check(isDeepStrictEqual(consumed,local.evidence),'Merged CD evidence changed');
+  await save(next);return afterIntegration(l);
+ }
  async function tick(){
   return serial(()=>guarded(async()=>{
    check(started,'Coordinator not started');await fence();
+   const quarantine=quarantinedNativeMerge(state);if(quarantine)return verifyQuarantine(quarantine);
    // Development remains concurrent; PR creation and integration are serialized.
    for(const l of [...state.leases]){
     if(state.records.find(r=>r.activityId===l.activityId)?.phase!=='DEVELOPING')continue;
@@ -153,6 +183,15 @@ export function createMultiCoordinator(o:CoordinatorOptions){
    check(observed.pr.policy==='ALLOWED','PR policy blocked');
    const evidence:CandidateObservation={...observed,localCd:local.evidence};
    verifyIntegrationCandidate(state,l,task(l.activityId),policy,evidence);
+   if(native){
+    const tree=await native.prepareTree(state,l,task(l.activityId),p),key=remoteKey('NATIVE_MERGE',l.leaseId);
+    const intent:MultiRemoteIntent={kind:'NATIVE_MERGE',key,leaseId:l.leaseId,activityId:l.activityId,branch:p.branch,baseSha:p.integrationBase,headSha:p.activityHead,prNumber:p.prNumber,candidateSha:p.sha,candidateTreeSha:tree,ciRunId:observed.ci.id,localCd:local.evidence};
+    await begin(intent);
+    const consumed=cd.consume(job);check(isDeepStrictEqual(consumed,local.evidence),'Candidate CD evidence changed');
+    const sha=await native.merge(state,l,task(l.activityId),intent,fence);
+    await confirm(key,{sha});
+    waiting='WAITING_MERGED_CI';return status();
+   }
    if(!promote){waiting='WAITING_PROMOTION';return status()}
    const key=remoteKey('PROMOTION',l.leaseId);
    await begin({kind:'PROMOTION',key,leaseId:l.leaseId,activityId:l.activityId,branch:p.branch,baseSha:p.integrationBase,headSha:p.activityHead,prNumber:p.prNumber,candidateSha:p.sha,ciRunId:observed.ci.id,localCd:local.evidence});
@@ -160,14 +199,12 @@ export function createMultiCoordinator(o:CoordinatorOptions){
    await confirm(key,{sha});
    const consumed=cd.consume(job);check(isDeepStrictEqual(consumed,local.evidence),'Candidate CD evidence changed');
    await save(recordIntegrated(state,state.version,l.leaseId,l.agentId,task(l.activityId),policy,evidence,sha,now()));
-   await sessions.complete(l.agentId,l.leaseId);
-   prs.delete(l.leaseId);candidates.delete(l.leaseId);waiting='IDLE';
-   await finalizeIfComplete();return status();
+   return afterIntegration(l);
   }));
  }
  function status(){
   const schedule=scheduleMultiAgent({activities,order,agents:slots(),records:state.records,maxConcurrent:state.maxConcurrent});
-  return {snapshot:structuredClone(state),waiting,eligible:stopping?[]:schedule.assignments,blocked:schedule.waiting,completed:schedule.completed,pendingRemote:pendingRemoteOperations(state).map(e=>structuredClone(e.operation))};
+  return {snapshot:structuredClone(state),waiting,eligible:stopping||quarantinedNativeMerge(state)?[]:schedule.assignments,blocked:schedule.waiting,completed:schedule.completed,pendingRemote:pendingRemoteOperations(state).map(e=>structuredClone(e.operation))};
  }
  /** Internal supervisor-only method; not an MCP tool. */
  async function acceptHuman(activityId:string,evidence:string){

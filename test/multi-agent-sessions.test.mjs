@@ -61,3 +61,13 @@ test('Registry resets only a fully revoked identified run, and old capabilities 
  assert.throws(()=>r.stopFromPanel(f.sa.sessionId,f.sa.viewKey));
  assert.equal(r.heartbeat(next.sessionId,next.viewKey).phase,'IDLE');
 });
+
+test('Trusted completion can release a claimed lease after model deadline without allowing another claim',async()=>{
+ const f=fixture(),r=f.registry;
+ await r.claim(f.sa.sessionId,f.sa.modelKey,async()=>true);
+ // Keep both panels live while the supervisor validates independently.
+ for(const now of [5000,9000,13000,17000,21000]){f.setNow(now);r.heartbeat(f.sa.sessionId,f.sa.viewKey);r.heartbeat(f.sb.sessionId,f.sb.viewKey)}
+ await assert.rejects(()=>r.claim(f.sb.sessionId,f.sb.modelKey,async()=>true));
+ r.complete(f.sa.sessionId,f.ca.lease.leaseId);
+ assert.equal(r.heartbeat(f.sa.sessionId,f.sa.viewKey).phase,'IDLE');
+});

@@ -4,6 +4,7 @@ import {advanceLease,fenceExecution,recordIntegrated,recordNativeIntegrated,rese
 import {verifyIntegrationCandidate,type CandidateObservation,type IntegrationPolicy} from '../domain/integration-policy.js';
 import {beginRemote,confirmRemote,remoteKey,pendingRemoteOperations,quarantinedNativeMerge} from '../domain/remote-journal.js';
 import {candidateBranch} from '../domain/candidate-branch.js';
+import {allLeasesLive,leaseDeadline,MAX_STAGE_MS,MAX_VERIFICATION_MS} from '../domain/timing.js';
 import {scheduleMultiAgent} from '../domain/scheduler.js';
 import type {createGithubActivityAdapter,PreparedCandidate,OperationFence,PrPolicyReader} from '../infrastructure/github-activity.js';
 import type {createGithubNativeMergeAdapter} from '../infrastructure/github-native-merge.js';
@@ -38,6 +39,9 @@ export interface CoordinatorOptions {
  now?:()=>number;
  ttl?:number;
  deadline?:number;
+ verificationTtl?:number;
+ ciTtl?:number;
+ cdTtl?:number;
  assertOwned?:()=>void;
 }
 function check(condition:unknown,message:string):asserts condition{if(!condition)throw Error(message)}
@@ -49,9 +53,19 @@ export function createMultiCoordinator(o:CoordinatorOptions){
  const {store,github,sessions,cd,readPolicy,promote,native}=o,now=o.now??Date.now,ttl=o.ttl??600000;
  const initial=structuredClone(o.initial),activities=structuredClone(o.activities),order=[...o.order],policy=structuredClone(o.policy);
  check(!(promote&&native),'Choose one promotion policy');
+ const verificationTtl=o.verificationTtl,ciTtl=o.ciTtl??MAX_STAGE_MS,cdTtl=o.cdTtl??MAX_STAGE_MS;
+ check((verificationTtl===undefined||Number.isSafeInteger(verificationTtl)&&verificationTtl>0&&verificationTtl<=MAX_VERIFICATION_MS)&&[ciTtl,cdTtl].every(v=>Number.isSafeInteger(v)&&v>0&&v<=MAX_STAGE_MS),'Invalid phase budgets');
  let state=initial,started=false,stopping=false,tail:Promise<unknown>=Promise.resolve();
  let revocation:Promise<boolean>|undefined,sessionRevocationConfirmed:boolean|null=null;
  const prs=new Map<string,{number:number;headSha:string}>(),candidates=new Map<string,PreparedCandidate>();
+ type Stage='PRE_CI'|'PRE_CD'|'POST_CI'|'POST_CD';
+ const clocks=new Map<string,number>();
+ const clockKey=(l:MultiLease,stage:Stage)=>l.leaseId+':'+stage;
+ function clock(l:MultiLease,stage:Stage){
+  const key=clockKey(l,stage),limit=clocks.get(key)??Math.min(leaseDeadline(state,l),o.deadline??Infinity,now()+(stage.endsWith('_CI')?ciTtl:cdTtl));
+  clocks.set(key,limit);check(now()<limit,'Verification budget expired: '+stage);return limit;
+ }
+ function ciClock(l:MultiLease,ci:Stage,cd:Stage){if(!clocks.has(clockKey(l,cd)))clock(l,ci)}
  let waiting:'IDLE'|'WAITING_CI'|'WAITING_CD'|'WAITING_REVIEW'|'WAITING_PROMOTION'|'WAITING_MERGED_CI'|'WAITING_MERGED_CD'='IDLE';
  const task=(id:string)=>{const a=activities.find(x=>x.id===id);check(a,'Unknown activity');return a};
  const serial=<T>(fn:()=>Promise<T>):Promise<T>=>{const p=tail.then(fn);tail=p.catch(()=>{});return p};
@@ -64,7 +78,7 @@ export function createMultiCoordinator(o:CoordinatorOptions){
  async function fence(){
   o.assertOwned?.();
   check(o.deadline===undefined||now()<o.deadline,'Execution authorization expired');
-  check(!stopping&&state.phase==='RUNNING'&&state.leases.every(l=>now()<l.expiresAt),'Execution fenced or expired');
+  check(!stopping&&state.phase==='RUNNING'&&allLeasesLive(state,now()),'Execution fenced or expired');
   check(isDeepStrictEqual(await store.read(state.projectId),state),'Durable execution changed');
   o.assertOwned?.();check(!stopping,'Execution fenced');
  }
@@ -133,7 +147,7 @@ export function createMultiCoordinator(o:CoordinatorOptions){
  }
  async function afterIntegration(l:MultiLease){
   await sessions.complete(l.agentId,l.leaseId);
-  prs.delete(l.leaseId);candidates.delete(l.leaseId);waiting='IDLE';
+  prs.delete(l.leaseId);candidates.delete(l.leaseId);for(const stage of ['PRE_CI','PRE_CD','POST_CI','POST_CD'] as const)clocks.delete(clockKey(l,stage));waiting='IDLE';
   await finalizeIfComplete();return status();
  }
  async function verifyQuarantine(o:MultiRemoteIntent){
@@ -141,16 +155,18 @@ export function createMultiCoordinator(o:CoordinatorOptions){
   const l=state.leases.find(x=>x.leaseId===o.leaseId),confirmation=state.remoteJournal.find(e=>e.state==='CONFIRMED'&&e.key===o.key);
   check(l&&confirmation?.state==='CONFIRMED','Native merge outcome uncertain; reconcile');
   const sha=confirmation.result.sha;
+  ciClock(l,'POST_CI','POST_CD');
   const result=await native.observe(state,l,task(l.activityId),o,sha);
-  if(result.phase==='WAITING_CI'){waiting='WAITING_MERGED_CI';return status()}
-  const job:LocalCdCandidate={projectId:state.projectId,executionId:state.executionId,proposalHash:state.proposalHash,activityId:l.activityId,repository:policy.repository,branch:integrationBranch(state.projectId),commit:sha,runId:result.observation.ci.id,expiresAt:l.expiresAt};
+  ciClock(l,'POST_CI','POST_CD');
+  if(result.phase==='WAITING_CI'){check(!clocks.has(clockKey(l,'POST_CD')),'Merged CI evidence regressed');waiting='WAITING_MERGED_CI';return status()}
+  const job:LocalCdCandidate={projectId:state.projectId,executionId:state.executionId,proposalHash:state.proposalHash,activityId:l.activityId,repository:policy.repository,branch:integrationBranch(state.projectId),commit:sha,runId:result.observation.ci.id,expiresAt:clock(l,'POST_CD')};
   const local=cd.check(job);
   if(local.phase==='PENDING'){waiting='WAITING_MERGED_CD';return status()}
   check(local.phase==='PASS','Merged CD failed or unavailable');
   // Re-read the actual remote result after local evidence is available.
   const final=await native.observe(state,l,task(l.activityId),o,sha);
   check(final.phase==='CI_VERIFIED'&&isDeepStrictEqual(final.observation,result.observation),'Merged evidence changed');
-  await fence();
+  clock(l,'POST_CD');await fence();
   const next=recordNativeIntegrated(state,state.version,l.leaseId,l.agentId,task(l.activityId),policy,final.observation,local.evidence,now());
   const consumed=cd.consume(job);check(isDeepStrictEqual(consumed,local.evidence),'Merged CD evidence changed');
   await save(next);return afterIntegration(l);
@@ -169,7 +185,8 @@ export function createMultiCoordinator(o:CoordinatorOptions){
     const pr=await github.openPullRequest(state,l,task(l.activityId),fence,head);
     await confirm(key,{sha:pr.baseSha,headSha:pr.headSha,prNumber:pr.number});
     prs.set(l.leaseId,{number:pr.number,headSha:pr.headSha});
-    await save(advanceLease(state,state.version,l.leaseId,l.agentId,'PR_OPEN',now()));
+    const at=now(),verifyUntil=verificationTtl===undefined?undefined:Math.min(at+verificationTtl,o.deadline??Infinity);
+    await save(advanceLease(state,state.version,l.leaseId,l.agentId,'PR_OPEN',at,verifyUntil));
    }
    let l=state.leases.find(x=>state.records.some(r=>r.activityId===x.activityId&&r.phase==='INTEGRATING'));
    if(!l){
@@ -185,10 +202,12 @@ export function createMultiCoordinator(o:CoordinatorOptions){
     await confirm(key,{sha:p.sha});candidates.set(l.leaseId,p);
    }
    const p=candidates.get(l.leaseId);check(p,'Candidate not recorded; reconcile');
+   ciClock(l,'PRE_CI','PRE_CD');
    const result=await github.observeCandidate(state,l,task(l.activityId),p,readPolicy);
-   if(result.phase==='WAITING_CI'){waiting='WAITING_CI';return status()}
+   ciClock(l,'PRE_CI','PRE_CD');
+   if(result.phase==='WAITING_CI'){check(!clocks.has(clockKey(l,'PRE_CD')),'Candidate CI evidence regressed');waiting='WAITING_CI';return status()}
    const observed=result.observation;
-   const job:LocalCdCandidate={projectId:state.projectId,executionId:state.executionId,proposalHash:state.proposalHash,activityId:l.activityId,repository:policy.repository,branch:p.branch,commit:p.sha,runId:observed.ci.id,expiresAt:l.expiresAt};
+   const job:LocalCdCandidate={projectId:state.projectId,executionId:state.executionId,proposalHash:state.proposalHash,activityId:l.activityId,repository:policy.repository,branch:p.branch,commit:p.sha,runId:observed.ci.id,expiresAt:clock(l,'PRE_CD')};
    const local=cd.check(job);
    if(local.phase==='PENDING'){waiting='WAITING_CD';return status()}
    check(local.phase==='PASS','Candidate CD failed or unavailable');
@@ -199,9 +218,9 @@ export function createMultiCoordinator(o:CoordinatorOptions){
    if(native){
     const tree=await native.prepareTree(state,l,task(l.activityId),p),key=remoteKey('NATIVE_MERGE',l.leaseId);
     const intent:MultiRemoteIntent={kind:'NATIVE_MERGE',key,leaseId:l.leaseId,activityId:l.activityId,branch:p.branch,baseSha:p.integrationBase,headSha:p.activityHead,prNumber:p.prNumber,candidateSha:p.sha,candidateTreeSha:tree,ciRunId:observed.ci.id,localCd:local.evidence};
-    await begin(intent);
+    clock(l,'PRE_CD');await begin(intent);
     const consumed=cd.consume(job);check(isDeepStrictEqual(consumed,local.evidence),'Candidate CD evidence changed');
-    const sha=await native.merge(state,l,task(l.activityId),intent,fence);
+    const sha=await native.merge(state,l,task(l.activityId),intent,async()=>{clock(l!,'PRE_CD');await fence()});
     await confirm(key,{sha});
     waiting='WAITING_MERGED_CI';return status();
    }

@@ -13,7 +13,7 @@ const sha=v=>createHash('sha1').update(v).digest('hex');
 const task=(id,dependencies=[],mode='AGENT')=>({id,paths:mode==='AGENT'?['src/'+id+'.ts']:[],dependencies,mode,blockers:[],objective:id,acceptance:['CI'],validation:'CI',principles:['prove-it-works']});
 const activities=[task('api'),task('web'),task('tests',['api','web']),task('qa',['tests'],'EXTERNAL')];
 const caps={readRepository:true,writeRepository:true,scopedContext:true,automaticContinuation:true,heartbeat:true,stopDispatch:true};
-function fixture({canPromote=true,useNative=false,stopFails=false}={}){
+function fixture({canPromote=true,useNative=false,stopFails=false,timing={}}={}){
  let current=initialMultiExecution(id,id,'b'.repeat(64),base,2),integration=base,now=1000,stopped=false,policy='ALLOWED',ci=true,mergedCi=true,wrongTree=false;
  const attached=new Map(),heads=new Map(),ready=new Set(),promotions=[],prepared=[];
  const slots=['a','b'].map(id=>({id,provider:id==='a'?'chatgpt':'claude',state:'AVAILABLE',capabilities:caps}));
@@ -38,10 +38,10 @@ function fixture({canPromote=true,useNative=false,stopFails=false}={}){
   merge:async(s,l,t,o,f)=>{await f();assert.equal(s.integrationSha,integration);integration=sha('native:'+o.candidateSha);promotions.push(integration);return integration},
   observe:async(s,l,t,o,actual)=>mergedCi?{phase:'CI_VERIFIED',observation:{sha:actual,treeSha:wrongTree?sha('wrong'):o.candidateTreeSha,parents:[o.baseSha,o.headSha],files:t.paths.map(filename=>({filename,status:'modified'})),filesComplete:true,prNumber:o.prNumber,prMerged:true,integrationHead:integration,repository:repo,ci:{id:String(Number(o.ciRunId)+100),workflowId:5,headSha:actual,status:'completed',conclusion:'success'}}}:{phase:'WAITING_CI'}
  };
- const coordinator=createMultiCoordinator({initial:current,activities,order:activities.map(a=>a.id),policy:{repository:repo,workflowId:5},store,github,sessions,cd,readPolicy:async()=>policy,now:()=>now,...(useNative?{native}:canPromote?{promote:async(o,f)=>{await f();assert.equal(o.integrationHead,integration);integration=o.candidate.sha;promotions.push(integration);return integration}}:{})});
+ const coordinator=createMultiCoordinator({initial:current,activities,order:activities.map(a=>a.id),policy:{repository:repo,workflowId:5},store,github,sessions,cd,readPolicy:async()=>policy,now:()=>now,...timing,...(useNative?{native}:canPromote?{promote:async(o,f)=>{await f();assert.equal(o.integrationHead,integration);integration=o.candidate.sha;promotions.push(integration);return integration}}:{})});
  function report(status='PASS'){const {job}=local.poll(key);assert.ok(job);local.report(key,{jobId:job.jobId,commit:job.commit,status,steps:status==='PASS'?localCdSteps.map(name=>({name,exitCode:0,durationMs:1})):[{name:'fetch',exitCode:1,durationMs:1}]});return job}
  async function claimBoth(){await coordinator.start();const r=await coordinator.dispatchReady();assert.deepEqual(r.map(a=>a.activityId),['api','web']);assert.deepEqual(await Promise.all([...attached.values()].map(c=>coordinator.claim(c))),[true,true]);ready.add('api');ready.add('web')}
- return {coordinator,attached,prepared,promotions,report,claimBoth,ready,setPolicy:v=>policy=v,setCi:v=>ci=v,setMergedCi:v=>mergedCi=v,setWrongTree:v=>wrongTree=v,stopped:()=>stopped,current:()=>current};
+ return {coordinator,attached,prepared,promotions,report,claimBoth,ready,setPolicy:v=>policy=v,setCi:v=>ci=v,setMergedCi:v=>mergedCi=v,setWrongTree:v=>wrongTree=v,stopped:()=>stopped,current:()=>current,setNow:v=>{now=v;local.poll(key)}};
 }
 test('Two agent claims in parallel, serial combined CI/CD, exact promotion and DAG unlock',async()=>{
  const f=fixture();await f.claimBoth();const c=f.coordinator;
@@ -102,4 +102,22 @@ test('Remote stop failure still durably fences the coordinator and is reported',
  await assert.rejects(()=>f.coordinator.stop(),/revocation not confirmed/);
  assert.equal(f.current().phase,'STOPPED');assert.equal(f.current().leases.length,2);
  assert.equal(f.coordinator.status().sessionRevocationConfirmed,false);
+});
+
+test('Supervisor CI/CD window survives original model grant expiry without changing its lease',async()=>{
+ const f=fixture({useNative:true,timing:{ttl:100,verificationTtl:10000,ciTtl:500,cdTtl:500}});await f.claimBoth();
+ const original=f.current().leases[0].expiresAt,c=f.coordinator;
+ f.setCi(false);await c.tick();
+ assert.equal(f.current().audit.find(e=>e.action==='PR_OPEN').verificationDeadline,11000);
+ f.setNow(1200);f.setCi(true);await c.tick();
+ assert.equal(f.current().leases[0].expiresAt,original);
+ const pre=f.report();assert.equal(pre.expiresAt,1700);
+ f.setNow(1300);await c.tick();await c.tick();const post=f.report();assert.equal(post.expiresAt,1800);
+ await c.tick();assert.equal(f.current().integrations.length,1);
+});
+test('CI phase timeout fences even though the overall supervisor window remains live',async()=>{
+ const f=fixture({timing:{ttl:100,verificationTtl:10000,ciTtl:50,cdTtl:50}});await f.claimBoth();
+ f.setCi(false);await f.coordinator.tick();f.setNow(1050);
+ await assert.rejects(()=>f.coordinator.tick(),/Verification budget expired: PRE_CI/);
+ assert.equal(f.current().phase,'STOPPED');assert.equal(f.promotions.length,0);
 });

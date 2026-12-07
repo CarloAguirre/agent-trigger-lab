@@ -89,7 +89,7 @@ export function createMultiRuntime(o:Options){
    const sessions=createCoordinatorSessionPort(o.client,defs,data.agentCount);
    const config:GithubActivityConfig={repository:repo.name,baseBranch:repo.branch,baseSha:repo.sha,workflowId:repo.workflow.id,workflowPath:repo.workflow.path};
    const readPolicy=(o.readPolicy??createGithubPrPolicyReader)(repo.name);
-   const coordinator=(o.makeCoordinator??createMultiCoordinator)({initial,activities,order:p.plan.order,policy:{repository:repo.name,workflowId:repo.workflow.id},store:{read:async id=>{o.assertOwned();return o.store.read(id)},compareAndSwap:async(before,after)=>{o.assertOwned();return o.store.compareAndSwap(before,after)}},sessions,github:(o.github??createGithubActivityAdapter)(config),native:(o.native??createGithubNativeMergeAdapter)(config,readPolicy),readPolicy,cd:createCandidateCdQueue(o.localCd,now),now,deadline,assertOwned:o.assertOwned});
+   const coordinator=(o.makeCoordinator??createMultiCoordinator)({initial,activities,order:p.plan.order,policy:{repository:repo.name,workflowId:repo.workflow.id},store:{read:async id=>{o.assertOwned();return o.store.read(id)},compareAndSwap:async(before,after)=>{o.assertOwned();return o.store.compareAndSwap(before,after)}},sessions,github:(o.github??createGithubActivityAdapter)(config),native:(o.native??createGithubNativeMergeAdapter)(config,readPolicy),readPolicy,cd:createCandidateCdQueue(o.localCd,now),now,deadline,verificationTtl:45*60000,ciTtl:10*60000,cdTtl:10*60000,assertOwned:o.assertOwned});
    o.assertOwned();check(!closed,'Runtime closed');
    if(previous){
     const prior=previous.coordinator.status().snapshot;

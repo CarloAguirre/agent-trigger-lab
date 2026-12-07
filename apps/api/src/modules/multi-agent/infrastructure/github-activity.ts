@@ -136,7 +136,7 @@ export function createGithubActivityAdapter(config:GithubActivityConfig,gh:Gh=ru
   const runs=await request('actions/workflows/'+c.workflowId+'/runs?branch='+encodeURIComponent(p.branch)+'&event=push&head_sha='+p.sha+'&per_page=100');
   const run=selectCiRun({branch:p.branch,workflowId:c.workflowId},p.sha,runs);
   if(!run||run.status!=='completed')return {phase:'WAITING_CI'} as const;
-  requireEvidence(/^\\d+$/.test(String(run.id))&&run.conclusion==='success','Candidate CI failed');
+  requireEvidence(/^[0-9]+$/.test(String(run.id))&&run.conclusion==='success','Candidate CI failed');
   await verifyCiJobs(p.sha,await request('actions/runs/'+String(run.id)+'/jobs?per_page=100'));
   const policy=await readPolicy(pr);
   requireEvidence(['ALLOWED','REVIEW_REQUIRED','BLOCKED','UNKNOWN'].includes(policy),'Invalid PR policy observation');

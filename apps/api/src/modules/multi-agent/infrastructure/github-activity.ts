@@ -142,5 +142,12 @@ export function createGithubActivityAdapter(config:GithubActivityConfig,gh:Gh=ru
   requireEvidence(['ALLOWED','REVIEW_REQUIRED','BLOCKED','UNKNOWN'].includes(policy),'Invalid PR policy observation');
   return {phase:'CI_VERIFIED',observation:{repository:c.repository,workflowId:c.workflowId,integrationHead,activityBranchHead,pr:{...pr,policy},activityCommit,candidate,ci:{id:String(run.id),repository:c.repository,workflowId:c.workflowId,headSha:p.sha,status:'completed',conclusion:'success'}}} as const;
  }
- return {createIntegration,createActivity,openPullRequest,prepareCandidate,observeCandidate};
+ async function activityReady(s:MultiExecutionSnapshot,l:MultiLease,task:ScopedPlannedActivity){
+  validateLease(s,l,'DEVELOPING');await verifyBase();
+  requireEvidence(await ref(integrationBranch(s.projectId))===s.integrationSha,'Integration base changed');
+  const head=await ref(l.branch);
+  if(head===l.baseSha)return false;
+  await readActivity(l,task,head);return true;
+ }
+ return {createIntegration,createActivity,activityReady,openPullRequest,prepareCandidate,observeCandidate};
 }

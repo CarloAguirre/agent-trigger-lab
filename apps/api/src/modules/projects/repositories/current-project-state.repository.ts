@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {DataSource,EntityManager} from 'typeorm';
 import {canPrepareUnifiedLaunch,type Integrations,type PlannerState} from '@agent/contracts';
+import {MultiExecutionCurrentEntity} from '../../multi-agent/entities/multi-execution.entity.js';
 import {ExecutionCurrentStateEntity} from '../../orchestration/entities/execution-current-state.entity.js';
 import {ProjectCurrentStateEntity} from '../entities/project-current-state.entity.js';
 import {IntegrationRevisionEntity} from '../../integrations/entities/integration-revision.entity.js';
@@ -45,11 +46,13 @@ export class CurrentProjectStateRepository{
   await this.lock(m,id);
   const state=await this.read(m,id);
   if(!state||state.version!==expectedVersion||!canPrepareUnifiedLaunch(state.planner))throw Error('Project state changed or already has a plan');
+  if(await m.existsBy(MultiExecutionCurrentEntity,{projectId:id}))throw Error('Project already has multi-agent execution history');
   if(await m.existsBy(ExecutionCurrentStateEntity,{projectId:id}))throw Error('Project already has execution history');
  }
  async assertRecoveryLaunchInTransaction(m:EntityManager,id:string,expectedVersion:number,revision:string):Promise<void>{
   await this.lock(m,id);
   const state=await this.read(m,id);
+  if(await m.existsBy(MultiExecutionCurrentEntity,{projectId:id}))throw Error('Project already has multi-agent execution history');
   if(!state||state.version!==expectedVersion||state.planRevisionHash!==revision||state.planner?.phase!=='PLAN_REVIEWED')throw Error('Reviewed project revision changed');
  }
  // Called by the unified launch store inside the same transaction as its
@@ -82,6 +85,7 @@ export class CurrentProjectStateRepository{
    await this.lock(m,id);
    const current=await this.read(m,id);
    if(!current||current.version!==expectedVersion)throw Error('Project state changed; reload before retrying');
+   if(await m.existsBy(MultiExecutionCurrentEntity,{projectId:id}))throw Error('Multi-agent project configuration and reviewed plan are immutable');
    if('integrations' in change){
     validateIntegrationSnapshot(change.integrations);
     const revisionId=randomUUID();

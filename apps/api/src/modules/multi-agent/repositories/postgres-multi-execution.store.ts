@@ -79,13 +79,17 @@ export class PostgresMultiExecutionStore implements MultiExecutionStore{
   check((s.integrations[0]?.integrationBase??s.integrationSha)===plan.context.repository.sha,'Initial integration base mismatch');
   return plan;
  }
- async initialize(s:MultiExecutionSnapshot,revisionHash:string):Promise<boolean>{
+ async initialize(s:MultiExecutionSnapshot,revisionHash:string,expectedProjectVersion?:number):Promise<boolean>{
   const data=encode(s,revisionHash);
   check(isDeepStrictEqual(s,initialMultiExecution(s.projectId,s.executionId,s.proposalHash,s.integrationSha,s.maxConcurrent)),'Initial state required');
   return this.db.transaction(async m=>{
    await this.lock(m,s.projectId);
    if(await this.current(m,s.projectId))return false;
    check(!await m.existsBy(ExecutionCurrentStateEntity,{projectId:s.projectId}),'Historical runner exists');
+   if(expectedProjectVersion!==undefined){
+    const current=await m.findOneBy(ProjectCurrentStateEntity,{projectId:s.projectId});
+    check(current?.version===expectedProjectVersion,'Project version changed');
+   }
    await this.assertPlan(m,s,revisionHash);
    await m.insert(MultiExecutionSnapshotEntity,data);
    await m.insert(MultiExecutionCurrentEntity,{projectId:s.projectId,version:0});return true;

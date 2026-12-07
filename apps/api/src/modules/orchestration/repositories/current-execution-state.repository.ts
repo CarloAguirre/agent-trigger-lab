@@ -3,6 +3,7 @@ import {InjectDataSource} from '@nestjs/typeorm';
 import {isDeepStrictEqual} from 'node:util';
 import {DataSource,EntityManager} from 'typeorm';
 import {RunnerPhase,type RunnerState} from '@agent/contracts';
+import {MultiExecutionCurrentEntity} from '../../multi-agent/entities/multi-execution.entity.js';
 import {ExecutionCurrentStateEntity} from '../entities/execution-current-state.entity.js';
 import {ExecutionSnapshotRepository} from './execution-snapshot.repository.js';
 import {ProjectCurrentStateEntity} from '../../projects/entities/project-current-state.entity.js';
@@ -62,6 +63,7 @@ export class CurrentExecutionStateRepository{
   return this.db.transaction(async m=>{
    const id=state.projectId,engine=engineOf(state);
    await this.lock(m,id);
+   if(await m.existsBy(MultiExecutionCurrentEntity,{projectId:id}))throw Error('Multi-agent execution history exists');
    const previous=await this.read(m,id,engine);
    if((previous?.version??null)!==expectedVersion)throw Error('Execution state changed; reload before retrying');
    if(previous){

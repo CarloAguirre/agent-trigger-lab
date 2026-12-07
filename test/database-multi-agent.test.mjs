@@ -44,8 +44,11 @@ test('PostgreSQL v9 binds a reviewed plan, serializes two-worker reservations an
  await db.transaction(m=>current.initializeInTransaction(m,id,{},saved.revisionHash));
  const s=initialMultiExecution(id,randomUUID(),proposalHash,base,2);
  await assert.rejects(()=>store.initialize({...s,proposalHash:'f'.repeat(64)},saved.revisionHash),/Reviewed plan/);
- assert.equal(await store.initialize(s,saved.revisionHash),true);
+ await assert.rejects(()=>store.initialize(s,saved.revisionHash,1),/Project version changed/);
+ assert.equal(await store.initialize(s,saved.revisionHash,0),true);
  assert.equal(await store.initialize(s,saved.revisionHash),false);
+ await assert.rejects(()=>current.updatePlan(id,0,approved),/immutable/);
+ await assert.rejects(()=>current.updateIntegrations(id,0,{}),/immutable/);
  const caps={readRepository:true,writeRepository:true,scopedContext:true,automaticContinuation:true,heartbeat:true,stopDispatch:true};
  const input={activities:tasks,order,agents:['a','b'].map(id=>({id,provider:'chatgpt',state:'AVAILABLE',capabilities:caps}))};
  const intent={kind:'INTEGRATION_REF',key:remoteKey('INTEGRATION_REF',s.executionId),branch:integrationBranch(id),baseSha:base};

@@ -46,3 +46,18 @@ test('Panel heartbeat advertises each reserved lease only once, without exposing
  assert.equal(r.status()[0].panelReady,true);assert.equal(r.heartbeat(a.sessionId,a.viewKey).dispatchLeaseId,null);
  assert.ok(!JSON.stringify(first).includes(a.modelKey));
 });
+
+test('Registry resets only a fully revoked identified run, and old capabilities remain invalid',async()=>{
+ const f=fixture(),r=f.registry;
+ assert.throws(()=>r.reset(executionId));
+ let release;const claim=r.claim(f.sa.sessionId,f.sa.modelKey,()=>new Promise(resolve=>{release=resolve}));
+ r.stop();assert.throws(()=>r.reset(executionId));release(true);await assert.rejects(()=>claim,/reconciliation/);
+ assert.throws(()=>r.reset(randomUUID()));assert.deepEqual(r.reset(executionId),{reset:true});
+ assert.deepEqual(r.status(),[]);
+ const b={...binding('a'),projectId:randomUUID(),executionId:randomUUID()},issued=r.issue(b,60000);
+ const next=r.bind(issued.sessionId,issued.bootstrap);
+ assert.notEqual(next.modelKey,f.sa.modelKey);
+ assert.throws(()=>r.heartbeat(f.sa.sessionId,f.sa.viewKey));
+ assert.throws(()=>r.stopFromPanel(f.sa.sessionId,f.sa.viewKey));
+ assert.equal(r.heartbeat(next.sessionId,next.viewKey).phase,'IDLE');
+});

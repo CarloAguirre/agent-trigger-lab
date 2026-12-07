@@ -23,7 +23,7 @@ function validContext(c:MultiAuthorizedActivity,b:MultiAgentBinding,now:number,s
  * No shared model/view keys and no restoration of live credentials on restart.
  */
 export function createMultiSessionRegistry({now=Date.now,maxConcurrent=2,heartbeatMs=30000}:{now?:()=>number;maxConcurrent?:1|2;heartbeatMs?:number}={}){
- const sessions=new Map<string,Session>();let closed=false;
+ const sessions=new Map<string,Session>();let closed=false,claimsInFlight=0;
  requireSession((maxConcurrent===1||maxConcurrent===2)&&Number.isSafeInteger(heartbeatMs)&&heartbeatMs>0&&heartbeatMs<=120000);
  function live(s:Session){return !closed&&s.phase==='BOUND'&&now()<s.expiresAt&&now()-s.lastSeen<=heartbeatMs}
  function revoke(s:Session){s.phase='REVOKED';delete s.bootstrap;delete s.model;delete s.view;delete s.pending}
@@ -67,7 +67,7 @@ export function createMultiSessionRegistry({now=Date.now,maxConcurrent=2,heartbe
  async function claim(id:string,modelKey:unknown,commitClaim:(context:MultiAuthorizedActivity)=>Promise<boolean>){
   const s=session(id,modelKey,'model'),p=s.pending;
   requireSession(p&&p.state==='READY'&&now()<p.context.lease.expiresAt);
-  p.state='CLAIMING';
+  p.state='CLAIMING';claimsInFlight++;
   try{
    // Do not return a context until the backend has committed its claim CAS.
    requireSession(await commitClaim(structuredClone(p.context)));
@@ -77,14 +77,18 @@ export function createMultiSessionRegistry({now=Date.now,maxConcurrent=2,heartbe
   }catch{
    // Ambiguous backend outcome: all further dispatch is fenced.
    stop();throw Error('Multi-agent claim not confirmed; reconciliation required');
-  }
+  }finally{claimsInFlight--}
  }
  function complete(id:string,leaseId:string){
   expire();const s=sessions.get(id);requireSession(s&&live(s)&&s.pending?.state==='CLAIMED'&&s.pending.context.lease.leaseId===leaseId&&now()<s.pending.context.lease.expiresAt);
   delete s.pending;
  }
  function stop(){closed=true;for(const s of sessions.values())revoke(s)}
+ function reset(executionId:string){
+  requireSession(uuid(executionId)&&closed&&claimsInFlight===0&&sessions.size>0&&[...sessions.values()].every(s=>s.phase==='REVOKED'&&s.binding.executionId===executionId));
+  sessions.clear();closed=false;return {reset:true};
+ }
  function status(){expire();return [...sessions.values()].map(s=>({sessionId:s.id,agentId:s.binding.agentId,provider:s.binding.provider,phase:s.phase,panelReady:s.phase==='BOUND'&&s.panelReady,activityId:s.pending?.context.activity.id??null}))}
  function stopFromPanel(id:string,viewKey:unknown){session(id,viewKey,'view');stop();return {dispatchRevoked:true}}
- return {issue,bind,attach,heartbeat,claim,complete,expire,stop,status,stopFromPanel};
+ return {issue,bind,attach,heartbeat,claim,complete,expire,stop,status,stopFromPanel,reset};
 }

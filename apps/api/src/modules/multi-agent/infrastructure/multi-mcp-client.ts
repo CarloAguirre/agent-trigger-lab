@@ -17,6 +17,7 @@ export function createMultiMcpClient(key:string,request:typeof fetch=fetch,port:
   async attach(sessionId:string,context:MultiAuthorizedActivity){check(multiUuid(sessionId)&&validMultiAuthorizedActivity(context));const r=await call({action:'attach',sessionId,context});check(exact(r,['attached'])&&r.attached===true)},
   async complete(sessionId:string,leaseId:string){check(multiUuid(sessionId)&&multiUuid(leaseId));const r=await call({action:'complete',sessionId,leaseId});check(exact(r,['completed'])&&r.completed===true)},
   async status(){const r=await call({action:'status'});check(exact(r,['sessions'])&&Array.isArray(r.sessions)&&r.sessions.length<=2&&r.sessions.every(s=>exact(s,['sessionId','agentId','provider','phase','activityId','panelReady'])&&multiUuid(s.sessionId)&&typeof s.agentId==='string'&&['chatgpt','claude','codex'].includes(String(s.provider))&&['ISSUED','BOUND','REVOKED'].includes(String(s.phase))&&typeof s.panelReady==='boolean'&&(s.activityId===null||typeof s.activityId==='string')));return r.sessions as {sessionId:string;agentId:string;provider:MultiAgentBinding['provider'];phase:'ISSUED'|'BOUND'|'REVOKED';panelReady:boolean;activityId:string|null}[]},
+  async reset(executionId:string){check(multiUuid(executionId));const r=await call({action:'reset',executionId});check(exact(r,['reset'])&&r.reset===true)},
   async stop(){const r=await call({action:'stop'});check(exact(r,['stopped'])&&r.stopped===true)}
  };
 }

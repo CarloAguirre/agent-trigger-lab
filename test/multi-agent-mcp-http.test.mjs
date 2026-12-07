@@ -45,6 +45,9 @@ test('Actual MCP HTTP composition isolates two sessions and authenticates local 
  await supervisor.complete(ia.sessionId,ca.lease.leaseId);assert.equal((await supervisor.status()).length,2);
  await supervisor.stop();
  assert.equal((await call('get_multi_agent_status_v90',{sessionId:ia.sessionId,viewKey:va})).isError,true);
+ await assert.rejects(()=>supervisor.reset(randomUUID()));await supervisor.reset(executionId);
+ assert.deepEqual(await supervisor.status(),[]);
+ assert.equal((await call('bind_multi_agent_v90',ia)).isError,true);
 });
 
 test('Multi-agent runtime can advertise scoped planning without exposing any historical execution tool',async t=>{

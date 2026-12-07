@@ -32,13 +32,17 @@ interface Options {
 }
 const capabilities:AgentCapabilities={readRepository:true,writeRepository:true,scopedContext:true,automaticContinuation:true,heartbeat:true,stopDispatch:true};
 function check(v:unknown,m:string):asserts v{if(!v)throw Error(m)}
-/** One explicit experimental Play per process. A new process is required for
- * another launch, and interrupted projects cannot silently be restarted. */
+/** One active run at a time. Only clean, verified completion permits a new
+ * project in the same process. Interrupted runs retain the dispatch fence. */
 export function createMultiRuntime(o:Options){
  const now=o.now??Date.now,interval=o.interval??5000;
  check(Number.isSafeInteger(interval)&&interval>=0,'Invalid polling interval');
  type Run={id:string;deadline:number;sessions:SessionPort;coordinator:Coordinator;started:boolean;halted:boolean;failure:boolean};
- let run:Run|undefined,used=false,closed=false,timer:ReturnType<typeof setTimeout>|undefined,pumping:Promise<void>|undefined,issuing:Promise<unknown>|undefined,shutdown:Promise<void>|undefined;
+ let run:Run|undefined,used=false,resetFailed=false,closed=false,timer:ReturnType<typeof setTimeout>|undefined,pumping:Promise<void>|undefined,issuing:Promise<unknown>|undefined,shutdown:Promise<void>|undefined;
+ function reusable(){
+  if(resetFailed||!run||run.failure||pumping||issuing)return false;
+  const status=run.coordinator.status();return status.snapshot.phase==='COMPLETED'&&status.snapshot.leases.length===0&&status.sessionRevocationConfirmed===true;
+ }
  function clear(){if(timer)clearTimeout(timer);timer=undefined}
  function active(r:Run){o.assertOwned();check(!closed&&!r.halted&&run===r&&now()<r.deadline,'Run stopped or expired')}
  function schedule(r:Run){
@@ -65,7 +69,9 @@ export function createMultiRuntime(o:Options){
   return pumping;
  }
  async function play(id:string,data:MultiPlayRequest){
-  check(!closed&&!used&&!issuing&&multiUuid(id)&&multiSecret(data.proposalHash)&&[1,2].includes(data.agentCount)&&data.experimentalHostConfirmed===true,'Experimental Play unavailable');
+  check(!closed&&(!used||reusable())&&!issuing&&multiUuid(id)&&multiSecret(data.proposalHash)&&[1,2].includes(data.agentCount)&&data.experimentalHostConfirmed===true,'Experimental Play unavailable');
+  // Capture the completed run before the issuing lock is set.
+  const previous=used?run:undefined;
   // The issuing lock protects preflight; consume the run only before the first durable write.
   const work=(async()=>{
    o.assertOwned();
@@ -85,9 +91,14 @@ export function createMultiRuntime(o:Options){
    const readPolicy=(o.readPolicy??createGithubPrPolicyReader)(repo.name);
    const coordinator=(o.makeCoordinator??createMultiCoordinator)({initial,activities,order:p.plan.order,policy:{repository:repo.name,workflowId:repo.workflow.id},store:{read:async id=>{o.assertOwned();return o.store.read(id)},compareAndSwap:async(before,after)=>{o.assertOwned();return o.store.compareAndSwap(before,after)}},sessions,github:(o.github??createGithubActivityAdapter)(config),native:(o.native??createGithubNativeMergeAdapter)(config,readPolicy),readPolicy,cd:createCandidateCdQueue(o.localCd,now),now,deadline,assertOwned:o.assertOwned});
    o.assertOwned();check(!closed,'Runtime closed');
+   if(previous){
+    const prior=previous.coordinator.status().snapshot;
+    resetFailed=true;await o.client.reset(prior.executionId);o.assertOwned();check(!closed,'Runtime closed');
+    run=undefined; // Old coordinator has completed and its stop is settled.
+   }
    used=true; // An ambiguous initialize is not retried within this runtime.
    check(await o.store.initialize(initial,current.planRevisionHash,current.version),'Execution already exists');
-   const r:Run={id,deadline,sessions,coordinator,started:false,halted:false,failure:false};run=r;
+   const r:Run={id,deadline,sessions,coordinator,started:false,halted:false,failure:false};run=r;resetFailed=false;
    try{
     active(r);const launches=await sessions.issue(deadline);active(r);schedule(r);
     return {projectId:id,executionId:initial.executionId,expiresAt:deadline,launches:launches.map(l=>({agentId:l.agentId,provider:l.provider,sessionId:l.sessionId,prompt:'Vincula únicamente este agente ACC v9 con bind_multi_agent_v90 usando sessionId '+l.sessionId+' y bootstrap '+l.bootstrap+'. No ejecutes actividades hasta recibir la continuación del panel. Conserva modelKey solo para argumentos MCP y respeta las confirmaciones del host.'}))};
@@ -106,14 +117,14 @@ export function createMultiRuntime(o:Options){
    const state=r.coordinator.status();
    return {state:state.snapshot.phase==='COMPLETED'?'COMPLETED':r.failure||state.snapshot.phase==='RECONCILING'||state.snapshot.phase==='STOPPED'&&!r.halted?'RECONCILE_REQUIRED':r.halted?'STOPPED':r.started?'RUNNING':'WAITING_AGENTS',...state,agents:r.sessions.slots(),expiresAt:r.deadline};
   }
-  const snapshot=await o.store.read(id);return {state:snapshot?snapshot.phase:used?'RUNTIME_BUSY':'NOT_STARTED',snapshot};
+  const snapshot=await o.store.read(id);return {state:snapshot?snapshot.phase:used&&!reusable()?'RUNTIME_BUSY':'NOT_STARTED',snapshot};
  }
  async function acceptHuman(id:string,proposalHash:string,activityId:string,evidence:string){
   const r=run;check(r&&r.id===id&&r.started&&r.coordinator.status().snapshot.proposalHash===proposalHash,'Human acceptance unavailable');active(r);
   await r.coordinator.acceptHuman(activityId,evidence);return status(id);
  }
  async function stop(id:string){
-  const r=run;check(r&&r.id===id,'Execution unavailable');
+  const r=run;check(r&&r.id===id&&!issuing&&r.coordinator.status().snapshot.phase!=='COMPLETED','Execution unavailable');
   r.halted=true;clear();await r.coordinator.stop();await pumping;return status(id);
  }
  function close(){
@@ -123,13 +134,13 @@ export function createMultiRuntime(o:Options){
    // Stop in-flight dispatch immediately. If initialization was in flight,
    // wait for its own failure path to persist the fence.
    const before=run;
-   const stop=before?.coordinator.stop();
+   const stop=before&&before.coordinator.status().snapshot.phase!=='COMPLETED'?before.coordinator.stop():undefined;
    const outcomes=await Promise.allSettled([issuing,pumping,stop]);
-   if(!before&&run)await run.coordinator.stop();
+   if(run&&run!==before)await run.coordinator.stop();
    if(stop&&outcomes[2].status==='rejected')throw Error('Multi-agent shutdown not confirmed');
   })();
  }
- async function canPlan(id:string){return !closed&&!used&&!issuing&&!run&&multiUuid(id)&&!await o.store.read(id)}
+ async function canPlan(id:string){return !closed&&(!used||reusable())&&!issuing&&multiUuid(id)&&!await o.store.read(id)}
  return {play,claim,status,acceptHuman,stop,step,close,canPlan};
 }
 /** Startup fence for both runtime modes: no automatic remote retry. */

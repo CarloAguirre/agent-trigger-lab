@@ -56,6 +56,7 @@ export function createMultiAgentTools(options:MultiAgentMcpOptions){
    registry.complete(value.sessionId,value.leaseId);return {completed:true};
   }
   if(exact(value,['action'])&&value.action==='status')return {sessions:registry.status()};
+  if(exact(value,['action','executionId'])&&value.action==='reset'&&uuid(value.executionId))return registry.reset(value.executionId);
   if(exact(value,['action'])&&value.action==='stop'){registry.stop();return {stopped:true}}
   throw Error('Invalid multi-agent operation');
  }

@@ -67,3 +67,16 @@ test('v6.5 local integration endpoints require session and existing project',asy
  assert.match((await request('/')).raw,/react\/app.js/);
  assert.match((await request('/legacy')).raw,/Agent Control Center/);
 });
+
+test('v9 health accepts complete isolated multi-agent and planning catalog, not a stale or partial MCP',async t=>{
+ const root=mkdtempSync(join(tmpdir(),'v9-health-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const expected=['bind_multi_agent_v90','get_multi_agent_activity_v90','get_multi_agent_status_v90','stop_multi_agent_v90','open_project_workspace_v81','get_unified_plan_context_v81','submit_unified_plan_v81'];
+ let names=expected,ok=true;
+ const i=createIntegrations(root,{mcpMode:'multi-agent',fetchLocal:async url=>({ok,json:async()=>url.endsWith('/mcp')?{result:{tools:names.map(name=>({name}))}}:{tunnels:[]}})});
+ assert.equal((await i.health()).mcpLocal,true);
+ names=expected.slice(0,-1);assert.equal((await i.health()).mcpLocal,false);
+ names=['get_repair_v62'];assert.equal((await i.health()).mcpLocal,false);
+ names=[...expected,'start_unified_execution_v81'];assert.equal((await i.health()).mcpLocal,false);
+ names=expected;ok=false;assert.equal((await i.health()).mcpLocal,false);
+ assert.equal((await i.health()).chatCommunication,'NOT_VERIFIED');
+});

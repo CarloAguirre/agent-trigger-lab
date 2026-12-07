@@ -36,7 +36,7 @@ export async function createPostgresRuntime(options:Options){
   if(await db.showMigrations())throw Error('Pending database migrations');
   if(options.requireActivation)await assertActivated(db,options.stateRoot);
   const projects=context.get(PostgresProjectStore),current=context.get(CurrentProjectStateRepository),executions=context.get(CurrentExecutionStateRepository);
-  const integrations=new PostgresIntegrationStore(current,options.integrationOptions);
+  const integrations=new PostgresIntegrationStore(current,{...options.integrationOptions,mcpMode:options.multiAgent?'multi-agent':'legacy'});
   const planner=new PostgresPlannerStore(current,{...options.integrationOptions,generic:true});
   const rawActivity=options.runnerOptions?.bridge??createActivityBridge(),rawPlanning=options.planningBridge??callBridge;
   const owned=lease;

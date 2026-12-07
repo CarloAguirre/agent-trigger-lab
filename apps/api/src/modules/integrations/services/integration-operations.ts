@@ -6,6 +6,7 @@ import {repoOk,branchOk,shaOk,chatUrl} from '../domain/integration-policy.js';
 export interface IntegrationOptions {
  gh?:(args:string[])=>unknown|Promise<unknown>;
  fetchLocal?:typeof fetch;
+ mcpMode?:'legacy'|'multi-agent';
 }
 export interface IntegrationStore {
  get(id:string):Integrations;
@@ -26,7 +27,7 @@ const ghDefault=async(args:string[]):Promise<unknown>=>JSON.parse((await exec('g
 function permissions(raw:unknown){
  const p=record(raw);return {pull:!!p.pull,push:!!p.push,admin:!!p.admin};
 }
-export function createIntegrationOperations({gh=ghDefault,fetchLocal=fetch}:IntegrationOptions={}){
+export function createIntegrationOperations({gh=ghDefault,fetchLocal=fetch,mcpMode='legacy'}:IntegrationOptions={}){
  async function identity():Promise<{login:string}>{
   const r=record(await gh(['api','user']));
   if(typeof r.login!=='string')fail('No se pudo comprobar sesión GitHub');
@@ -83,7 +84,9 @@ export function createIntegrationOperations({gh=ghDefault,fetchLocal=fetch}:Inte
   try{
    const r=await fetchLocal('http://127.0.0.1:8787/mcp',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list',params:{}}),signal:AbortSignal.timeout(3000)});
    const j=record(await r.json()),tools=record(j.result).tools;
-   mcp=r.ok&&Array.isArray(tools)&&tools.some(t=>record(t).name==='get_repair_v62');
+   const names=new Set(Array.isArray(tools)?tools.map(t=>record(t).name):[]);
+   const required=mcpMode==='multi-agent'?['bind_multi_agent_v90','get_multi_agent_activity_v90','get_multi_agent_status_v90','stop_multi_agent_v90','open_project_workspace_v81','get_unified_plan_context_v81','submit_unified_plan_v81']:['get_repair_v62'];
+   mcp=r.ok&&required.every(name=>names.has(name))&&(mcpMode!=='multi-agent'||!['get_repair_v62','start_unified_execution_v81','resume_unified_execution_v81','get_unified_next_activity_v81'].some(name=>names.has(name)));
   }catch{}
   try{
    const r=await fetchLocal('http://127.0.0.1:4040/api/tunnels',{signal:AbortSignal.timeout(3000)});

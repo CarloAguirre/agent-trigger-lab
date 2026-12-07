@@ -31,3 +31,9 @@ async function request<T=unknown>(path:string,data?:unknown):Promise<T>{
  if(r.status===401){clearSession();window.dispatchEvent(new Event('agent-session-expired'));throw Error('Sesión local inválida o expirada')}
  const j=await r.json();if(!r.ok)throw Error(j.error||'HTTP '+r.status);return j;
 }
+
+/** Local v9 dashboard only; server validates the exact action shape. */
+export function multiAgentRequest<T>(projectId:string,action?:'play'|'stop'|'accept-human',data?:unknown):Promise<T>{
+ if(!/^[a-f0-9-]{36}$/.test(projectId)||(action===undefined)!==(data===undefined))throw Error('Invalid multi-agent request');
+ return request<T>('projects/'+projectId+'/multi-agent'+(action?'/'+action:''),data);
+}

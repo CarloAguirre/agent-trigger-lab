@@ -12,7 +12,8 @@ import {ProjectSnapshotRepository} from '../apps/api/dist/modules/projects/repos
 import {PlanSnapshotRepository} from '../apps/api/dist/modules/planning/repositories/plan-snapshot.repository.js';
 import {CurrentProjectStateRepository} from '../apps/api/dist/modules/projects/repositories/current-project-state.repository.js';
 import {PostgresMultiExecutionStore} from '../apps/api/dist/modules/multi-agent/repositories/postgres-multi-execution.store.js';
-import {initialMultiExecution,reserveReady,advanceLease,fenceExecution} from '../apps/api/dist/modules/multi-agent/domain/execution-state.js';
+import {initialMultiExecution,reserveReady,advanceLease,fenceExecution,integrationBranch} from '../apps/api/dist/modules/multi-agent/domain/execution-state.js';
+import {beginRemote,confirmRemote,remoteKey} from '../apps/api/dist/modules/multi-agent/domain/remote-journal.js';
 import {createProjects,parseEDT} from '../apps/api/src/project-workspace.mjs';
 import {hash,methodology} from '@agent/contracts/planning';
 const url=process.env.ACC_TEST_DATABASE_URL;
@@ -47,8 +48,11 @@ test('PostgreSQL v9 binds a reviewed plan, serializes two-worker reservations an
  assert.equal(await store.initialize(s,saved.revisionHash),false);
  const caps={readRepository:true,writeRepository:true,scopedContext:true,automaticContinuation:true,heartbeat:true,stopDispatch:true};
  const input={activities:tasks,order,agents:['a','b'].map(id=>({id,provider:'chatgpt',state:'AVAILABLE',capabilities:caps}))};
- const a=reserveReady(s,0,input,3000,60000),b=reserveReady(s,0,input,3000,60000);
- const writes=await Promise.all([store.compareAndSwap(s,a.snapshot),store.compareAndSwap(s,b.snapshot)]);
+ const intent={kind:'INTEGRATION_REF',key:remoteKey('INTEGRATION_REF',s.executionId),branch:integrationBranch(id),baseSha:base};
+ const pending=beginRemote(s,intent,2998);assert.equal(await store.compareAndSwap(s,pending),true);
+ const confirmed=confirmRemote(pending,intent.key,{sha:base},2999);assert.equal(await store.compareAndSwap(pending,confirmed),true);
+ const a=reserveReady(confirmed,confirmed.version,input,3000,60000),b=reserveReady(confirmed,confirmed.version,input,3000,60000);
+ const writes=await Promise.all([store.compareAndSwap(confirmed,a.snapshot),store.compareAndSwap(confirmed,b.snapshot)]);
  assert.equal(writes.filter(Boolean).length,1);
  const winner=await store.read(id),lease=winner.leases[0];assert.equal(winner.leases.length,2);
  const claimed=advanceLease(winner,winner.version,lease.leaseId,lease.agentId,'DEVELOPING',3001);
@@ -59,7 +63,7 @@ test('PostgreSQL v9 binds a reviewed plan, serializes two-worker reservations an
  assert.equal((await store.read(id)).leases.length,2);
  await assert.rejects(()=>store.compareAndSwap(fenced,{...fenced,proposalHash:'f'.repeat(64),version:fenced.version+1}),/identity/);
  const rows=await db.query('SELECT version,state_json FROM "'+schema+'".acc_multi_execution_snapshots WHERE project_id=$1 ORDER BY version',[id]);
- assert.deepEqual(rows.map(r=>r.version),[0,2,3,4]);
+ assert.deepEqual(rows.map(r=>r.version),[0,1,2,4,5,6]);
  assert.deepEqual(JSON.parse(rows[0].state_json),s);
  await assert.rejects(()=>db.undoLastMigration(),/cannot be rolled back/);
  await db.query('UPDATE "'+schema+'".acc_multi_execution_snapshots SET snapshot_hash=$1 WHERE project_id=$2 AND version=$3',['0'.repeat(64),id,fenced.version]);

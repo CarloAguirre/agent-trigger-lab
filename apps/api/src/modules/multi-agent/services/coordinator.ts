@@ -84,6 +84,10 @@ export function createMultiCoordinator(o:CoordinatorOptions){
    await confirm(key,{sha:r.sha});started=true;
   }));
  }
+ async function finalizeIfComplete(){
+  const input={activities,order,agents:slots()};
+  if(scheduleMultiAgent({...input,records:state.records,maxConcurrent:state.maxConcurrent}).completed){await save(finishMultiExecution(state,state.version,input,now()));revoke();}
+ }
  async function dispatchReady(){
   return serial(()=>guarded(async()=>{
    check(started,'Coordinator not started');await fence();
@@ -158,7 +162,7 @@ export function createMultiCoordinator(o:CoordinatorOptions){
    await save(recordIntegrated(state,state.version,l.leaseId,l.agentId,task(l.activityId),policy,evidence,sha,now()));
    await sessions.complete(l.agentId,l.leaseId);
    prs.delete(l.leaseId);candidates.delete(l.leaseId);waiting='IDLE';
-   return status();
+   await finalizeIfComplete();return status();
   }));
  }
  function status(){
@@ -172,9 +176,7 @@ export function createMultiCoordinator(o:CoordinatorOptions){
    const input={activities,order,agents:slots()};
    const next=acceptMultiHuman(state,state.version,input,activityId,evidence,now());
    await save(next);
-   if(scheduleMultiAgent({...input,records:state.records,maxConcurrent:state.maxConcurrent}).completed){
-    await save(finishMultiExecution(state,state.version,input,now()));revoke();
-   }
+   await finalizeIfComplete();
    return status();
   });
  }

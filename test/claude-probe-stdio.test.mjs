@@ -11,7 +11,7 @@ test('Claude local stdio diagnostic filters catalog and refuses all execution or
  });
  assert.deepEqual((await bridge(rpc(1,'tools/list'))).result.tools,[{name:'open_acc_host_probe_v91'}]);
  assert.deepEqual((await bridge(rpc(2,'resources/list'))).result.resources,[{uri}]);
- for(const name of ['bind_multi_agent_v90','get_multi_agent_activity_v90','submit_unified_plan_v81','stop_multi_agent_v90'])assert.equal((await bridge(rpc(3,'tools/call',{name}))).error.code,-32602);
+ for(const name of ['bind_multi_agent_v90','get_multi_agent_activity_v90','dispatch_multi_agent_activity_v90','submit_unified_plan_v81','stop_multi_agent_v90'])assert.equal((await bridge(rpc(3,'tools/call',{name}))).error.code,-32602);
  assert.equal((await bridge(rpc(4,'resources/read',{uri:'http://127.0.0.1:8788/multi-agent-v90'}))).error.code,-32602);
  assert.equal((await bridge(rpc(5,'initialize'))).result.serverInfo.name,'acc-claude-probe');
  assert.equal(await bridge({jsonrpc:'2.0',method:'notifications/initialized'}),null);

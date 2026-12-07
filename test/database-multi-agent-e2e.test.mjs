@@ -153,7 +153,7 @@ test('Full v9 runtime: PostgreSQL CAS, two MCP sessions, native PR gates, depend
  for(const l of launched.launches){
   const bootstrap=l.prompt.match(/bootstrap ([a-f0-9]{64})/)[1];
   const r=await call('bind_multi_agent_v90',{sessionId:l.sessionId,bootstrap});assert.ok(!r.isError);
-  agents.push({sessionId:l.sessionId,modelKey:r.structuredContent.modelKey,viewKey:r._meta.multiAgentView.viewKey});
+  agents.push({sessionId:l.sessionId,dispatchKey:r._meta.multiAgentView.dispatchKey,viewKey:r._meta.multiAgentView.viewKey});
  }
  const heartbeat=async a=>(await call('get_multi_agent_status_v90',{sessionId:a.sessionId,viewKey:a.viewKey})).structuredContent;
  await heartbeat(agents[0]);await runtime.step();assert.equal(fixture.writes.length,0);
@@ -161,7 +161,7 @@ test('Full v9 runtime: PostgreSQL CAS, two MCP sessions, native PR gates, depend
  assert.equal((await store.read(id)).leases.length,2);assert.equal(fixture.writes.filter(x=>x.kind==='ref').length,3);
  const claim=async a=>{
   const s=await heartbeat(a);assert.ok(s.dispatchLeaseId);assert.equal((await heartbeat(a)).dispatchLeaseId,null);
-  const r=await call('get_multi_agent_activity_v90',{sessionId:a.sessionId,modelKey:a.modelKey});assert.equal(r.structuredContent.phase,'READY');return r.structuredContent.activity;
+  const r=await call('dispatch_multi_agent_activity_v90',{sessionId:a.sessionId,dispatchKey:a.dispatchKey,leaseId:s.dispatchLeaseId});assert.equal(r.structuredContent.phase,'CLAIMED');return r.structuredContent.activity;
  };
  const first=await Promise.all(agents.map(claim));
  assert.deepEqual(first.map(c=>c.activity.id),order.slice(0,2));assert.notEqual(first[0].lease.branch,first[1].lease.branch);assert.ok(first.every(c=>c.lease.baseSha===base));
@@ -190,6 +190,6 @@ test('Full v9 runtime: PostgreSQL CAS, two MCP sessions, native PR gates, depend
  assert.equal(final.state,'COMPLETED');assert.equal(final.sessionRevocationConfirmed,true);assert.equal(final.snapshot.leases.length,0);
  assert.equal(final.snapshot.humanEvidence[0].activityId,order[3]);assert.equal(jobs.length,6);
  assert.equal(fixture.writes.filter(w=>w.kind==='native').length,3);assert.equal(fixture.refs.get('main'),base);
- assert.deepEqual(await store.read(id),final.snapshot);assert.ok(!JSON.stringify(final).includes(agents[0].modelKey));
- assert.equal((await call('get_multi_agent_activity_v90',{sessionId:agents[0].sessionId,modelKey:agents[0].modelKey})).isError,true);
+ assert.deepEqual(await store.read(id),final.snapshot);assert.ok(!JSON.stringify(final).includes(agents[0].dispatchKey));
+ assert.equal((await call('dispatch_multi_agent_activity_v90',{sessionId:agents[0].sessionId,dispatchKey:agents[0].dispatchKey,leaseId:first[0].lease.leaseId})).isError,true);
 });

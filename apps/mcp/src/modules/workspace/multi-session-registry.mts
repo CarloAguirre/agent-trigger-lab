@@ -7,7 +7,7 @@ const digest=(v:string)=>createHash('sha256').update(v).digest();
 const matches=(v:unknown,d:Buffer|undefined)=>hex(v)&&!!d&&timingSafeEqual(digest(v),d);
 function requireSession(condition:unknown):asserts condition{if(!condition)throw Error('Multi-agent session unavailable')}
 type Pending={context:MultiAuthorizedActivity;state:'READY'|'CLAIMING'|'CLAIMED';announced:boolean};
-type Session={id:string;binding:MultiAgentBinding;bootstrap?:Buffer;model?:Buffer;view?:Buffer;expiresAt:number;lastSeen:number;panelReady:boolean;phase:'ISSUED'|'BOUND'|'REVOKED';pending?:Pending;used:Set<string>};
+type Session={id:string;binding:MultiAgentBinding;bootstrap?:Buffer;dispatch?:Buffer;view?:Buffer;expiresAt:number;lastSeen:number;panelReady:boolean;phase:'ISSUED'|'BOUND'|'REVOKED';pending?:Pending;used:Set<string>};
 function validBinding(b:MultiAgentBinding){
  return uuid(b.projectId)&&uuid(b.executionId)&&hex(b.proposalHash)&&isRepository(b.repository)&&typeof b.agentId==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(b.agentId)&&['chatgpt','claude','codex'].includes(b.provider)&&Object.keys(b).length===6;
 }
@@ -20,13 +20,13 @@ function validContext(c:MultiAuthorizedActivity,b:MultiAgentBinding,now:number,s
 }
 /** Runtime-only registry, not a public tool. The trusted coordinator must issue
  * each bootstrap, attach persisted reservations, and durably claim the lease.
- * No shared model/view keys and no restoration of live credentials on restart.
+ * No shared dispatch/view keys and no restoration of live credentials on restart.
  */
 export function createMultiSessionRegistry({now=Date.now,maxConcurrent=2,heartbeatMs=60000}:{now?:()=>number;maxConcurrent?:1|2;heartbeatMs?:number}={}){
  const sessions=new Map<string,Session>();let closed=false,claimsInFlight=0;
  requireSession((maxConcurrent===1||maxConcurrent===2)&&Number.isSafeInteger(heartbeatMs)&&heartbeatMs>0&&heartbeatMs<=120000);
  function live(s:Session){return !closed&&s.phase==='BOUND'&&now()<s.expiresAt&&now()-s.lastSeen<=heartbeatMs}
- function revoke(s:Session){s.phase='REVOKED';delete s.bootstrap;delete s.model;delete s.view;delete s.pending}
+ function revoke(s:Session){s.phase='REVOKED';delete s.bootstrap;delete s.dispatch;delete s.view;delete s.pending}
  function expire(){
   const lost=[...sessions.values()].filter(s=>s.phase==='ISSUED'?now()>=s.expiresAt:s.phase==='BOUND'&&!live(s));
   // A lost session invalidates further dispatch across the execution. The
@@ -44,11 +44,11 @@ export function createMultiSessionRegistry({now=Date.now,maxConcurrent=2,heartbe
  }
  function bind(id:string,bootstrap:unknown){
   expire();const s=sessions.get(id);requireSession(s&&s.phase==='ISSUED'&&matches(bootstrap,s.bootstrap));
-  const modelKey=key(),viewKey=key();
-  s.phase='BOUND';delete s.bootstrap;s.model=digest(modelKey);s.view=digest(viewKey);s.lastSeen=now();
-  return {sessionId:id,modelKey,viewKey,binding:structuredClone(s.binding)};
+  const dispatchKey=key(),viewKey=key();
+  s.phase='BOUND';delete s.bootstrap;s.dispatch=digest(dispatchKey);s.view=digest(viewKey);s.lastSeen=now();
+  return {sessionId:id,dispatchKey,viewKey,binding:structuredClone(s.binding)};
  }
- function session(id:string,credential:unknown,kind:'model'|'view'){
+ function session(id:string,credential:unknown,kind:'dispatch'|'view'){
   expire();const s=sessions.get(id);requireSession(s&&live(s)&&matches(credential,s[kind]));return s;
  }
  function attach(id:string,context:MultiAuthorizedActivity){
@@ -64,9 +64,9 @@ export function createMultiSessionRegistry({now=Date.now,maxConcurrent=2,heartbe
   if(p?.state==='READY'&&!p.announced&&now()<p.context.lease.expiresAt){p.announced=true;dispatchLeaseId=p.context.lease.leaseId}
   return {sessionId:s.id,agentId:s.binding.agentId,phase:p?.state??'IDLE',activityId:p?.context.activity.id??null,dispatchLeaseId};
  }
- async function claim(id:string,modelKey:unknown,commitClaim:(context:MultiAuthorizedActivity)=>Promise<boolean>){
-  const s=session(id,modelKey,'model'),p=s.pending;
-  requireSession(p&&p.state==='READY'&&now()<p.context.lease.expiresAt);
+ async function claim(id:string,dispatchKey:unknown,leaseId:string,commitClaim:(context:MultiAuthorizedActivity)=>Promise<boolean>){
+  const s=session(id,dispatchKey,'dispatch'),p=s.pending;
+  requireSession(s.panelReady&&p&&p.announced&&p.state==='READY'&&p.context.lease.leaseId===leaseId&&now()<p.context.lease.expiresAt);
   p.state='CLAIMING';claimsInFlight++;
   try{
    // Do not return a context until the backend has committed its claim CAS.

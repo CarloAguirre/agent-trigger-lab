@@ -3,15 +3,15 @@ import {createMultiSessionRegistry} from './multi-session-registry.mjs';
 import {exact,hex,digest,matchesTicket} from '../../shared/security/tickets.mjs';
 import {result,toolText,toolUnavailable,error,type RpcReply} from '../../protocol/reply.mjs';
 import {createHostProbe,hostProbeCatalog} from './host-probe.mjs';
-export const multiAgentUri='ui://widget/acc-multi-agent-v90-r2.html';
+export const multiAgentUri='ui://widget/acc-multi-agent-v90-r3.html';
 const idSchema={type:'string',pattern:'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'};
 const secretSchema={type:'string',pattern:'^[a-f0-9]{64}$'};
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
 const schema=(key:string)=>({type:'object',properties:{sessionId:idSchema,[key]:secretSchema},required:['sessionId',key],additionalProperties:false});
 const stateful={readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:false};
 export const multiAgentCatalog=[
- {name:'bind_multi_agent_v90',title:'Vincular agente ACC v9',description:'Consume una autorización individual emitida por el supervisor local. No inicia trabajo ni devuelve la actividad. Conserva modelKey únicamente como argumento de las herramientas siguientes, nunca en texto visible.',inputSchema:schema('bootstrap'),annotations:stateful,_meta:{ui:{visibility:['model'],resourceUri:multiAgentUri},'openai/outputTemplate':multiAgentUri}},
- {name:'get_multi_agent_activity_v90',title:'Recuperar actividad individual autorizada',description:'Entrega una sola actividad reservada para esta sesión, después de confirmar su reclamación persistente. Ejecuta únicamente el commit autorizado, respeta el SHA base, rama y archivos exactos. No crees ni integres PR, no despliegues, no reintentes errores ambiguos. Si no hay actividad conserva la sesión.',inputSchema:schema('modelKey'),annotations:stateful,_meta:{ui:{visibility:['model']}}},
+ {name:'bind_multi_agent_v90',title:'Vincular agente ACC v9',description:'Consume una autorización individual emitida por el supervisor local. No inicia trabajo ni devuelve la actividad. El panel privado entregará únicamente el alcance autorizado tras la reclamación persistente. No requiere conservar credenciales en el modelo.',inputSchema:schema('bootstrap'),annotations:stateful,_meta:{ui:{visibility:['model'],resourceUri:multiAgentUri},'openai/outputTemplate':multiAgentUri}},
+ {name:'dispatch_multi_agent_activity_v90',title:'Entregar actividad al panel autorizado',description:'Solo para el panel privado. Reclama una única reserva anunciada y confirmada por ACC; devuelve contexto sin credenciales. No concede acceso a GitHub.',inputSchema:{type:'object',properties:{sessionId:idSchema,dispatchKey:secretSchema,leaseId:idSchema},required:['sessionId','dispatchKey','leaseId'],additionalProperties:false},annotations:stateful,_meta:{ui:{visibility:['app']},'openai/widgetAccessible':true}},
  {name:'get_multi_agent_status_v90',title:'Estado individual del agente ACC',description:'Consulta el estado de la sesión vinculada, sin entregar contexto de código. Herramienta del panel.',inputSchema:schema('viewKey'),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:true},_meta:{ui:{visibility:['app']},'openai/widgetAccessible':true}},
  {name:'stop_multi_agent_v90',title:'Revocar despacho multiagente',description:'Detiene nuevas entregas en todas las sesiones del run. ACC reconciliará las operaciones ya autorizadas; no revierte commits.',inputSchema:schema('viewKey'),annotations:stateful,_meta:{ui:{visibility:['app']},'openai/widgetAccessible':true}}
 ];
@@ -35,12 +35,12 @@ export function createMultiAgentTools(options:MultiAgentMcpOptions){
   if(hostProbeCatalog.some(t=>t.name===name))return probe.call(name,args);
   try{
    if(name==='bind_multi_agent_v90'&&exact(args,['sessionId','bootstrap'])&&uuid(args.sessionId)&&hex(args.bootstrap)){
-    const {sessionId,modelKey,viewKey,binding}=registry.bind(args.sessionId,args.bootstrap);
-    return result({content:[{type:'text',text:'Agente vinculado. No se ha entregado actividad.'}],structuredContent:{sessionId,modelKey,agentId:binding.agentId,provider:binding.provider,phase:'BOUND'},_meta:{multiAgentView:{sessionId,viewKey}}});
+    const {sessionId,dispatchKey,viewKey,binding}=registry.bind(args.sessionId,args.bootstrap);
+    return result({content:[{type:'text',text:'Agente vinculado. No se ha entregado actividad.'}],structuredContent:{sessionId,agentId:binding.agentId,provider:binding.provider,phase:'BOUND'},_meta:{multiAgentView:{sessionId,viewKey,dispatchKey}}});
    }
-   if(name==='get_multi_agent_activity_v90'&&exact(args,['sessionId','modelKey'])&&uuid(args.sessionId)&&hex(args.modelKey)){
-    const activity=await registry.claim(args.sessionId,args.modelKey,options.commitClaim);
-    return toolText('Actividad individual autorizada. Un commit dentro del alcance exacto; ACC administra PR y CI/CD.',{phase:'READY',activity});
+   if(name==='dispatch_multi_agent_activity_v90'&&exact(args,['sessionId','dispatchKey','leaseId'])&&uuid(args.sessionId)&&hex(args.dispatchKey)&&uuid(args.leaseId)){
+    const activity=await registry.claim(args.sessionId,args.dispatchKey,args.leaseId,options.commitClaim);
+    return toolText('Reserva confirmada. Entrega privada de contexto al panel.',{deliveryProtocol:1,sessionId:args.sessionId,phase:'CLAIMED',activity});
    }
    if(name==='get_multi_agent_status_v90'&&exact(args,['sessionId','viewKey'])&&uuid(args.sessionId)&&hex(args.viewKey)){
     return toolText('Estado de sesión individual.',registry.heartbeat(args.sessionId,args.viewKey));

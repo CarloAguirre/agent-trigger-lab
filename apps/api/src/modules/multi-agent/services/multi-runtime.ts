@@ -101,7 +101,7 @@ export function createMultiRuntime(o:Options){
    const r:Run={id,deadline,sessions,coordinator,started:false,halted:false,failure:false};run=r;resetFailed=false;
    try{
     active(r);const launches=await sessions.issue(deadline);active(r);schedule(r);
-    return {projectId:id,executionId:initial.executionId,expiresAt:deadline,launches:launches.map(l=>({agentId:l.agentId,provider:l.provider,sessionId:l.sessionId,prompt:'Vincula únicamente este agente ACC v9 con bind_multi_agent_v90 usando sessionId '+l.sessionId+' y bootstrap '+l.bootstrap+'. No ejecutes actividades hasta recibir la continuación del panel. Conserva modelKey solo para argumentos MCP y respeta las confirmaciones del host.'}))};
+    return {projectId:id,executionId:initial.executionId,expiresAt:deadline,launches:launches.map(l=>({agentId:l.agentId,provider:l.provider,sessionId:l.sessionId,prompt:'Vincula únicamente este agente ACC v9 con bind_multi_agent_v90 usando sessionId '+l.sessionId+' y bootstrap '+l.bootstrap+'. No ejecutes actividades hasta recibir la continuación del panel. El panel entregará el alcance exacto tras confirmación persistente de ACC, sin credenciales en el mensaje. Respeta las confirmaciones del host.'}))};
    }catch(e){r.failure=true;r.halted=true;await coordinator.stop().catch(()=>{});throw e}
   })();
   issuing=work;try{return await work}finally{issuing=undefined}

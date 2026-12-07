@@ -13,12 +13,12 @@ const sha=v=>createHash('sha1').update(v).digest('hex');
 const task=(id,dependencies=[],mode='AGENT')=>({id,paths:mode==='AGENT'?['src/'+id+'.ts']:[],dependencies,mode,blockers:[],objective:id,acceptance:['CI'],validation:'CI',principles:['prove-it-works']});
 const activities=[task('api'),task('web'),task('tests',['api','web']),task('qa',['tests'],'EXTERNAL')];
 const caps={readRepository:true,writeRepository:true,scopedContext:true,automaticContinuation:true,heartbeat:true,stopDispatch:true};
-function fixture({canPromote=true,useNative=false}={}){
+function fixture({canPromote=true,useNative=false,stopFails=false}={}){
  let current=initialMultiExecution(id,id,'b'.repeat(64),base,2),integration=base,now=1000,stopped=false,policy='ALLOWED',ci=true,mergedCi=true,wrongTree=false;
  const attached=new Map(),heads=new Map(),ready=new Set(),promotions=[],prepared=[];
  const slots=['a','b'].map(id=>({id,provider:id==='a'?'chatgpt':'claude',state:'AVAILABLE',capabilities:caps}));
  const store={read:async()=>structuredClone(current),compareAndSwap:async(old,next)=>{if(!isDeepStrictEqual(old,current))return false;current=structuredClone(next);return true}};
- const sessions={slots:()=>slots,attach:async(a,c)=>{assert.ok(!attached.has(a));attached.set(a,c)},complete:async(a,l)=>{assert.equal(attached.get(a).lease.leaseId,l);attached.delete(a)},stop:()=>{stopped=true}};
+ const sessions={slots:()=>slots,attach:async(a,c)=>{assert.ok(!attached.has(a));attached.set(a,c)},complete:async(a,l)=>{assert.equal(attached.get(a).lease.leaseId,l);attached.delete(a)},stop:async()=>{stopped=true;if(stopFails)throw Error('MCP offline')}};
  const github={
   createIntegration:async(s,f)=>{await f();assert.equal(s.integrationSha,integration);return {sha:integration,branch:integrationBranch(id)}},
   createActivity:async(s,l,f)=>{await f();assert.equal(l.baseSha,integration);heads.set(l.activityId,sha(l.activityId));return {branch:l.branch,sha:l.baseSha}},
@@ -95,4 +95,11 @@ test('Wrong merged tree is rejected despite fresh CI and CD',async()=>{
  const f=fixture({useNative:true});await f.claimBoth();const c=f.coordinator;
  await c.tick();f.report();await c.tick();f.setWrongTree(true);await c.tick();f.report();
  await assert.rejects(()=>c.tick(),/tree, parents or scope mismatch/);assert.equal(f.current().integrationSha,base);assert.equal(f.current().phase,'STOPPED');
+});
+
+test('Remote stop failure still durably fences the coordinator and is reported',async()=>{
+ const f=fixture({stopFails:true});await f.claimBoth();
+ await assert.rejects(()=>f.coordinator.stop(),/revocation not confirmed/);
+ assert.equal(f.current().phase,'STOPPED');assert.equal(f.current().leases.length,2);
+ assert.equal(f.coordinator.status().sessionRevocationConfirmed,false);
 });

@@ -15,7 +15,8 @@ export interface CoordinatorSessions {
  slots():AgentSlot[];
  attach(agentId:string,context:MultiAuthorizedActivity):Promise<void>;
  complete(agentId:string,leaseId:string):Promise<void>;
- stop():void;
+ stop():void|Promise<void>;
+ refresh?():Promise<unknown>;
 }
 /** No default implementation: a trusted promoter must honor PR rules and
  * compare-and-swap exact integration base -> verified candidate. A merge API
@@ -47,6 +48,7 @@ export function createMultiCoordinator(o:CoordinatorOptions){
  const initial=structuredClone(o.initial),activities=structuredClone(o.activities),order=[...o.order],policy=structuredClone(o.policy);
  check(!(promote&&native),'Choose one promotion policy');
  let state=initial,started=false,stopping=false,tail:Promise<unknown>=Promise.resolve();
+ let revocation:Promise<boolean>|undefined,sessionRevocationConfirmed:boolean|null=null;
  const prs=new Map<string,{number:number;headSha:string}>(),candidates=new Map<string,PreparedCandidate>();
  let waiting:'IDLE'|'WAITING_CI'|'WAITING_CD'|'WAITING_REVIEW'|'WAITING_PROMOTION'|'WAITING_MERGED_CI'|'WAITING_MERGED_CD'='IDLE';
  const task=(id:string)=>{const a=activities.find(x=>x.id===id);check(a,'Unknown activity');return a};
@@ -68,7 +70,10 @@ export function createMultiCoordinator(o:CoordinatorOptions){
  }
  async function begin(intent:MultiRemoteIntent){await fence();await save(beginRemote(state,intent,now()));await fence();}
  async function confirm(key:string,result:MultiRemoteResult){await fence();await save(confirmRemote(state,key,result,now()));}
- function revoke(){stopping=true;sessions.stop();cd.stop()}
+ function revoke(){
+  stopping=true;cd.stop();
+  return revocation??=Promise.resolve().then(()=>sessions.stop()).then(()=>sessionRevocationConfirmed=true,()=>sessionRevocationConfirmed=false);
+ }
  async function persistStop(){
   // Reload authoritative state: CAS may have committed before a lost response.
   const latest=await store.read(initial.projectId);
@@ -76,11 +81,12 @@ export function createMultiCoordinator(o:CoordinatorOptions){
   state=latest;if(state.phase==='RUNNING')await save(fenceExecution(state,state.version,now(),true));
  }
  async function guarded<T>(fn:()=>Promise<T>){
-  try{return await fn()}catch(e){revoke();await persistStop();throw e}
+  try{return await fn()}catch(e){const stopped=revoke();try{await persistStop()}finally{await stopped}throw e}
  }
  async function start(){
   return serial(()=>guarded(async()=>{
    check(!started&&!stopping&&state.version===0,'Start unavailable');
+   await sessions.refresh?.();
    const key=remoteKey('INTEGRATION_REF',state.executionId);
    await begin({kind:'INTEGRATION_REF',key,branch:integrationBranch(state.projectId),baseSha:state.integrationSha});
    const r=await github.createIntegration(state,fence);
@@ -90,11 +96,12 @@ export function createMultiCoordinator(o:CoordinatorOptions){
  }
  async function finalizeIfComplete(){
   const input={activities,order,agents:slots()};
-  if(scheduleMultiAgent({...input,records:state.records,maxConcurrent:state.maxConcurrent}).completed){await save(finishMultiExecution(state,state.version,input,now()));revoke();}
+  if(scheduleMultiAgent({...input,records:state.records,maxConcurrent:state.maxConcurrent}).completed){await save(finishMultiExecution(state,state.version,input,now()));await revoke();}
  }
  async function dispatchReady(){
   return serial(()=>guarded(async()=>{
    check(started,'Coordinator not started');await fence();
+   await sessions.refresh?.();await fence();
    if(quarantinedNativeMerge(state))return [];
    const r=reserveReady(state,state.version,{activities,order,agents:slots()},now(),ttl);
    await save(r.snapshot);
@@ -116,7 +123,7 @@ export function createMultiCoordinator(o:CoordinatorOptions){
     check(l&&isDeepStrictEqual(context(l),c),'Claim scope mismatch');
     await save(advanceLease(state,state.version,l.leaseId,l.agentId,'DEVELOPING',now()));
     await fence();return true;
-   }catch{revoke();await persistStop();return false}
+   }catch{const stopped=revoke();try{await persistStop()}finally{await stopped}return false}
   });
  }
  async function afterIntegration(l:MultiLease){
@@ -146,6 +153,7 @@ export function createMultiCoordinator(o:CoordinatorOptions){
  async function tick(){
   return serial(()=>guarded(async()=>{
    check(started,'Coordinator not started');await fence();
+   await sessions.refresh?.();await fence();
    const quarantine=quarantinedNativeMerge(state);if(quarantine)return verifyQuarantine(quarantine);
    // Development remains concurrent; PR creation and integration are serialized.
    for(const l of [...state.leases]){
@@ -204,7 +212,7 @@ export function createMultiCoordinator(o:CoordinatorOptions){
  }
  function status(){
   const schedule=scheduleMultiAgent({activities,order,agents:slots(),records:state.records,maxConcurrent:state.maxConcurrent});
-  return {snapshot:structuredClone(state),waiting,eligible:stopping||quarantinedNativeMerge(state)?[]:schedule.assignments,blocked:schedule.waiting,completed:schedule.completed,pendingRemote:pendingRemoteOperations(state).map(e=>structuredClone(e.operation))};
+  return {snapshot:structuredClone(state),waiting,eligible:stopping||quarantinedNativeMerge(state)?[]:schedule.assignments,blocked:schedule.waiting,completed:schedule.completed,sessionRevocationConfirmed,pendingRemote:pendingRemoteOperations(state).map(e=>structuredClone(e.operation))};
  }
  /** Internal supervisor-only method; not an MCP tool. */
  async function acceptHuman(activityId:string,evidence:string){
@@ -217,6 +225,6 @@ export function createMultiCoordinator(o:CoordinatorOptions){
    return status();
   });
  }
- function stop(){revoke();return serial(persistStop)}
+ function stop(){const stopped=revoke();return serial(async()=>{try{await persistStop()}finally{await stopped}check(sessionRevocationConfirmed===true,'Session revocation not confirmed; execution fenced')})}
  return {start,dispatchReady,claim,tick,status,stop,acceptHuman};
 }

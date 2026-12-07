@@ -2,7 +2,7 @@ import type {IncomingMessage,ServerResponse} from 'node:http';
 import {multiSecret} from '@agent/contracts';
 import type {LocalSecurityPolicy} from '../../../security/local-security.policy.js';
 import type {createMultiRuntime} from '../services/multi-runtime.js';
-const route=/^\/api\/projects\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\/multi-agent(?:\/(play|stop|accept-human))?$/;
+const route=/^\/api\/projects\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\/multi-agent(?:\/(play|stop|accept-human|probe-issue|probe-status|probe-cancel))?$/;
 const exact=(v:unknown,keys:string[]):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 function reply(res:ServerResponse,status:number,body:unknown){if(!res.destroyed&&!res.headersSent){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(body))}}
 async function read(req:IncomingMessage){
@@ -25,6 +25,9 @@ export function createMultiLocalHandler(security:LocalSecurityPolicy,runtime:Ret
     if(action==='play'&&exact(data,['proposalHash','agentCount','experimentalHostConfirmed'])&&multiSecret(data.proposalHash)&&(data.agentCount===1||data.agentCount===2)&&data.experimentalHostConfirmed===true){
      reply(res,200,await runtime.play(id,{proposalHash:data.proposalHash,agentCount:data.agentCount,experimentalHostConfirmed:true}));return;
     }
+    if(action==='probe-issue'&&exact(data,['provider'])&&(data.provider==='chatgpt'||data.provider==='claude')){reply(res,200,await runtime.probeIssue(id,data.provider));return}
+    if(action==='probe-status'&&exact(data,[])){reply(res,200,await runtime.probeStatus(id));return}
+    if(action==='probe-cancel'&&exact(data,[])){reply(res,200,await runtime.probeCancel(id));return}
     if(action==='stop'&&exact(data,[])){reply(res,200,await runtime.stop(id));return}
     if(action==='accept-human'&&exact(data,['proposalHash','activityId','evidence'])&&multiSecret(data.proposalHash)&&typeof data.activityId==='string'&&data.activityId.length>0&&data.activityId.length<=240&&typeof data.evidence==='string'&&data.evidence.length>0&&data.evidence.length<=2000){reply(res,200,await runtime.acceptHuman(id,data.proposalHash,data.activityId,data.evidence));return}
     reply(res,400,{error:'Invalid request'});

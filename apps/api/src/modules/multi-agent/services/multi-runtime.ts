@@ -146,7 +146,15 @@ export function createMultiRuntime(o:Options){
   const idle=()=>!closed&&(!used||reusable())&&!issuing;
   return multiUuid(id)&&idle()&&!await o.store.read(id)&&idle();
  }
- return {play,claim,status,acceptHuman,stop,step,close,canPlan};
+ async function probeIssue(id:string,provider:'chatgpt'|'claude'){
+  o.assertOwned();check(await canPlan(id),'Host diagnostic requires an idle runtime');
+  const p=await o.client.probeIssue(provider);o.assertOwned();
+  if(!await canPlan(id)){await o.client.probeCancel();throw Error('Runtime no longer idle')}
+  return {probeId:p.probeId,provider:p.provider,expiresAt:p.expiresAt,prompt:'Ejecuta únicamente open_acc_host_probe_v91 con probeId '+p.probeId+' y bootstrap '+p.bootstrap+'. Espera la continuación automática del panel. No uses GitHub ni ejecutes actividades.'};
+ }
+ async function probeStatus(id:string){o.assertOwned();check(multiUuid(id),'Invalid project');return o.client.probeStatus()}
+ async function probeCancel(id:string){o.assertOwned();check(await canPlan(id),'Host diagnostic requires an idle runtime');await o.client.probeCancel();return {cancelled:true}}
+ return {play,claim,status,acceptHuman,stop,step,close,canPlan,probeIssue,probeStatus,probeCancel};
 }
 /** Startup fence for both runtime modes: no automatic remote retry. */
 export async function fencePersistedMultiRuns(store:Options['store'],ids:readonly string[],assertOwned:()=>void,now=Date.now){

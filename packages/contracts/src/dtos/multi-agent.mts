@@ -127,3 +127,15 @@ export type MultiRemoteEvent=
  | {version:number;at:number;state:'CONFIRMED';key:string;result:MultiRemoteResult};
 
 export interface MultiHumanEvidence {activityId:string;evidence:string;at:number}
+
+/** Diagnostic evidence only. Never a provider authorization or GitHub permission. */
+export interface HostProbeStatus {
+ probeId:string;
+ provider:'chatgpt'|'claude';
+ phase:'ISSUED'|'BOUND'|'CHALLENGED'|'ECHOED'|'EXPIRED';
+ expiresAt:number;
+ boundAt:number|null;
+ challengeAt:number|null;
+ echoAt:number|null;
+}
+export interface HostProbeLaunch {probeId:string;provider:'chatgpt'|'claude';expiresAt:number;prompt:string}

@@ -5,9 +5,10 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><style>bo
  const status=document.getElementById('status'),post=m=>window.parent.postMessage({jsonrpc:'2.0',...m},'*');
  let ready=false,closed=false,view=null,output=null,metadata=null,timer=null,timeout=null,seq=10,pending=null;
  const idOk=v=>typeof v==='string'&&/^[a-f0-9-]{36}$/.test(v),keyOk=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
- function halt(text){closed=true;clearTimeout(timer);clearTimeout(timeout);view=null;output=null;metadata=null;pending=null;status.textContent=text}
+ const watchdog=setTimeout(()=>halt('Diagnóstico expirado o metadata privada no disponible.'),120000);
+ function halt(text){closed=true;clearTimeout(watchdog);clearTimeout(timer);clearTimeout(timeout);view=null;output=null;metadata=null;pending=null;status.textContent=text}
  function call(method,params,kind){const id=++seq;pending={id,kind};clearTimeout(timeout);timeout=setTimeout(()=>halt('Respuesta no confirmada; diagnóstico inconcluso.'),15000);post({id,method,params})}
- function ask(){if(!ready||!view||closed||pending)return;timer=setTimeout(()=>call('tools/call',{name:'poll_acc_host_probe_v91',arguments:view},'challenge'),3000)}
+ function ask(){if(!ready||!view||closed||pending)return;clearTimeout(timer);timer=setTimeout(()=>call('tools/call',{name:'poll_acc_host_probe_v91',arguments:view},'challenge'),3000)}
  function poll(){if(closed||!view)return;timer=setTimeout(()=>call('tools/call',{name:'status_acc_host_probe_v91',arguments:view},'status'),3000)}
  function unwrap(value){const q=[value],out=[],seen=new Set();while(q.length&&out.length<24){const v=q.shift();if(!v||typeof v!=='object'||seen.has(v))continue;seen.add(v);out.push(v);for(const k of ['_meta','structuredContent','result','call_tool_result','mcp_tool_result'])if(v[k])q.push(v[k])}return out}
  function hydrate(o,m){if(closed||view)return;if(o)output=o;if(m)metadata=m;const all=[...unwrap(output),...unwrap(metadata)];

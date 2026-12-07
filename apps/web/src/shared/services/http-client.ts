@@ -33,7 +33,7 @@ async function request<T=unknown>(path:string,data?:unknown):Promise<T>{
 }
 
 /** Local v9 dashboard only; server validates the exact action shape. */
-export function multiAgentRequest<T>(projectId:string,action?:'play'|'stop'|'accept-human',data?:unknown):Promise<T>{
+export function multiAgentRequest<T>(projectId:string,action?:'play'|'stop'|'accept-human'|'probe-issue'|'probe-status'|'probe-cancel',data?:unknown):Promise<T>{
  if(!/^[a-f0-9-]{36}$/.test(projectId)||(action===undefined)!==(data===undefined))throw Error('Invalid multi-agent request');
  return request<T>('projects/'+projectId+'/multi-agent'+(action?'/'+action:''),data);
 }

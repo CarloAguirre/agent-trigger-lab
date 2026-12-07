@@ -4,6 +4,7 @@ import type {ProjectPlanner} from '../../planning';
 import {Badge,Icon,Panel,Metric,Modal} from '../../../shared/components';
 import {CopyField} from '../../../shared/components/CopyField';
 import {UnifiedLaunchControls} from './UnifiedLaunchControls';
+import {HostProbe} from './HostProbe';
 import {useMultiAgentDashboard} from '../hooks/useMultiAgentDashboard';
 
 const phaseLabels:Record<string,string>={NOT_STARTED:'Sin ejecución',RUNTIME_BUSY:'Runtime reservado para otro lanzamiento',WAITING_AGENTS:'Esperando paneles',RUNNING:'Ejecutando',STOPPED:'Detenida',RECONCILE_REQUIRED:'Requiere reconciliación',RECONCILING:'Reconciliación',COMPLETED:'Completada',IDLE:'Sin integración activa',WAITING_CI:'CI del candidato',WAITING_CD:'CD del candidato',WAITING_REVIEW:'Revisión del PR',WAITING_PROMOTION:'Promoción pendiente',WAITING_MERGED_CI:'CI post-merge',WAITING_MERGED_CD:'CD post-merge',RESERVED:'Reservada',DEVELOPING:'En desarrollo',PR_OPEN:'PR abierto',VERIFYING:'Verificando',INTEGRATING:'Integrando',INTEGRATED:'Integrada y verificada',HUMAN_ACCEPTED:'Aceptada',BLOCKED:'Bloqueada',CANCELLED:'Cancelada',PENDING:'Pendiente',AVAILABLE:'Panel conectado',UNAVAILABLE:'Panel no conectado',DEPENDENCIES:'Dependencias',HUMAN:'Aceptación humana',BLOCKER:'Impedimento',PATH_CONFLICT:'Conflicto de rutas',CAPACITY:'Capacidad ocupada',NO_AGENT:'Sin agente',RECONCILIATION:'Reconciliación'};
@@ -13,6 +14,7 @@ export function MultiAgentDashboard({project,planner}:{project:ProjectDetail;pla
  const total=plan?.activities.length??project.activities.length,done=(s?.integrations.length??0)+(s?.humanEvidence.length??0);
  const agentSlots=status?.agents??[];
  return <section aria-label="Panel multiagente v9">
+ <HostProbe key={project.id} projectId={project.id} enabled={status?.state==='NOT_STARTED'&&!busy}/>
  <Panel title="Control de ejecución multiagente · v9 experimental"><div className="panel-body">
  <div className="actions"><Badge>{label(status?.state)}</Badge><Badge tone={cd.connected?'good':''}>{cd.connected?'CD local · VS Code conectado':'CD local · conecta VS Code'}</Badge><label className="field">Agentes <select value={agentCount} disabled={busy||status?.state!=='NOT_STARTED'} onChange={e=>setAgentCount(e.target.value==='1'?1:2)}><option value={1}>1 · ChatGPT</option><option value={2}>2 · ChatGPT + ChatGPT</option></select></label><button className="primary" disabled={!canPlay} onClick={play}><Icon name="play" size={14}/> Play v9</button><button className="secondary" disabled={!active||busy} onClick={stop}><Icon name="stop" size={14}/> Stop</button>{launches.length>0&&<button className="secondary" onClick={()=>setShowLaunches(true)}>Ver autorizaciones</button>}</div>
  {!planner.state?.plan&&status?.state==='NOT_STARTED'&&<div className="callout"><strong>Planificación automática · sin escritura</strong><p>Solicita una propuesta por MCP. ACC la publicará para revisión local; después podrás autorizar los agentes.</p><UnifiedLaunchControls projectId={project.id} projectName={project.name} repository={undefined} eligible={planner.ready&&!!planner.config.github&&!!planner.config.pstack} planningOnly/></div>}

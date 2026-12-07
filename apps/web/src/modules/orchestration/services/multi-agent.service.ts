@@ -6,3 +6,7 @@ export interface PlayReply {projectId:string;executionId:string;expiresAt:number
 
 export const getMultiAgentStatus=(id:string)=>multiAgentRequest<Status>(id);
 export const callMultiAgent=<T>(id:string,kind:'play'|'stop'|'accept-human',data:unknown)=>multiAgentRequest<T>(id,kind,data);
+
+export const issueHostProbe=(id:string,provider:'chatgpt'|'claude')=>multiAgentRequest<import('@agent/contracts').HostProbeLaunch>(id,'probe-issue',{provider});
+export const getHostProbe=(id:string)=>multiAgentRequest<import('@agent/contracts').HostProbeStatus|null>(id,'probe-status',{});
+export const cancelHostProbe=(id:string)=>multiAgentRequest<{cancelled:true}>(id,'probe-cancel',{});

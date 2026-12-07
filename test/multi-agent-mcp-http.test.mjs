@@ -23,6 +23,9 @@ test('Actual MCP HTTP composition isolates two sessions and authenticates local 
  const resources=(await rpc('resources/list')).result.resources;assert.equal(resources.length,2);assert.match((await rpc('resources/read',{uri:resources[0].uri})).result.contents[0].text,/ui\/message/);
  assert.ok((await rpc('tools/call',{name:'start_unified_execution_v81',arguments:{}})).error);
  const supervisor=createMultiMcpClient(bridgeKey,fetch,admin.address().port);
+ const probe=await supervisor.probeIssue('claude');assert.equal((await supervisor.probeStatus()).phase,'ISSUED');
+ assert.equal((await call('open_acc_host_probe_v91',{probeId:probe.probeId,bootstrap:probe.bootstrap})).structuredContent.phase,'BOUND');
+ await supervisor.probeCancel();assert.equal(await supervisor.probeStatus(),null);
  const a=binding('agent-a'),b=binding('agent-b','claude');
  assert.equal((await local({action:'issue',binding:a,expiresAt:60000},'0'.repeat(64))).status,403);
  assert.equal((await local({action:'issue',binding:a,expiresAt:60000},bridgeKey,{Origin:'https://example.invalid'})).status,403);

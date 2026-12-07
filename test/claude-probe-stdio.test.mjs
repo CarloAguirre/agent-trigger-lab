@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Readable,Writable} from 'node:stream';
 import {createClaudeProbeBridge,runStdio} from '../scripts/claude-probe-stdio.mjs';
-const uri='ui://widget/acc-host-probe-v91-r2.html',rpc=(id,method,params={})=>({jsonrpc:'2.0',id,method,params});
+const uri='ui://widget/acc-host-probe-v91-r3.html',rpc=(id,method,params={})=>({jsonrpc:'2.0',id,method,params});
 test('Claude local stdio diagnostic filters catalog and refuses all execution or administrative operations',async()=>{
  const seen=[];
  const bridge=createClaudeProbeBridge(async(url,options)=>{

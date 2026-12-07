@@ -1,7 +1,7 @@
-import {randomBytes,randomUUID} from 'node:crypto';
+import {randomBytes,randomUUID,randomInt} from 'node:crypto';
 import {exact,hex,digest,matchesTicket} from '../../shared/security/tickets.mjs';
 import {result,toolText,toolUnavailable,type RpcReply} from '../../protocol/reply.mjs';
-export const hostProbeUri='ui://widget/acc-host-probe-v91-r2.html';
+export const hostProbeUri='ui://widget/acc-host-probe-v91-r3.html';
 const id={type:'string',pattern:'^[a-f0-9-]{36}$'},secret={type:'string',pattern:'^[a-f0-9]{64}$'};
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
 const key=()=>randomBytes(32).toString('hex');
@@ -10,10 +10,10 @@ const annotations={readOnlyHint:false,destructiveHint:false,openWorldHint:false,
 export const hostProbeCatalog=[
  {name:'open_acc_host_probe_v91',title:'Diagnóstico de compatibilidad ACC',description:'Prueba aislada, sin repositorio ni permiso de desarrollo. Vincula una autorización de diagnóstico y espera la continuación automática del panel. No llames al eco antes de recibir el desafío público del panel.',inputSchema:schema({bootstrap:secret}),annotations,_meta:{ui:{resourceUri:hostProbeUri,visibility:['model']},'openai/outputTemplate':hostProbeUri}},
  {name:'poll_acc_host_probe_v91',title:'Desafío de diagnóstico',description:'Únicamente para el panel de diagnóstico, sin datos de proyecto.',inputSchema:schema({viewKey:secret}),annotations,_meta:{ui:{visibility:['app']},'openai/widgetAccessible':true}},
- {name:'echo_acc_host_probe_v91',title:'Confirmar continuación de diagnóstico',description:'Solo tras recibir el desafío en el mensaje del panel. No usa GitHub ni autoriza desarrollo.',inputSchema:schema({challenge:id}),annotations,_meta:{ui:{visibility:['model']}}},
+ {name:'echo_acc_host_probe_v91',title:'Confirmar continuación de diagnóstico',description:'Solo tras recibir el desafío en el mensaje del panel. No usa GitHub ni autoriza desarrollo.',inputSchema:schema({challenge:{type:'integer',minimum:100000,maximum:999999,description:'Valor público de prueba, no es una autorización ni una credencial.'}}),annotations,_meta:{ui:{visibility:['model']}}},
  {name:'status_acc_host_probe_v91',title:'Estado del diagnóstico',description:'Consulta el resultado del desafío desde el panel.',inputSchema:schema({viewKey:secret}),annotations:{...annotations,readOnlyHint:true,idempotentHint:true},_meta:{ui:{visibility:['app']},'openai/widgetAccessible':true}}
 ];
-type Probe={id:string;provider:'chatgpt'|'claude';expiresAt:number;phase:'ISSUED'|'BOUND'|'CHALLENGED'|'ECHOED';bootstrap?:Buffer;view?:Buffer;challenge?:string;boundAt?:number;challengeAt?:number;echoAt?:number};
+type Probe={id:string;provider:'chatgpt'|'claude';expiresAt:number;phase:'ISSUED'|'BOUND'|'CHALLENGED'|'ECHOED';bootstrap?:Buffer;view?:Buffer;challenge?:number;boundAt?:number;challengeAt?:number;echoAt?:number};
 function check(v:unknown):asserts v{if(!v)throw Error('Host probe unavailable')}
 export function createHostProbe(now=Date.now){
  let probe:Probe|undefined;
@@ -41,11 +41,11 @@ export function createHostProbe(now=Date.now){
     const p=active(args.probeId);check(p.view&&matchesTicket(args.viewKey,p.view));
     if(name==='status_acc_host_probe_v91')return toolText('Estado de diagnóstico.',status());
     check(p.phase==='BOUND');
-    const challenge=randomUUID();p.challenge=challenge;p.challengeAt=now();p.phase='CHALLENGED';
-    return toolText('Desafío de diagnóstico, no autoriza trabajo.',{probeId:p.id,challenge});
+    const challenge=randomInt(100000,1000000);p.challenge=challenge;p.challengeAt=now();p.phase='CHALLENGED';
+    return toolText('Desafío de diagnóstico, no autoriza trabajo.',{probeId:p.id,challenge,diagnosticProtocol:3});
    }
    if(name==='echo_acc_host_probe_v91'&&exact(args,['probeId','challenge'])){
-    const p=active(args.probeId);check(p.phase==='CHALLENGED'&&p.challenge&&uuid(args.challenge)&&args.challenge===p.challenge);
+    const p=active(args.probeId);check(p.phase==='CHALLENGED'&&p.challenge!==undefined&&Number.isSafeInteger(args.challenge)&&args.challenge===p.challenge);
     delete p.challenge;p.echoAt=now();p.phase='ECHOED';
     return toolText('Eco observado. No acredita permisos GitHub ni habilita ejecución.',status());
    }

@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createGithubPrPolicyReader} from '../apps/api/dist/modules/multi-agent/infrastructure/github-pr-policy.js';
+const repo='Example/sandbox',head='a'.repeat(40),base='b'.repeat(40);
+const pr={repository:repo,number:7,state:'open',draft:false,headBranch:'experiment/activity-x',headSha:head,baseBranch:'experiment/integration-x',baseSha:base,policy:'UNKNOWN'};
+const response={number:7,state:'OPEN',isDraft:false,headRefName:pr.headBranch,headRefOid:head,baseRefName:pr.baseBranch,baseRefOid:base,headRepository:{nameWithOwner:repo},baseRepository:{nameWithOwner:repo},mergeable:'MERGEABLE',mergeStateStatus:'CLEAN',reviewDecision:null};
+test('GitHub policy binds live PR identity and refuses uncertain or unreviewed states',async()=>{
+ const calls=[];let p=response,errors;
+ const reader=createGithubPrPolicyReader(repo,async args=>{calls.push(args);return {data:{repository:{nameWithOwner:repo,pullRequest:p}},...(errors?{errors}: {})}});
+ assert.equal(await reader(pr),'ALLOWED');
+ p={...response,reviewDecision:'REVIEW_REQUIRED'};assert.equal(await reader(pr),'REVIEW_REQUIRED');
+ p={...response,reviewDecision:'CHANGES_REQUESTED'};assert.equal(await reader(pr),'REVIEW_REQUIRED');
+ p={...response,mergeStateStatus:'BLOCKED'};assert.equal(await reader(pr),'UNKNOWN');
+ p={...response,mergeStateStatus:'BEHIND'};assert.equal(await reader(pr),'UNKNOWN');
+ p={...response,mergeStateStatus:'DIRTY'};assert.equal(await reader(pr),'BLOCKED');
+ p={...response,headRefOid:base};assert.equal(await reader(pr),'BLOCKED');
+ p={...response,reviewDecision:'APPROVED'};assert.equal(await reader(pr),'ALLOWED');
+ errors=[{message:'permission'}];assert.equal(await reader(pr),'UNKNOWN');
+ assert.ok(calls.every(a=>a[0]==='api'&&a[1]==='graphql'&&a[3].startsWith('query=query ')&&!a.join(' ').includes('mutation')));
+});

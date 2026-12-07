@@ -34,6 +34,8 @@ export function reserveReady(s:MultiExecutionSnapshot,expected:number,input:Plan
  atVersion(s,expected,now);requireState(s.phase==='RUNNING','Execution is not running');
  requireState(Number.isSafeInteger(ttl)&&ttl>0&&ttl<=600000,'Invalid lease duration');
  requireState(s.leases.every(l=>now<l.expiresAt),'Expired lease requires reconciliation');
+ const confirmed=new Set(s.remoteJournal.filter(e=>e.state==='CONFIRMED').map(e=>e.key));
+ requireState(s.remoteJournal.every(e=>e.state!=='INTENT'||confirmed.has(e.operation.key)),'Remote operation unresolved');
  const selection=scheduleMultiAgent({...input,records:s.records,maxConcurrent:s.maxConcurrent});
  let next=s;
  const leases:MultiLease[]=[];
@@ -108,6 +110,8 @@ export function recordIntegrated(s:MultiExecutionSnapshot,expected:number,leaseI
 /** Human acceptance originates in an authenticated dashboard action, never from an agent. */
 export function acceptMultiHuman(s:MultiExecutionSnapshot,expected:number,input:PlanInput,activityId:string,evidence:string,now:number){
  atVersion(s,expected,now);requireState(s.phase==='RUNNING'&&s.leases.every(l=>now<l.expiresAt),'Execution is not running');
+ const confirmed=new Set(s.remoteJournal.filter(e=>e.state==='CONFIRMED').map(e=>e.key));
+ requireState(s.remoteJournal.every(e=>e.state!=='INTENT'||confirmed.has(e.operation.key)),'Remote operation unresolved');
  const task=input.activities.find(a=>a.id===activityId);
  const selected=scheduleMultiAgent({...input,records:s.records,maxConcurrent:s.maxConcurrent});
  requireState(task&&task.mode!=='AGENT'&&task.paths.length===0&&selected.waiting.some(w=>w.activityId===activityId&&w.reason==='HUMAN'),'Human checkpoint not ready');

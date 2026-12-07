@@ -49,7 +49,10 @@ test('PostgreSQL v9 binds a reviewed plan, serializes two-worker reservations an
  const caps={readRepository:true,writeRepository:true,scopedContext:true,automaticContinuation:true,heartbeat:true,stopDispatch:true};
  const input={activities:tasks,order,agents:['a','b'].map(id=>({id,provider:'chatgpt',state:'AVAILABLE',capabilities:caps}))};
  const intent={kind:'INTEGRATION_REF',key:remoteKey('INTEGRATION_REF',s.executionId),branch:integrationBranch(id),baseSha:base};
- const pending=beginRemote(s,intent,2998);assert.equal(await store.compareAndSwap(s,pending),true);
+ const pending=beginRemote(s,intent,2998);
+ await assert.rejects(()=>store.compareAndSwap(s,{...pending,phase:'STOPPED'}),/changed unrelated state/);
+ assert.equal(await store.compareAndSwap(s,pending),true);
+ await assert.rejects(()=>store.compareAndSwap(pending,{...pending,version:pending.version+1,remoteJournal:[],audit:[...pending.audit,{version:pending.version+1,at:2999,action:'STOP'}]}),/Historical evidence changed/);
  const confirmed=confirmRemote(pending,intent.key,{sha:base},2999);assert.equal(await store.compareAndSwap(pending,confirmed),true);
  const a=reserveReady(confirmed,confirmed.version,input,3000,60000),b=reserveReady(confirmed,confirmed.version,input,3000,60000);
  const writes=await Promise.all([store.compareAndSwap(confirmed,a.snapshot),store.compareAndSwap(confirmed,b.snapshot)]);

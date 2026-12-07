@@ -24,6 +24,7 @@ test('Activity journal is scoped to exact reserved lease and never stores arbitr
  assert.throws(()=>beginRemote(r.snapshot,{...op,token:'secret'},1003));
  assert.throws(()=>beginRemote(r.snapshot,{...op,branch:l.branch.replace('/1','/2')},1003));
  const pending=beginRemote(r.snapshot,op,1003);
+ assert.throws(()=>reserveReady(pending,pending.version,{activities:[a],order:['api'],agents:[{id:'agent-a',state:'AVAILABLE',provider:'chatgpt',capabilities:caps}]},1004,5000),/Remote operation unresolved/);
  const confirmed=confirmRemote(pending,op.key,{sha:base},1004);validateRemoteJournal(confirmed);
  assert.equal(confirmed.remoteJournal.length,4);
 });

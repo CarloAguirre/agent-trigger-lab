@@ -9,7 +9,7 @@ import {ProjectCurrentStateEntity} from '../../projects/entities/project-current
 import {ExecutionCurrentStateEntity} from '../../orchestration/entities/execution-current-state.entity.js';
 import {PlanSnapshotRepository} from '../../planning/repositories/plan-snapshot.repository.js';
 import {activityBranch,initialMultiExecution,type MultiExecutionStore} from '../domain/execution-state.js';
-import {validateRemoteJournal} from '../domain/remote-journal.js';
+import {beginRemote,confirmRemote,remoteKey,validateRemoteJournal} from '../domain/remote-journal.js';
 import {scheduleMultiAgent} from '../domain/scheduler.js';
 
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
@@ -33,6 +33,9 @@ function encode(s:MultiExecutionSnapshot,revisionHash:string){
  const seen=new Set<string>();let last:string|undefined;
  for(const e of s.integrations){
   check(exact(e,['activityId','leaseId','attempt','prNumber','integrationBase','activityHead','candidateSha','ciRunId','localCd','integratedAt'])&&!seen.has(e.activityId)&&uuid(e.leaseId)&&Number.isSafeInteger(e.attempt)&&e.attempt>0&&Number.isSafeInteger(e.prNumber)&&e.prNumber>0&&isSha(e.integrationBase)&&isSha(e.activityHead)&&isSha(e.candidateSha)&&(!last||e.integrationBase===last)&&validLocalCdEvidence(e.localCd)&&e.localCd.status==='PASS'&&e.localCd.commit===e.candidateSha&&e.localCd.runId===e.ciRunId&&Number.isSafeInteger(e.integratedAt)&&s.records.some(r=>r.activityId===e.activityId&&r.phase==='INTEGRATED'&&r.attempt===e.attempt),'Invalid integration evidence');
+  const key=remoteKey('PROMOTION',e.leaseId);
+  const intent=s.remoteJournal.find(x=>x.state==='INTENT'&&x.operation.key===key),confirmation=s.remoteJournal.find(x=>x.state==='CONFIRMED'&&x.key===key);
+  check(intent?.state==='INTENT'&&confirmation?.state==='CONFIRMED'&&intent.operation.activityId===e.activityId&&intent.operation.prNumber===e.prNumber&&intent.operation.baseSha===e.integrationBase&&intent.operation.headSha===e.activityHead&&intent.operation.candidateSha===e.candidateSha&&intent.operation.ciRunId===e.ciRunId&&isDeepStrictEqual(intent.operation.localCd,e.localCd)&&confirmation.result.sha===e.candidateSha,'Missing durable promotion observation');
   seen.add(e.activityId);last=e.candidateSha;
  }
  check(s.records.every(r=>r.phase!=='INTEGRATED'||seen.has(r.activityId))&&(!last||s.integrationSha===last),'Missing integration evidence');
@@ -98,6 +101,12 @@ export class PostgresMultiExecutionStore implements MultiExecutionStore{
   check(events.length===next.version-previous.version&&(events.length===1||events.every(e=>e.action==='RESERVE')),'Invalid transition batch');
   check(next.integrations.length===previous.integrations.length+events.filter(e=>e.action==='INTEGRATED').length,'Invalid integration evidence append');
   check(next.humanEvidence.length===previous.humanEvidence.length+events.filter(e=>e.action==='HUMAN_ACCEPTED').length,'Invalid human evidence append');
+  const remote=next.remoteJournal.slice(previous.remoteJournal.length),remoteEvents=events.filter(e=>e.action==='REMOTE_INTENT'||e.action==='REMOTE_CONFIRMED');
+  check(remote.length===remoteEvents.length&&remote.length<=1,'Invalid remote journal append');
+  if(remote.length){
+   const entry=remote[0],replayed=entry.state==='INTENT'?beginRemote(previous,entry.operation,entry.at):confirmRemote(previous,entry.key,entry.result,entry.at);
+   check(isDeepStrictEqual(replayed,next),'Remote journal transition changed unrelated state');
+  }
   check(events.some(e=>e.action==='INTEGRATED')||next.integrationSha===previous.integrationSha,'Unexpected integration SHA change');
   return this.db.transaction(async m=>{
    await this.lock(m,previous.projectId);

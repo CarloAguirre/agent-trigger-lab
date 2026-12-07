@@ -21,3 +21,8 @@ export function validLocalCdEvidence(v:unknown):v is LocalCdEvidence{
  const {jobId,commit,steps,status}=v;
  return validLocalCdReport({jobId,commit,steps,status});
 }
+
+/** Exact allowed CD refs. Candidate refs are issued only by the v9 coordinator. */
+export function isLocalCdBranch(projectId:string,branch:unknown,allowCombined=false):boolean{
+ return uuid(projectId)&&typeof branch==='string'&&(branch==='experiment/project-'+projectId||allowCombined&&branch.startsWith('experiment/candidate-'+projectId+'/')&&/^[a-f0-9]{64}$/.test(branch.slice(('experiment/candidate-'+projectId+'/').length)));
+}

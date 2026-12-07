@@ -1,5 +1,5 @@
 import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
-import {isRepository,isSha,validLocalCdReport,type LocalCdCandidate,type LocalCdJob,type LocalCdEvidence,type LocalCdGateResult} from '@agent/contracts';
+import {isRepository,isSha,isLocalCdBranch,validLocalCdReport,type LocalCdCandidate,type LocalCdJob,type LocalCdEvidence,type LocalCdGateResult} from '@agent/contracts';
 const hex=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const digest=(v:string)=>createHash('sha256').update(v).digest();
 const uuid=(v:string)=>/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
@@ -8,7 +8,7 @@ type Work={job:LocalCdJob;claimed:boolean;evidence?:LocalCdEvidence};
 export interface LocalCdGate {check(candidate:LocalCdCandidate):LocalCdGateResult;cancel(projectId:string):void}
 // One local connector, one job. Credentials and leases are runtime-only.
 // Durable result evidence belongs to the general runner's existing snapshot.
-export function createLocalCd(now=Date.now){
+export function createLocalCd(now=Date.now,{allowCombined=false}:{allowCombined?:boolean}={}){
  let binding:Binding|undefined,work:Work|undefined,closed=false;
  function connected(){return !!binding&&now()-binding.lastSeen<=30000}
  function authenticate(key:unknown){
@@ -25,7 +25,7 @@ export function createLocalCd(now=Date.now){
  }
  function check(c:LocalCdCandidate):LocalCdGateResult{
   if(closed||!binding||binding.repository!==c.repository||!connected()||now()>=c.expiresAt)return {phase:'UNAVAILABLE'};
-  if(!isRepository(c.repository)||!uuid(c.projectId)||!uuid(c.executionId)||!hex(c.proposalHash)||!c.activityId||c.branch!=='experiment/project-'+c.projectId||!isSha(c.commit)||!/^\d+$/.test(c.runId))return {phase:'UNAVAILABLE'};
+  if(!isRepository(c.repository)||!uuid(c.projectId)||!uuid(c.executionId)||!hex(c.proposalHash)||!c.activityId||!isLocalCdBranch(c.projectId,c.branch,allowCombined)||!isSha(c.commit)||!/^\d+$/.test(c.runId))return {phase:'UNAVAILABLE'};
   if(!work){work={job:{...c,jobId:randomUUID(),profile:'npm-build-test'},claimed:false};}
   const j=work.job;
   if(j.projectId!==c.projectId||j.executionId!==c.executionId||j.proposalHash!==c.proposalHash||j.activityId!==c.activityId||j.repository!==c.repository||j.branch!==c.branch||j.commit!==c.commit||j.runId!==c.runId||j.expiresAt!==c.expiresAt)return {phase:'UNAVAILABLE'};

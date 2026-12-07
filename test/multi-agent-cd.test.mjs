@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createLocalCd} from '../apps/api/dist/modules/local-cd/local-cd.service.js';
+import {createCandidateCdQueue} from '../apps/api/dist/modules/multi-agent/services/candidate-cd-queue.js';
+import {candidateBranch} from '../apps/api/dist/modules/multi-agent/domain/candidate-branch.js';
+import {localCdSteps} from '@agent/contracts';
+const id='12345678-1234-1234-1234-123456789abc',repo='Example/sandbox',base='a'.repeat(40),head='b'.repeat(40),commit='c'.repeat(40),lease={leaseId:id,activityId:'api',attempt:1};
+const candidate={projectId:id,executionId:id,proposalHash:'d'.repeat(64),activityId:'api',repository:repo,branch:candidateBranch(id,lease,base,head),commit,runId:'12',expiresAt:20000};
+test('Candidate CD is opt-in, exact SHA bound, single worker and consumed once',()=>{
+ const legacy=createLocalCd(()=>1000);legacy.pair(repo);assert.equal(legacy.check(candidate).phase,'UNAVAILABLE');
+ const cd=createLocalCd(()=>1000,{allowCombined:true}),{key}=cd.pair(repo),queue=createCandidateCdQueue(cd,()=>1000);
+ assert.notEqual(candidate.branch,candidateBranch(id,lease,'e'.repeat(40),head));
+ assert.equal(queue.check(candidate).phase,'PENDING');
+ const other={...candidate,commit:'f'.repeat(40),branch:candidateBranch(id,lease,'e'.repeat(40),head)};
+ assert.equal(queue.check(other).phase,'UNAVAILABLE');
+ const {job}=cd.poll(key);assert.equal(job.branch,candidate.branch);assert.equal(job.commit,commit);
+ assert.throws(()=>cd.report(key,{jobId:job.jobId,commit:head,status:'PASS',steps:localCdSteps.map(name=>({name,exitCode:0,durationMs:1}))}));
+ cd.report(key,{jobId:job.jobId,commit,status:'PASS',steps:localCdSteps.map(name=>({name,exitCode:0,durationMs:1}))});
+ assert.equal(queue.consume(candidate).commit,commit);assert.throws(()=>queue.consume(candidate));
+ assert.equal(queue.check(other).phase,'PENDING');queue.stop();assert.equal(cd.poll(key).job,null);
+ assert.equal(queue.check(other).phase,'UNAVAILABLE');
+});

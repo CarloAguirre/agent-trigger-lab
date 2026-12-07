@@ -12,7 +12,7 @@ export function createAdminServer(activity:ReturnType<typeof createActivityBridg
   const path=req.url;
   if(path==='/multi-agent-v90'){
    if(!multi)return json(res,404,{error:'not found'});
-   if(req.method!=='POST'||req.headers.host!=='127.0.0.1:'+localPort(admin)||req.headers.origin||!String(req.headers['content-type']).startsWith('application/json')||!multi.authenticated(req.headers.authorization))return json(res,403,{error:'Local supervisor only'});
+   if(req.method!=='POST'||req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!=='127.0.0.1:'+localPort(admin)||req.headers.origin||!String(req.headers['content-type']).startsWith('application/json')||!multi.authenticated(req.headers.authorization))return json(res,403,{error:'Local supervisor only'});
    try{return json(res,200,multi.admin(await readJson(req,25000)))}catch{return json(res,400,{error:'invalid multi-agent operation'})}
   }
   if(multi)return json(res,404,{error:'not found'});

@@ -30,3 +30,5 @@ export * from './constraints/unified-link.mjs';
 export * from './dtos/local-cd.mjs';
 
 export type * from './dtos/multi-agent.mjs';
+
+export * from './constraints/multi-agent-link.mjs';

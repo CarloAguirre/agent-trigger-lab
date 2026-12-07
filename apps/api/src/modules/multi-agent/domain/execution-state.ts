@@ -21,12 +21,12 @@ export function activityBranch(projectId:string,activityId:string,attempt:number
 }
 export function initialMultiExecution(projectId:string,executionId:string,proposalHash:string,integrationSha:string,maxConcurrent:1|2):MultiExecutionSnapshot{
  requireState(uuid(projectId)&&uuid(executionId)&&hash(proposalHash)&&isSha(integrationSha)&&(maxConcurrent===1||maxConcurrent===2),'Invalid execution identity');
- return {schema:3,projectId,executionId,proposalHash,integrationSha,maxConcurrent,phase:'RUNNING',version:0,records:[],leases:[],audit:[],integrations:[]};
+ return {schema:3,projectId,executionId,proposalHash,integrationSha,maxConcurrent,phase:'RUNNING',version:0,records:[],leases:[],audit:[],integrations:[],remoteJournal:[]};
 }
 function replaceRecord(s:MultiExecutionSnapshot,r:MultiActivityRecord){
  return [...s.records.filter(x=>x.activityId!==r.activityId),r];
 }
-function event(s:MultiExecutionSnapshot,action:MultiAuditEvent['action'],now:number,patch:Partial<MultiExecutionSnapshot>,lease?:MultiLease,activityId?:string):MultiExecutionSnapshot{
+export function appendMultiEvent(s:MultiExecutionSnapshot,action:MultiAuditEvent['action'],now:number,patch:Partial<MultiExecutionSnapshot>,lease?:MultiLease,activityId?:string):MultiExecutionSnapshot{
  const version=s.version+1;
  return {...s,...patch,version,audit:[...s.audit,{version,at:now,action,...(lease?{activityId:lease.activityId,leaseId:lease.leaseId}:activityId?{activityId}:{})}]};
 }
@@ -42,7 +42,7 @@ export function reserveReady(s:MultiExecutionSnapshot,expected:number,input:Plan
   const lease:MultiLease={leaseId:makeId(),activityId:assignment.activityId,agentId:assignment.agentId,attempt,baseSha:s.integrationSha,branch:activityBranch(s.projectId,assignment.activityId,attempt),expiresAt:now+ttl};
   requireState(uuid(lease.leaseId)&&!next.leases.some(l=>l.leaseId===lease.leaseId)&&!next.audit.some(a=>a.leaseId===lease.leaseId),'Duplicate or invalid lease identity');
   const record:MultiActivityRecord={activityId:lease.activityId,agentId:lease.agentId,phase:'RESERVED',attempt,baseSha:lease.baseSha,branch:lease.branch};
-  next=event(next,'RESERVE',now,{records:replaceRecord(next,record),leases:[...next.leases,lease]},lease);leases.push(lease);
+  next=appendMultiEvent(next,'RESERVE',now,{records:replaceRecord(next,record),leases:[...next.leases,lease]},lease);leases.push(lease);
  }
  return {snapshot:next,leases};
 }
@@ -65,7 +65,7 @@ export function advanceLease(s:MultiExecutionSnapshot,expected:number,leaseId:st
  atVersion(s,expected,now);const {lease,record}=owned(s,leaseId,agentId,now);
  requireState(Object.hasOwn(transitions,record.phase)&&transitions[record.phase as keyof typeof transitions]===phase,'Invalid activity transition');
  if(phase==='INTEGRATING')requireState(!s.records.some(r=>r.phase==='INTEGRATING'),'Integration queue is busy');
- return event(s,actions[phase],now,{records:replaceRecord(s,{...record,phase})},lease);
+ return appendMultiEvent(s,actions[phase],now,{records:replaceRecord(s,{...record,phase})},lease);
 }
 export function fenceExecution(s:MultiExecutionSnapshot,expected:number,now:number,stop=false){
  atVersion(s,expected,now);
@@ -73,7 +73,7 @@ export function fenceExecution(s:MultiExecutionSnapshot,expected:number,now:numb
  requireState(stop||s.leases.some(l=>now>=l.expiresAt),'No expired lease');
  // All outstanding operations may still be in flight. Retain every reservation.
  const records=s.records.map(r=>active.has(r.phase)?{...r,phase:'RECONCILING' as const}:r);
- return event(s,stop?'STOP':'RECONCILE',now,{phase:stop?'STOPPED':'RECONCILING',records});
+ return appendMultiEvent(s,stop?'STOP':'RECONCILE',now,{phase:stop?'STOPPED':'RECONCILING',records});
 }
 /** Cancellation is a trusted reconciliation outcome, never a timer-driven release.
  * A service must first verify remote branch/PR state and revoke the old capability.
@@ -82,7 +82,7 @@ export function cancelReconciledLease(s:MultiExecutionSnapshot,expected:number,l
  atVersion(s,expected,now);requireState(s.phase==='STOPPED'||s.phase==='RECONCILING','Reconciliation required');
  const lease=s.leases.find(l=>l.leaseId===leaseId);requireState(lease,'Lease unavailable');
  const record=s.records.find(r=>r.activityId===lease.activityId);requireState(record?.phase==='RECONCILING','Activity not reconciling');
- return event(s,'CANCEL',now,{records:replaceRecord(s,{...record,phase:'CANCELLED'}),leases:s.leases.filter(l=>l.leaseId!==leaseId)},lease);
+ return appendMultiEvent(s,'CANCEL',now,{records:replaceRecord(s,{...record,phase:'CANCELLED'}),leases:s.leases.filter(l=>l.leaseId!==leaseId)},lease);
 }
 // Storage port: implementations must atomically compare the persisted version
 // and plan binding, append the event history, and reject stale writers.
@@ -100,7 +100,7 @@ export function recordIntegrated(s:MultiExecutionSnapshot,expected:number,leaseI
  requireState(record.phase==='INTEGRATING','Integration not reserved');
  const evidence=verifyIntegrationCandidate(s,lease,task,policy,observedBefore);
  requireState(observedAfterSha===evidence.candidateSha,'Promotion SHA mismatch; reconcile');
- return event(s,'INTEGRATED',now,{integrationSha:evidence.candidateSha,
+ return appendMultiEvent(s,'INTEGRATED',now,{integrationSha:evidence.candidateSha,
   records:replaceRecord(s,{...record,phase:'INTEGRATED'}),leases:s.leases.filter(l=>l.leaseId!==leaseId),
   integrations:[...s.integrations,{...evidence,integratedAt:now}]},lease);
 }

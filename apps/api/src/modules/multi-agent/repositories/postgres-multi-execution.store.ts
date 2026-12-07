@@ -9,6 +9,7 @@ import {ProjectCurrentStateEntity} from '../../projects/entities/project-current
 import {ExecutionCurrentStateEntity} from '../../orchestration/entities/execution-current-state.entity.js';
 import {PlanSnapshotRepository} from '../../planning/repositories/plan-snapshot.repository.js';
 import {activityBranch,initialMultiExecution,type MultiExecutionStore} from '../domain/execution-state.js';
+import {validateRemoteJournal} from '../domain/remote-journal.js';
 import {scheduleMultiAgent} from '../domain/scheduler.js';
 
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
@@ -16,11 +17,11 @@ const hex=(s:string)=>/^[a-f0-9]{64}$/.test(s);
 const uuid=(s:string)=>/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(s);
 const exact=(v:object,keys:string[])=>Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const active=new Set(['RESERVED','DEVELOPING','PR_OPEN','VERIFYING','INTEGRATING','RECONCILING']);
-const eventKinds=['RESERVE','CLAIM','PR_OPEN','VERIFYING','INTEGRATING','RECONCILE','INTEGRATED','CANCEL','STOP','HUMAN_ACCEPTED','RESUME'];
+const eventKinds=['RESERVE','CLAIM','PR_OPEN','VERIFYING','INTEGRATING','RECONCILE','INTEGRATED','CANCEL','STOP','HUMAN_ACCEPTED','RESUME','REMOTE_INTENT','REMOTE_CONFIRMED'];
 const caps={readRepository:true,writeRepository:true,scopedContext:true,automaticContinuation:true,heartbeat:true,stopDispatch:true};
 function check(condition:unknown,message:string):asserts condition{if(!condition)throw Error(message)}
 function encode(s:MultiExecutionSnapshot,revisionHash:string){
- check(exact(s,['schema','projectId','executionId','proposalHash','integrationSha','phase','version','maxConcurrent','records','leases','audit','integrations'])&&s.schema===3&&uuid(s.projectId)&&uuid(s.executionId)&&hex(s.proposalHash)&&hex(revisionHash)&&isSha(s.integrationSha)&&['RUNNING','STOPPED','RECONCILING','COMPLETED'].includes(s.phase)&&[1,2].includes(s.maxConcurrent),'Invalid multi-agent identity');
+ check(exact(s,['schema','projectId','executionId','proposalHash','integrationSha','phase','version','maxConcurrent','records','leases','audit','integrations','remoteJournal'])&&s.schema===3&&uuid(s.projectId)&&uuid(s.executionId)&&hex(s.proposalHash)&&hex(revisionHash)&&isSha(s.integrationSha)&&['RUNNING','STOPPED','RECONCILING','COMPLETED'].includes(s.phase)&&[1,2].includes(s.maxConcurrent),'Invalid multi-agent identity');
  check(Number.isSafeInteger(s.version)&&s.version>=0&&s.audit.length===s.version&&s.audit.every((e,i)=>e.version===i+1&&Number.isSafeInteger(e.at)&&e.at>=0&&e.at>=(s.audit[i-1]?.at??0)&&eventKinds.includes(e.action)&&Object.keys(e).every(k=>['version','at','action','activityId','leaseId'].includes(k))),'Invalid audit sequence');
  check(s.leases.length<=s.maxConcurrent&&new Set(s.leases.map(l=>l.leaseId)).size===s.leases.length&&new Set(s.leases.map(l=>l.agentId)).size===s.leases.length&&new Set(s.leases.map(l=>l.activityId)).size===s.leases.length,'Invalid lease capacity');
  for(const l of s.leases){
@@ -35,6 +36,7 @@ function encode(s:MultiExecutionSnapshot,revisionHash:string){
   seen.add(e.activityId);last=e.candidateSha;
  }
  check(s.records.every(r=>r.phase!=='INTEGRATED'||seen.has(r.activityId))&&(!last||s.integrationSha===last),'Missing integration evidence');
+ validateRemoteJournal(s);
  const stateJson=JSON.stringify(s);check(Buffer.byteLength(stateJson)<=1048576,'Multi-agent snapshot too large');
  return {projectId:s.projectId,version:s.version,executionId:s.executionId,revisionHash,stateJson,snapshotHash:digest(stateJson)};
 }
@@ -83,7 +85,7 @@ export class PostgresMultiExecutionStore implements MultiExecutionStore{
  }
  async compareAndSwap(previous:MultiExecutionSnapshot,next:MultiExecutionSnapshot):Promise<boolean>{
   check(next.projectId===previous.projectId&&next.executionId===previous.executionId&&next.proposalHash===previous.proposalHash&&next.maxConcurrent===previous.maxConcurrent&&next.version>previous.version&&next.version<=previous.version+2,'Invalid multi-agent transition identity');
-  check(isDeepStrictEqual(next.audit.slice(0,previous.audit.length),previous.audit)&&isDeepStrictEqual(next.integrations.slice(0,previous.integrations.length),previous.integrations),'Historical evidence changed');
+  check(isDeepStrictEqual(next.audit.slice(0,previous.audit.length),previous.audit)&&isDeepStrictEqual(next.integrations.slice(0,previous.integrations.length),previous.integrations)&&isDeepStrictEqual(next.remoteJournal.slice(0,previous.remoteJournal.length),previous.remoteJournal),'Historical evidence changed');
   // One transition, or an atomic reservation of two independent activities.
   const events=next.audit.slice(previous.audit.length);
   check(events.length===next.version-previous.version&&(events.length===1||events.every(e=>e.action==='RESERVE')),'Invalid transition batch');

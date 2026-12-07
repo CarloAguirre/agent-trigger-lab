@@ -59,11 +59,12 @@ export interface MultiExecutionSnapshot {
  leases:MultiLease[];
  audit:MultiAuditEvent[];
  integrations:MultiIntegrationEvidence[];
+ remoteJournal:MultiRemoteEvent[];
 }
 export interface MultiAuditEvent {
  version:number;
  at:number;
- action:'RESERVE'|'CLAIM'|'PR_OPEN'|'VERIFYING'|'INTEGRATING'|'RECONCILE'|'INTEGRATED'|'CANCEL'|'STOP'|'HUMAN_ACCEPTED'|'RESUME';
+ action:'RESERVE'|'CLAIM'|'PR_OPEN'|'VERIFYING'|'INTEGRATING'|'RECONCILE'|'INTEGRATED'|'CANCEL'|'STOP'|'HUMAN_ACCEPTED'|'RESUME'|'REMOTE_INTENT'|'REMOTE_CONFIRMED';
  activityId?:string;
  leaseId?:string;
 }
@@ -94,3 +95,27 @@ export interface MultiAuthorizedActivity extends MultiAgentBinding {
  lease:MultiLease;
  activity:ScopedPlannedActivity;
 }
+
+/** Append-only remote-operation journal. No secrets, raw API responses or commands. */
+export type MultiRemoteKind='INTEGRATION_REF'|'ACTIVITY_REF'|'PR_OPEN'|'CANDIDATE'|'PROMOTION';
+export interface MultiRemoteIntent {
+ kind:MultiRemoteKind;
+ key:string;
+ leaseId?:string;
+ activityId?:string;
+ branch:string;
+ baseSha:string;
+ headSha?:string;
+ prNumber?:number;
+ candidateSha?:string;
+ ciRunId?:string;
+ localCd?:import('./local-cd.mjs').LocalCdEvidence;
+}
+export interface MultiRemoteResult {
+ sha:string;
+ headSha?:string;
+ prNumber?:number;
+}
+export type MultiRemoteEvent=
+ | {version:number;at:number;state:'INTENT';operation:MultiRemoteIntent}
+ | {version:number;at:number;state:'CONFIRMED';key:string;result:MultiRemoteResult};

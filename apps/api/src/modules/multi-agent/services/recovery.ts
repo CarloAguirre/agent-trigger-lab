@@ -9,7 +9,7 @@ export function reconciliationTargets(s:MultiExecutionSnapshot){
  validateRemoteJournal(s);
  const done=new Set(s.remoteJournal.filter(e=>e.state==='CONFIRMED').map(e=>e.key));
  const integrated=new Set(s.integrations.map(e=>e.leaseId));
- return s.remoteJournal.flatMap(e=>e.state==='INTENT'&&(!done.has(e.operation.key)||e.operation.kind==='PROMOTION'&&!integrated.has(e.operation.leaseId!))?[structuredClone(e.operation)]:[]);
+ return s.remoteJournal.flatMap(e=>e.state==='INTENT'&&(!done.has(e.operation.key)||(e.operation.kind==='PROMOTION'||e.operation.kind==='NATIVE_MERGE')&&!integrated.has(e.operation.leaseId!))?[structuredClone(e.operation)]:[]);
 }
 /** Restart never restores old model/view credentials, replays a mutation or
  * releases a reservation. A supervisor can inspect these read-only findings. */

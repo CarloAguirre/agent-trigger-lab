@@ -42,6 +42,12 @@ export function createGithubRecoveryReader(repository:string,gh:(args:string[])=
   const branch=s.leases.find(l=>l.leaseId===o.leaseId)?.branch;
   if(!branch||p.number!==o.prNumber||!prMatches(p,s,o,branch))return result('MISMATCH',head);
   if(head===o.baseSha&&p.state==='open'&&p.merged===false)return result('PARTIAL',head,o.prNumber);
+  if(o.kind==='NATIVE_MERGE'){
+   if(p.state!=='closed'||p.merged!==true||p.merge_commit_sha!==head)return result('MISMATCH',head,o.prNumber);
+   const c=obj(await get('commits/'+head+'?per_page=100')),parents=Array.isArray(c.parents)?c.parents.map(v=>obj(v).sha):[];
+   const confirmed=s.remoteJournal.find(e=>e.state==='CONFIRMED'&&e.key===o.key);
+   return result(c.sha===head&&parents.length===2&&parents[0]===o.baseSha&&parents[1]===o.headSha&&obj(obj(c.commit).tree).sha===o.candidateTreeSha&&(!confirmed||confirmed.state==='CONFIRMED'&&confirmed.result.sha===head)?'MATCH':'MISMATCH',head,o.prNumber);
+  }
   return result(head===o.candidateSha&&p.state==='closed'&&p.merged===true&&p.merge_commit_sha===head?'MATCH':'MISMATCH',head,o.prNumber);
  };
 }

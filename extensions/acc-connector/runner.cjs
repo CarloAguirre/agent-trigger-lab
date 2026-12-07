@@ -19,7 +19,7 @@ function validJob(j,repository,now=Date.now()){
  [j.projectId,j.executionId,j.jobId].every(x=>typeof x==='string'&&uuid.test(x))&&
  typeof j.proposalHash==='string'&&/^[a-f0-9]{64}$/.test(j.proposalHash)&&
  typeof j.activityId==='string'&&j.activityId.length>0&&j.activityId.length<=200&&
- j.repository===repository&&repoPattern.test(repository)&&(j.branch==='experiment/project-'+j.projectId||typeof j.branch==='string'&&j.branch.startsWith('experiment/candidate-'+j.projectId+'/')&&/^[a-f0-9]{64}$/.test(j.branch.slice(('experiment/candidate-'+j.projectId+'/').length)))&&
+ j.repository===repository&&repoPattern.test(repository)&&(j.branch==='experiment/project-'+j.projectId||j.branch==='experiment/integration-'+j.projectId||typeof j.branch==='string'&&j.branch.startsWith('experiment/candidate-'+j.projectId+'/')&&/^[a-f0-9]{64}$/.test(j.branch.slice(('experiment/candidate-'+j.projectId+'/').length)))&&
  typeof j.commit==='string'&&sha.test(j.commit)&&typeof j.runId==='string'&&/^\d+$/.test(j.runId)&&
  Number.isSafeInteger(j.expiresAt)&&j.expiresAt>now&&j.expiresAt<=now+600000&&j.profile==='npm-build-test';
 }

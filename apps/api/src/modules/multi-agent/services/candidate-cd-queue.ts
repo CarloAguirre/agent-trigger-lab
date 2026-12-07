@@ -5,7 +5,7 @@ import type {LocalCdGate} from '../../local-cd/local-cd.service.js';
 export function createCandidateCdQueue(gate:LocalCdGate,now=Date.now){
  let active:LocalCdCandidate|undefined,closed=false;
  function check(c:LocalCdCandidate):LocalCdGateResult{
-  if(closed||!isLocalCdBranch(c.projectId,c.branch,true)||!c.branch.startsWith('experiment/candidate-')||!isSha(c.commit)||now()>=c.expiresAt)return {phase:'UNAVAILABLE'};
+  if(closed||!isLocalCdBranch(c.projectId,c.branch,true)||!(c.branch.startsWith('experiment/candidate-')||c.branch==='experiment/integration-'+c.projectId)||!isSha(c.commit)||now()>=c.expiresAt)return {phase:'UNAVAILABLE'};
   if(active&&JSON.stringify(active)!==JSON.stringify(c))return {phase:'UNAVAILABLE'};
   active??=structuredClone(c);
   return gate.check(active);

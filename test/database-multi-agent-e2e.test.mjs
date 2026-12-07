@@ -47,7 +47,7 @@ function remote(id){
  }
  function pr(n){
   const p=prs.get(n);assert.ok(p);
-  return {number:n,state:p.merged?'closed':'open',merged:p.merged,draft:false,merge_commit_sha:p.merged||null,head:{ref:p.head,sha:refs.get(p.head),repo:{full_name:repository}},base:{ref:p.base,sha:refs.get(p.base),repo:{full_name:repository}}};
+  return {number:n,state:p.merged?'closed':'open',merged:!!p.merged,draft:false,merge_commit_sha:p.merged||null,head:{ref:p.head,sha:refs.get(p.head),repo:{full_name:repository}},base:{ref:p.base,sha:refs.get(p.base),repo:{full_name:repository}}};
  }
  const gh=async args=>{
   assert.equal(args[0],'api');

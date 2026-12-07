@@ -5,10 +5,9 @@ import {hh} from '../../../shared/utils/format-hours';
 import {Integrations} from '../../integrations';
 import {Planner,useProjectPlanner,usePlanningChannel,PlanningNotice} from '../../planning';
 import {unifiedPreviewEnabled,unifiedExecutionEnabled} from '../../../config/unified-preview';
-import {useRunner,RunnerNotice,runnerLabels,ProjectLaunchModal,UnifiedLaunchControls,UnifiedRunnerNotice} from '../../orchestration';
+import {useRunner,RunnerNotice,runnerLabels,ProjectLaunchModal,UnifiedLaunchControls,UnifiedRunnerNotice,MultiAgentDashboard} from '../../orchestration';
 import {Roadmap} from '../components/Roadmap';
 import {multiAgentEnabled} from '../../../config/multi-agent';
-import {MultiAgentDashboard} from '../../orchestration/components/MultiAgentDashboard';
 export function ProjectDetail({project:p,onBack}:{project:ProjectModel;onBack:()=>void}){
  const [tab,setTab]=useState<'roadmap'|'assumptions'|'weekly'|'connections'>('roadmap'),[diagnostic,setDiagnostic]=useState(false);const planner=useProjectPlanner(p,unifiedPreviewEnabled);const channel=usePlanningChannel(p,planner,!unifiedPreviewEnabled&&!multiAgentEnabled);const runner=useRunner(p,planner,channel.eligible&&!multiAgentEnabled,unifiedPreviewEnabled||multiAgentEnabled);const dev=p.activities.filter(a=>a.scope==='DEVELOPMENT'),weeks=Math.max(0,...p.stages.map(s=>s.end||0));
  const plan=planner.state?.plan,context=planner.state?.context;

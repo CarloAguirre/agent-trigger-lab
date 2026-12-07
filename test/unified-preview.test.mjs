@@ -15,7 +15,7 @@ test('Unified planning preview is explicit and the private process key is not fo
  assert.doesNotMatch(read('apps/web/vite.config.mjs'),/ACC_UNIFIED_BRIDGE_KEY/);
  const page=read('apps/web/src/modules/projects/pages/ProjectDetail.tsx');
  assert.match(page,/const preview=unifiedPreviewEnabled;/);
- assert.match(page,/usePlanningChannel\(p,planner,!unifiedPreviewEnabled\)/);
+ assert.match(page,/usePlanningChannel\(p,planner,!unifiedPreviewEnabled&&!multiAgentEnabled\)/);
  assert.match(page,/canPrepareUnifiedLaunch\(planner.state\)&&runner.state===null/);
  assert.match(page,/!preview&&<><RunnerNotice/);
  assert.match(page,/preview&&<UnifiedRunnerNotice runner=\{runner\}/);

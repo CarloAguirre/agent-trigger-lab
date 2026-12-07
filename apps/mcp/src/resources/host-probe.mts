@@ -24,9 +24,9 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><style>bo
   if(kind!=='message'&&!m.result){halt('Respuesta de diagnóstico ausente.');return}
   const s=m.result?.structuredContent;
   if(kind==='challenge'){
-   if(s?.probeId!==view.probeId||!keyOk(s.challenge)){halt('Desafío inválido.');return}
+   if(s?.probeId!==view.probeId||!idOk(s.challenge)){halt('Desafío inválido.');return}
    status.textContent='Desafío recibido. Probando ui/message…';
-   call('ui/message',{role:'user',content:[{type:'text',text:'Prueba ACC sin desarrollo: llama echo_acc_host_probe_v91 con probeId '+view.probeId+', modelKey recibida en la vinculación y challenge '+s.challenge+'. No uses GitHub, no muestres credenciales, no ejecutes actividades.'}]},'message');return;
+   call('ui/message',{role:'user',content:[{type:'text',text:'Prueba ACC sin desarrollo: llama echo_acc_host_probe_v91 con probeId '+view.probeId+' y challenge público de diagnóstico '+s.challenge+'. No uses GitHub, no muestres credenciales, no ejecutes actividades.'}]},'message');return;
   }
   if(kind==='message'){status.textContent='Mensaje aceptado por el host; esperando eco del modelo.';poll();return}
   if(s?.probeId!==view.probeId){halt('Estado inválido.');return}

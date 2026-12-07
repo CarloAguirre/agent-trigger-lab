@@ -1,7 +1,7 @@
 import {pathToFileURL} from 'node:url';
 import {createInterface} from 'node:readline';
 const endpoint='http://127.0.0.1:8787/mcp';
-const uri='ui://widget/acc-host-probe-v91.html';
+const uri='ui://widget/acc-host-probe-v91-r2.html';
 const tools=new Set(['open_acc_host_probe_v91','poll_acc_host_probe_v91','echo_acc_host_probe_v91','status_acc_host_probe_v91']);
 const methods=new Set(['initialize','ping','tools/list','resources/list','resources/templates/list','resources/read','tools/call']);
 const MAX=150000;

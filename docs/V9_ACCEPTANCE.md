@@ -82,3 +82,12 @@ No automatic retry/resume after uncertain writes or failed post-merge validation
 ### First live observation (2026-12-07)
 
 Two ChatGPT sessions bound and the supervisor created two activity refs plus integration ref for project 580180d5-f116-4647-8927-0e6853760428. All three refs remained at the original SHA; no agent commit observed. Both panels stopped after dispatch reservation. The original panel masked the initiating error behind its final revocation message, so the precise host failure is not established. The v9 panel now follows v8.2's empty correlated acknowledgement handling and 30-second continuation timeout, with 60-second heartbeat tolerance. Empty acknowledgements never prove claim or execution. Explicit errors and missing responses still fence, and the panel retains a sanitized reason code. No retry of an ambiguous request. Use the no-write host diagnostic first, then a new project and fresh grants after graceful restart; preserve the interrupted project's evidence. Do not reuse or remove its branches to bypass reconciliation.
+
+
+### Second live observation: single-host diagnostic
+
+ChatGPT Desktop rendered the diagnostic, received private view metadata, called the challenge tool and automatically submitted ui/message. ACC reached CHALLENGED. The next model turn reported that the earlier modelKey was masked and it could not invoke the echo. This is a successful transport observation, not full acceptance. The cause of the previous two-agent revocation remains unconfirmed.
+
+The isolated diagnostic now tests the exact observable behavior without depending on retention of a secret: an authenticated panel requests a fresh public UUID nonce and sends it with probeId. The next model turn echoes the nonce once, within the existing two-minute expiry. No model credential is issued for this diagnostic. The private view key remains private; the bootstrap remains single-use. The public nonce can only acknowledge this diagnostic, never claim an activity, read project context, authorize a commit, or change execution state. ECHOED still requires operator observation that no manual echo was sent. It does not establish host identity or any production authorization.
+
+Execution authorization is unchanged. Do not move modelKey into a chat message, bypass host masking, or treat the public diagnostic nonce as a development credential. Before another execution attempt, design and test a host-supported scoped authorization mechanism that does not depend on the model remembering a previous tool response.

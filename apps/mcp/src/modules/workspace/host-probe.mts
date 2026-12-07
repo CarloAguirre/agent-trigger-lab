@@ -1,19 +1,19 @@
 import {randomBytes,randomUUID} from 'node:crypto';
 import {exact,hex,digest,matchesTicket} from '../../shared/security/tickets.mjs';
 import {result,toolText,toolUnavailable,type RpcReply} from '../../protocol/reply.mjs';
-export const hostProbeUri='ui://widget/acc-host-probe-v91.html';
+export const hostProbeUri='ui://widget/acc-host-probe-v91-r2.html';
 const id={type:'string',pattern:'^[a-f0-9-]{36}$'},secret={type:'string',pattern:'^[a-f0-9]{64}$'};
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
 const key=()=>randomBytes(32).toString('hex');
 const schema=(fields:Record<string,unknown>)=>({type:'object',properties:{probeId:id,...fields},required:['probeId',...Object.keys(fields)],additionalProperties:false});
 const annotations={readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:false};
 export const hostProbeCatalog=[
- {name:'open_acc_host_probe_v91',title:'Diagnóstico de compatibilidad ACC',description:'Prueba aislada, sin repositorio ni permiso de desarrollo. Vincula una autorización de diagnóstico y espera la continuación automática del panel. No muestres modelKey ni llames al eco antes de recibir el desafío.',inputSchema:schema({bootstrap:secret}),annotations,_meta:{ui:{resourceUri:hostProbeUri,visibility:['model']},'openai/outputTemplate':hostProbeUri}},
+ {name:'open_acc_host_probe_v91',title:'Diagnóstico de compatibilidad ACC',description:'Prueba aislada, sin repositorio ni permiso de desarrollo. Vincula una autorización de diagnóstico y espera la continuación automática del panel. No llames al eco antes de recibir el desafío público del panel.',inputSchema:schema({bootstrap:secret}),annotations,_meta:{ui:{resourceUri:hostProbeUri,visibility:['model']},'openai/outputTemplate':hostProbeUri}},
  {name:'poll_acc_host_probe_v91',title:'Desafío de diagnóstico',description:'Únicamente para el panel de diagnóstico, sin datos de proyecto.',inputSchema:schema({viewKey:secret}),annotations,_meta:{ui:{visibility:['app']},'openai/widgetAccessible':true}},
- {name:'echo_acc_host_probe_v91',title:'Confirmar continuación de diagnóstico',description:'Solo tras recibir el desafío en el mensaje del panel. No usa GitHub ni autoriza desarrollo.',inputSchema:schema({modelKey:secret,challenge:secret}),annotations,_meta:{ui:{visibility:['model']}}},
+ {name:'echo_acc_host_probe_v91',title:'Confirmar continuación de diagnóstico',description:'Solo tras recibir el desafío en el mensaje del panel. No usa GitHub ni autoriza desarrollo.',inputSchema:schema({challenge:id}),annotations,_meta:{ui:{visibility:['model']}}},
  {name:'status_acc_host_probe_v91',title:'Estado del diagnóstico',description:'Consulta el resultado del desafío desde el panel.',inputSchema:schema({viewKey:secret}),annotations:{...annotations,readOnlyHint:true,idempotentHint:true},_meta:{ui:{visibility:['app']},'openai/widgetAccessible':true}}
 ];
-type Probe={id:string;provider:'chatgpt'|'claude';expiresAt:number;phase:'ISSUED'|'BOUND'|'CHALLENGED'|'ECHOED';bootstrap?:Buffer;model?:Buffer;view?:Buffer;challenge?:Buffer;boundAt?:number;challengeAt?:number;echoAt?:number};
+type Probe={id:string;provider:'chatgpt'|'claude';expiresAt:number;phase:'ISSUED'|'BOUND'|'CHALLENGED'|'ECHOED';bootstrap?:Buffer;view?:Buffer;challenge?:string;boundAt?:number;challengeAt?:number;echoAt?:number};
 function check(v:unknown):asserts v{if(!v)throw Error('Host probe unavailable')}
 export function createHostProbe(now=Date.now){
  let probe:Probe|undefined;
@@ -34,19 +34,19 @@ export function createHostProbe(now=Date.now){
   try{
    if(name==='open_acc_host_probe_v91'&&exact(args,['probeId','bootstrap'])){
     const p=active(args.probeId);check(p.phase==='ISSUED'&&p.bootstrap&&matchesTicket(args.bootstrap,p.bootstrap));
-    const modelKey=key(),viewKey=key();delete p.bootstrap;p.model=digest(modelKey);p.view=digest(viewKey);p.phase='BOUND';p.boundAt=now();
-    return result({content:[{type:'text',text:'Diagnóstico vinculado. No se autoriza desarrollo. Espera el mensaje automático del panel.'}],structuredContent:{probeId:p.id,provider:p.provider,modelKey,phase:p.phase},_meta:{hostProbeView:{probeId:p.id,viewKey}}});
+    const viewKey=key();delete p.bootstrap;p.view=digest(viewKey);p.phase='BOUND';p.boundAt=now();
+    return result({content:[{type:'text',text:'Diagnóstico vinculado. No se autoriza desarrollo. Espera el mensaje automático del panel.'}],structuredContent:{probeId:p.id,provider:p.provider,phase:p.phase},_meta:{hostProbeView:{probeId:p.id,viewKey}}});
    }
    if((name==='poll_acc_host_probe_v91'||name==='status_acc_host_probe_v91')&&exact(args,['probeId','viewKey'])){
     const p=active(args.probeId);check(p.view&&matchesTicket(args.viewKey,p.view));
     if(name==='status_acc_host_probe_v91')return toolText('Estado de diagnóstico.',status());
     check(p.phase==='BOUND');
-    const challenge=key();p.challenge=digest(challenge);p.challengeAt=now();p.phase='CHALLENGED';
+    const challenge=randomUUID();p.challenge=challenge;p.challengeAt=now();p.phase='CHALLENGED';
     return toolText('Desafío de diagnóstico, no autoriza trabajo.',{probeId:p.id,challenge});
    }
-   if(name==='echo_acc_host_probe_v91'&&exact(args,['probeId','modelKey','challenge'])){
-    const p=active(args.probeId);check(p.phase==='CHALLENGED'&&p.model&&p.challenge&&matchesTicket(args.modelKey,p.model)&&matchesTicket(args.challenge,p.challenge));
-    delete p.challenge;delete p.model;p.echoAt=now();p.phase='ECHOED';
+   if(name==='echo_acc_host_probe_v91'&&exact(args,['probeId','challenge'])){
+    const p=active(args.probeId);check(p.phase==='CHALLENGED'&&p.challenge&&uuid(args.challenge)&&args.challenge===p.challenge);
+    delete p.challenge;p.echoAt=now();p.phase='ECHOED';
     return toolText('Eco observado. No acredita permisos GitHub ni habilita ejecución.',status());
    }
   }catch{}

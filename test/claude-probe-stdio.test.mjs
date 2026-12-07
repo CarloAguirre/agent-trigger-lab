@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Readable,Writable} from 'node:stream';
 import {createClaudeProbeBridge,runStdio} from '../scripts/claude-probe-stdio.mjs';
-const uri='ui://widget/acc-host-probe-v91.html',rpc=(id,method,params={})=>({jsonrpc:'2.0',id,method,params});
+const uri='ui://widget/acc-host-probe-v91-r2.html',rpc=(id,method,params={})=>({jsonrpc:'2.0',id,method,params});
 test('Claude local stdio diagnostic filters catalog and refuses all execution or administrative operations',async()=>{
  const seen=[];
  const bridge=createClaudeProbeBridge(async(url,options)=>{
@@ -38,10 +38,10 @@ test('Real HTTP MCP composition through Claude stdio bridge completes diagnostic
  const resources=(await bridge(rpc(2,'resources/list'))).result.resources;assert.equal(resources.length,1);
  const html=(await bridge(rpc(3,'resources/read',{uri}))).result.contents[0].text;assert.match(html,/ui\/message/);
  const probe=await supervisor.probeIssue('claude'),b=(await bridge(rpc(4,'tools/call',{name:'open_acc_host_probe_v91',arguments:{probeId:probe.probeId,bootstrap:probe.bootstrap}}))).result;
- const {viewKey}=b._meta.hostProbeView,{modelKey}=b.structuredContent;
+ const {viewKey}=b._meta.hostProbeView;assert.equal(b.structuredContent.modelKey,undefined);
  const c=(await bridge(rpc(5,'tools/call',{name:'poll_acc_host_probe_v91',arguments:{probeId:probe.probeId,viewKey}}))).result.structuredContent;
- const e=(await bridge(rpc(6,'tools/call',{name:'echo_acc_host_probe_v91',arguments:{probeId:probe.probeId,modelKey,challenge:c.challenge}}))).result;
+ const e=(await bridge(rpc(6,'tools/call',{name:'echo_acc_host_probe_v91',arguments:{probeId:probe.probeId,challenge:c.challenge}}))).result;
  assert.equal(e.structuredContent.phase,'ECHOED');assert.equal((await supervisor.probeStatus()).phase,'ECHOED');
  assert.equal(claims,0);assert.deepEqual(await supervisor.status(),[]);
- assert.equal((await bridge(rpc(7,'tools/call',{name:'get_multi_agent_activity_v90',arguments:{sessionId:probe.probeId,modelKey}}))).error.code,-32602);
+ assert.equal((await bridge(rpc(7,'tools/call',{name:'get_multi_agent_activity_v90',arguments:{sessionId:probe.probeId,modelKey:'a'.repeat(64)}}))).error.code,-32602);
 });

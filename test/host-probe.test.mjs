@@ -4,23 +4,23 @@ import {createHostProbe} from '../apps/mcp/dist/modules/workspace/host-probe.mjs
 import {readHostProbeResource,hostProbeResource} from '../apps/mcp/dist/resources/host-probe.mjs';
 import {runInNewContext} from 'node:vm';
 const call=(p,n,a)=>p.call(n,a).result;
-test('Probe uses independent model/view keys and one-shot challenge; no authorization to write',()=>{
+test('Probe uses private view key and a public one-shot challenge; no authorization to write',()=>{
  let now=1000;const p=createHostProbe(()=>now),i=p.issue('claude');
  assert.throws(()=>p.issue('chatgpt'));
- const b=call(p,'open_acc_host_probe_v91',{probeId:i.probeId,bootstrap:i.bootstrap}),m=b.structuredContent.modelKey,v=b._meta.hostProbeView.viewKey;
- assert.notEqual(m,v);assert.ok(!JSON.stringify(b.structuredContent).includes(v));
+ const b=call(p,'open_acc_host_probe_v91',{probeId:i.probeId,bootstrap:i.bootstrap}),v=b._meta.hostProbeView.viewKey;
+ assert.equal(b.structuredContent.modelKey,undefined);assert.ok(!JSON.stringify(b.structuredContent).includes(v));
  assert.equal(call(p,'open_acc_host_probe_v91',{probeId:i.probeId,bootstrap:i.bootstrap}).isError,true);
- assert.equal(call(p,'poll_acc_host_probe_v91',{probeId:i.probeId,viewKey:m}).isError,true);
+ assert.equal(call(p,'poll_acc_host_probe_v91',{probeId:i.probeId,viewKey:'f'.repeat(64)}).isError,true);
  const c=call(p,'poll_acc_host_probe_v91',{probeId:i.probeId,viewKey:v}).structuredContent.challenge;
  assert.equal(call(p,'poll_acc_host_probe_v91',{probeId:i.probeId,viewKey:v}).isError,true);
  assert.equal(call(p,'echo_acc_host_probe_v91',{probeId:i.probeId,modelKey:v,challenge:c}).isError,true);
- assert.equal(call(p,'echo_acc_host_probe_v91',{probeId:i.probeId,modelKey:m,challenge:'a'.repeat(64)}).isError,true);
- assert.equal(call(p,'echo_acc_host_probe_v91',{probeId:i.probeId,modelKey:m,challenge:c}).structuredContent.phase,'ECHOED');
- assert.equal(call(p,'echo_acc_host_probe_v91',{probeId:i.probeId,modelKey:m,challenge:c}).isError,true);
- assert.ok(!JSON.stringify(p.status()).includes(m));assert.ok(!JSON.stringify(p.status()).includes(c));
+ assert.equal(call(p,'echo_acc_host_probe_v91',{probeId:i.probeId,challenge:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'}).isError,true);
+ assert.equal(call(p,'echo_acc_host_probe_v91',{probeId:i.probeId,challenge:c}).structuredContent.phase,'ECHOED');
+ assert.equal(call(p,'echo_acc_host_probe_v91',{probeId:i.probeId,challenge:c}).isError,true);
+ assert.ok(!JSON.stringify(p.status()).includes(v));assert.ok(!JSON.stringify(p.status()).includes(c));
  const next=p.issue('chatgpt');now=next.expiresAt;assert.equal(p.status().phase,'EXPIRED');assert.equal(call(p,'open_acc_host_probe_v91',{probeId:next.probeId,bootstrap:next.bootstrap}).isError,true);
 });
-test('Standard MCP Apps notification hydrates probe and timer sends a challenge without leaking view/model credentials',()=>{
+test('Standard MCP Apps notification hydrates probe and timer sends a challenge without exposing view credentials',()=>{
  const p=createHostProbe(()=>1000),i=p.issue('claude'),b=call(p,'open_acc_host_probe_v91',{probeId:i.probeId,bootstrap:i.bootstrap});
  const handlers={},posted=[],timers=new Map(),status={textContent:''};let seq=0;
  const parent={postMessage:m=>posted.push(JSON.parse(JSON.stringify(m)))},window={parent,addEventListener:(n,f)=>handlers[n]=f};
@@ -31,6 +31,16 @@ test('Standard MCP Apps notification hydrates probe and timer sends a challenge 
  const poll=posted.at(-1);assert.equal(poll.params.name,'poll_acc_host_probe_v91');
  send({id:poll.id,result:call(p,poll.params.name,poll.params.arguments)});
  const msg=posted.at(-1);assert.equal(msg.method,'ui/message');
- assert.ok(!JSON.stringify(msg).includes(b.structuredContent.modelKey));assert.ok(!JSON.stringify(msg).includes(b._meta.hostProbeView.viewKey));
+ assert.ok(!JSON.stringify(msg).includes('modelKey'));assert.ok(!JSON.stringify(msg).includes(i.bootstrap));assert.ok(!JSON.stringify(msg).includes(b._meta.hostProbeView.viewKey));
  send({id:msg.id,error:{code:-1}});assert.equal(timers.size,0);assert.match(status.textContent,/rechazó/);assert.equal(p.status().phase,'CHALLENGED');
+});
+
+test('A new turn can echo the non-secret challenge without retaining any prior tool credential',()=>{
+ const p=createHostProbe(()=>1000),i=p.issue('chatgpt');
+ const b=call(p,'open_acc_host_probe_v91',{probeId:i.probeId,bootstrap:i.bootstrap});
+ assert.equal(call(p,'echo_acc_host_probe_v91',{probeId:i.probeId,challenge:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'}).isError,true);
+ const c=call(p,'poll_acc_host_probe_v91',{probeId:i.probeId,viewKey:b._meta.hostProbeView.viewKey}).structuredContent;
+ assert.equal(call(p,'echo_acc_host_probe_v91',{probeId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',challenge:c.challenge}).isError,true);
+ assert.equal(call(p,'echo_acc_host_probe_v91',{probeId:c.probeId,challenge:c.challenge}).structuredContent.phase,'ECHOED');
+ assert.equal(call(p,'echo_acc_host_probe_v91',{probeId:c.probeId,challenge:c.challenge}).isError,true);
 });

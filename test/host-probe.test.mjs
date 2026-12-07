@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHostProbe} from '../apps/mcp/dist/modules/workspace/host-probe.mjs';
+import {readHostProbeResource,hostProbeResource} from '../apps/mcp/dist/resources/host-probe.mjs';
+import {runInNewContext} from 'node:vm';
+const call=(p,n,a)=>p.call(n,a).result;
+test('Probe uses independent model/view keys and one-shot challenge; no authorization to write',()=>{
+ let now=1000;const p=createHostProbe(()=>now),i=p.issue('claude');
+ assert.throws(()=>p.issue('chatgpt'));
+ const b=call(p,'open_acc_host_probe_v91',{probeId:i.probeId,bootstrap:i.bootstrap}),m=b.structuredContent.modelKey,v=b._meta.hostProbeView.viewKey;
+ assert.notEqual(m,v);assert.ok(!JSON.stringify(b.structuredContent).includes(v));
+ assert.equal(call(p,'open_acc_host_probe_v91',{probeId:i.probeId,bootstrap:i.bootstrap}).isError,true);
+ assert.equal(call(p,'poll_acc_host_probe_v91',{probeId:i.probeId,viewKey:m}).isError,true);
+ const c=call(p,'poll_acc_host_probe_v91',{probeId:i.probeId,viewKey:v}).structuredContent.challenge;
+ assert.equal(call(p,'poll_acc_host_probe_v91',{probeId:i.probeId,viewKey:v}).isError,true);
+ assert.equal(call(p,'echo_acc_host_probe_v91',{probeId:i.probeId,modelKey:v,challenge:c}).isError,true);
+ assert.equal(call(p,'echo_acc_host_probe_v91',{probeId:i.probeId,modelKey:m,challenge:'a'.repeat(64)}).isError,true);
+ assert.equal(call(p,'echo_acc_host_probe_v91',{probeId:i.probeId,modelKey:m,challenge:c}).structuredContent.phase,'ECHOED');
+ assert.equal(call(p,'echo_acc_host_probe_v91',{probeId:i.probeId,modelKey:m,challenge:c}).isError,true);
+ assert.ok(!JSON.stringify(p.status()).includes(m));assert.ok(!JSON.stringify(p.status()).includes(c));
+ const next=p.issue('chatgpt');now=next.expiresAt;assert.equal(p.status().phase,'EXPIRED');assert.equal(call(p,'open_acc_host_probe_v91',{probeId:next.probeId,bootstrap:next.bootstrap}).isError,true);
+});
+test('Standard MCP Apps notification hydrates probe and timer sends a challenge without leaking view/model credentials',()=>{
+ const p=createHostProbe(()=>1000),i=p.issue('claude'),b=call(p,'open_acc_host_probe_v91',{probeId:i.probeId,bootstrap:i.bootstrap});
+ const handlers={},posted=[],timers=new Map(),status={textContent:''};let seq=0;
+ const parent={postMessage:m=>posted.push(JSON.parse(JSON.stringify(m)))},window={parent,addEventListener:(n,f)=>handlers[n]=f};
+ const code=readHostProbeResource(hostProbeResource.uri).contents[0].text.match(/<script>([\s\S]*?)<\/script>/)[1];
+ runInNewContext(code,{window,document:{getElementById:()=>status},setTimeout:(fn,ms)=>{timers.set(++seq,{fn,ms});return seq},clearTimeout:id=>timers.delete(id)});
+ const send=m=>handlers.message({source:parent,data:{jsonrpc:'2.0',...m}}),advance=ms=>{for(const [id,t] of [...timers])if(t.ms===ms){timers.delete(id);t.fn()}};
+ send({id:1,result:{}});send({method:'ui/notifications/tool-result',params:b});advance(3000);
+ const poll=posted.at(-1);assert.equal(poll.params.name,'poll_acc_host_probe_v91');
+ send({id:poll.id,result:call(p,poll.params.name,poll.params.arguments)});
+ const msg=posted.at(-1);assert.equal(msg.method,'ui/message');
+ assert.ok(!JSON.stringify(msg).includes(b.structuredContent.modelKey));assert.ok(!JSON.stringify(msg).includes(b._meta.hostProbeView.viewKey));
+ send({id:msg.id,error:{code:-1}});assert.equal(timers.size,0);assert.match(status.textContent,/rechazó/);assert.equal(p.status().phase,'CHALLENGED');
+});

@@ -2,6 +2,7 @@ import {validMultiBinding,validMultiAuthorizedActivity,type MultiAuthorizedActiv
 import {createMultiSessionRegistry} from './multi-session-registry.mjs';
 import {exact,hex,digest,matchesTicket} from '../../shared/security/tickets.mjs';
 import {result,toolText,toolUnavailable,error,type RpcReply} from '../../protocol/reply.mjs';
+import {createHostProbe,hostProbeCatalog} from './host-probe.mjs';
 export const multiAgentUri='ui://widget/acc-multi-agent-v90-r1.html';
 const idSchema={type:'string',pattern:'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'};
 const secretSchema={type:'string',pattern:'^[a-f0-9]{64}$'};
@@ -27,9 +28,11 @@ export interface MultiAgentMcpOptions {
 export function createMultiAgentTools(options:MultiAgentMcpOptions){
  if(!hex(options.bridgeKey))throw Error('Invalid multi-agent bridge configuration');
  const key=digest(options.bridgeKey);
+ const probe=createHostProbe(options.now);
  const registry=createMultiSessionRegistry({now:options.now,maxConcurrent:options.maxConcurrent,heartbeatMs:options.heartbeatMs});
  function authenticated(authorization:unknown){return typeof authorization==='string'&&authorization.startsWith('Bearer ')&&matchesTicket(authorization.slice(7),key)}
  async function call(name:string,args:unknown):Promise<RpcReply>{
+  if(hostProbeCatalog.some(t=>t.name===name))return probe.call(name,args);
   try{
    if(name==='bind_multi_agent_v90'&&exact(args,['sessionId','bootstrap'])&&uuid(args.sessionId)&&hex(args.bootstrap)){
     const {sessionId,modelKey,viewKey,binding}=registry.bind(args.sessionId,args.bootstrap);
@@ -48,7 +51,12 @@ export function createMultiAgentTools(options:MultiAgentMcpOptions){
   }catch{return toolUnavailable('Multi-agent session unavailable; do not retry an uncertain claim.')}
  }
  function admin(value:unknown){
-  if(exact(value,['action','binding','expiresAt'])&&value.action==='issue'&&validMultiBinding(value.binding)&&typeof value.expiresAt==='number')return registry.issue(value.binding,value.expiresAt);
+  if(exact(value,['action','provider'])&&value.action==='probe-issue'&&(value.provider==='chatgpt'||value.provider==='claude')){
+   if(registry.status().some(s=>s.phase!=='REVOKED'))throw Error('Execution active');return probe.issue(value.provider);
+  }
+  if(exact(value,['action'])&&value.action==='probe-status')return {probe:probe.status()};
+  if(exact(value,['action'])&&value.action==='probe-cancel')return probe.cancel();
+  if(exact(value,['action','binding','expiresAt'])&&value.action==='issue'&&validMultiBinding(value.binding)&&typeof value.expiresAt==='number'){probe.cancel();return registry.issue(value.binding,value.expiresAt)}
   if(exact(value,['action','sessionId','context'])&&value.action==='attach'&&uuid(value.sessionId)&&validMultiAuthorizedActivity(value.context)){
    registry.attach(value.sessionId,value.context);return {attached:true};
   }
@@ -60,5 +68,5 @@ export function createMultiAgentTools(options:MultiAgentMcpOptions){
   if(exact(value,['action'])&&value.action==='stop'){registry.stop();return {stopped:true}}
   throw Error('Invalid multi-agent operation');
  }
- return {catalog:multiAgentCatalog,call,admin,authenticated};
+ return {catalog:[...multiAgentCatalog,...hostProbeCatalog],call,admin,authenticated};
 }

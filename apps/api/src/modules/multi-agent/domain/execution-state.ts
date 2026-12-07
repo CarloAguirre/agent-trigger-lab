@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {isSha,type MultiExecutionSnapshot,type MultiScheduleInput,type MultiLease,type MultiActivityRecord,type MultiAuditEvent,type ScopedPlannedActivity} from '@agent/contracts';
+import {verifyNativeMergeCompletion} from './native-merge-policy.js';
 import {scheduleMultiAgent} from './scheduler.js';
 import {verifyIntegrationCandidate,type IntegrationPolicy,type CandidateObservation} from './integration-policy.js';
 
@@ -124,4 +125,12 @@ export function finishMultiExecution(s:MultiExecutionSnapshot,expected:number,in
  const confirmations=new Set(s.remoteJournal.filter(e=>e.state==='CONFIRMED').map(e=>e.key));
  requireState(s.remoteJournal.every(e=>e.state!=='INTENT'||confirmations.has(e.operation.key)),'Remote operation unresolved');
  return appendMultiEvent(s,'PROJECT_COMPLETED',now,{phase:'COMPLETED'});
+}
+
+/** Only a trusted native-merge observer can release quarantined work. */
+export function recordNativeIntegrated(s:MultiExecutionSnapshot,expected:number,leaseId:string,agentId:string,task:ScopedPlannedActivity,policy:IntegrationPolicy,observed:import('./native-merge-policy.js').NativeMergeObservation,localCd:import('@agent/contracts').LocalCdEvidence,now:number){
+ atVersion(s,expected,now);const {lease,record}=owned(s,leaseId,agentId,now);
+ requireState(record.phase==='INTEGRATING','Integration not reserved');
+ const evidence=verifyNativeMergeCompletion(s,lease,task,policy,observed,localCd);
+ return appendMultiEvent(s,'INTEGRATED',now,{integrationSha:evidence.candidateSha,records:replaceRecord(s,{...record,phase:'INTEGRATED'}),leases:s.leases.filter(l=>l.leaseId!==leaseId),integrations:[...s.integrations,{...evidence,integratedAt:now}]},lease);
 }

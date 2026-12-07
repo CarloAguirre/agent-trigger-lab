@@ -82,6 +82,8 @@ export interface MultiIntegrationEvidence {
  ciRunId:string;
  localCd:import('./local-cd.mjs').LocalCdEvidence;
  integratedAt:number;
+ /** Native merge was quarantined and independently verified after GitHub merged the PR. */
+ nativeMerge?:{preCandidateSha:string;treeSha:string};
 }
 
 export interface MultiAgentBinding {
@@ -98,7 +100,7 @@ export interface MultiAuthorizedActivity extends MultiAgentBinding {
 }
 
 /** Append-only remote-operation journal. No secrets, raw API responses or commands. */
-export type MultiRemoteKind='INTEGRATION_REF'|'ACTIVITY_REF'|'PR_OPEN'|'CANDIDATE'|'PROMOTION';
+export type MultiRemoteKind='INTEGRATION_REF'|'ACTIVITY_REF'|'PR_OPEN'|'CANDIDATE'|'PROMOTION'|'NATIVE_MERGE';
 export interface MultiRemoteIntent {
  kind:MultiRemoteKind;
  key:string;
@@ -109,6 +111,7 @@ export interface MultiRemoteIntent {
  headSha?:string;
  prNumber?:number;
  candidateSha?:string;
+ candidateTreeSha?:string;
  ciRunId?:string;
  localCd?:import('./local-cd.mjs').LocalCdEvidence;
 }

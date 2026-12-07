@@ -99,8 +99,22 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  const stagedRetry=await store.read(retried.status.launchId);
  // A preview cannot be upgraded even through the generic transition adapter.
  await assert.rejects(()=>store.compareAndSet(retried.status.launchId,stagedRetry.version,{...stagedRetry,version:stagedRetry.version+1,executionAuthorized:true}),/Invalid launch transition/);
- const awaiting=await plans.get(id,stagedRetry.planRevisionHash);
- const reviewed=await current.updatePlan(id,saved.version,awaiting);
+ await assert.rejects(()=>store.publishPreview(retried.status.launchId,stagedRetry.version,stagedRetry.decision.proposalHash,1000),/not publishable/);
+ const publish=await service.issue(prepare(context),scope,saved.version);
+ const pubSession=await service.link(publish.status.launchId,publish.bootstrap);
+ const receipt=await service.registerPlan(publish.status.launchId,pubSession.session,proposal);
+ const pubId=publish.status.launchId,pubVersion=receipt.status.version;
+ await assert.rejects(()=>store.publishPreview(pubId,pubVersion,'e'.repeat(64),1000),/not publishable/);
+ const attemptsPublish=await Promise.allSettled([store.publishPreview(pubId,pubVersion,receipt.plan.proposalHash,1000),store.publishPreview(pubId,pubVersion,receipt.plan.proposalHash,1000)]);
+ assert.equal(attemptsPublish.filter(x=>x.status==='fulfilled').length,1);
+ const reviewed=await current.get(id);
+ assert.equal(reviewed.planner.phase,'AWAITING_REVIEW');assert.equal(reviewed.planner.reviewedAt,undefined);
+ assert.equal(reviewed.version,saved.version+1);
+ assert.equal((await store.read(pubId)).phase,'STOPPED');
+ assert.equal((await store.read(pubId)).sessionDigest,null);
+ assert.equal((await store.read(pubId)).executionAuthorized,undefined);
+ await assert.rejects(()=>service.planningContext(pubId,pubSession.session));
+ await assert.rejects(()=>store.promoteForExecution(pubId,pubVersion,receipt.plan.proposalHash,1000));
  await assert.rejects(()=>service.issue(prepare(context),scope,reviewed.version),/already has a plan/);
  // Only a newly issued execution-authorized grant may promote a plan.
  // Use the other project, which has no registered current plan.

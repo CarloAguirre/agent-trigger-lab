@@ -16,7 +16,7 @@ export function UnifiedLaunchControls({projectId,projectName,eligible,blockedRea
  }
  async function stop(){if(window.confirm('¿Detener esta sesión v8.1? Se revocan nuevas actividades; un commit ya iniciado puede terminar.')){if(await launch.stop())setOpen(false)}}
  return <>
-  <Badge>{launch.status?labels[launch.status.phase]:unifiedExecutionEnabled?'Ejecución unificada v8.1':'Vista previa v8.1'}</Badge>
+  <Badge>{launch.status?labels[launch.status.phase]:unifiedExecutionEnabled?'Ejecución unificada v8.1':planningOnly?'Planificación v9':'Vista previa v8.1'}</Badge>
   {!planningOnly&&cd.enabled&&<Badge>{cd.connected?'CD local · VS Code conectado':'CD local · conecta VS Code'}</Badge>}
   <button className="secondary" disabled={!launch.status||launch.busy} onClick={()=>{void stop()}}><Icon name="stop" size={14}/> Stop</button>
   <button className="primary" title={unifiedExecutionEnabled?'Autorizar planificación y ejecución de actividades AGENT en rama aislada con CI, sin merge ni despliegue.':'Autorizar planificación con EDT, GitHub y Pstack configurados. Esta vista previa no modifica repositorios.'} disabled={!launch.ready||launch.busy||(!launch.status&&(!eligible||!planningOnly&&!cd.ready))||(!!launch.status&&!launch.prompt)} onClick={()=>{void start()}}><Icon name="play" size={14}/> {launch.prompt?'Ver prompt':recovering?'Reanudar':planningOnly?'Planificar con MCP':'Play'}</button>

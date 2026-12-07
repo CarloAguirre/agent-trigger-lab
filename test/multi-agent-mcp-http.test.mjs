@@ -46,3 +46,16 @@ test('Actual MCP HTTP composition isolates two sessions and authenticates local 
  await supervisor.stop();
  assert.equal((await call('get_multi_agent_status_v90',{sessionId:ia.sessionId,viewKey:va})).isError,true);
 });
+
+test('Multi-agent runtime can advertise scoped planning without exposing any historical execution tool',async t=>{
+ const unavailable=async()=>{throw Error('No grant')};
+ const {mcp,admin}=createLab({log:()=>{},multiAgent:{bridgeKey,commitClaim:async()=>false},multiPlanning:{link:unavailable,status:unavailable,context:unavailable,submit:unavailable}});
+ await new Promise(r=>mcp.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>mcp.close(r)));
+ const rpc=async(method,params={})=>(await (await fetch('http://127.0.0.1:'+mcp.address().port+'/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})})).json());
+ const names=(await rpc('tools/list')).result.tools.map(t=>t.name);
+ assert.ok(names.includes('get_unified_plan_context_v81')&&names.includes('submit_unified_plan_v81')&&names.includes('bind_multi_agent_v90'));
+ assert.ok(!names.includes('start_unified_execution_v81')&&!names.includes('resume_unified_execution_v81')&&!names.includes('get_unified_next_activity_v81'));
+ assert.equal((await rpc('resources/list')).result.resources.length,2);
+ assert.ok((await rpc('tools/call',{name:'start_unified_execution_v81',arguments:{}})).error);
+ assert.ok((await rpc('tools/call',{name:'open_project_workspace_v81',arguments:{launchId:projectId,bootstrap:bridgeKey}})).result.isError);
+});

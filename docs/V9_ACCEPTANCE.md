@@ -1,0 +1,79 @@
+# ACC v9 — Local acceptance candidate
+
+Not a production release. First complete automated CI. The first live session is a controlled synthetic acceptance, not permission to modify ACC main or target main. Keep the existing v8.2 branch and do not delete previous experiments.
+
+## Windows preparation (from ACC repository root)
+
+1. Stop ACC gracefully and ensure no active run or uncommitted work. Keep PostgreSQL data and existing environment files. Back up the local ACC database using the existing local PostgreSQL administration method before migration; do not reset the database.
+2. Fetch and switch to the isolated feature branch. If it already exists locally, switch to it and pull --ff-only; otherwise create a tracking branch. Verify HEAD against the latest approved CI SHA.
+
+```powershell
+git status --short
+git fetch origin
+git switch --track origin/feature/v9-multi-agent
+# If already tracked locally, use git switch feature/v9-multi-agent instead.
+git pull --ff-only origin feature/v9-multi-agent
+git rev-parse HEAD
+node --version
+npm ci
+npm run db:up
+npm run db:migrate
+npm run build
+```
+
+The runtime uses the existing local ACC database configuration (ACC_DATABASE_URL in apps/api/.env or root fallback). The v9 migration is additive and cannot be undone by the migration CLI. Do not run db:down with volume deletion, db:activate or destructive import as a shortcut. Resolve any migration or ownership failure before continuing. Node 22.13+ within the 22 major is required by the package engines. Docker, Git, gh and existing authorized ChatGPT MCP setup are prerequisites.
+
+3. Repackage and force-reinstall the connector because the package version remains 0.1.0 but its branch allowlist changed. Restart VS Code's extension host.
+
+```powershell
+npm run package:connector
+code --install-extension "reports\acc-connector-0.1.0.vsix" --force
+node scripts/create-v9-acceptance-edt.mjs
+npm run dev -- --multi-agent
+```
+
+The EDT generator writes reports/acc-v9-parallel-acceptance.xlsx once; if it exists, reuse it or deliberately move it aside. No changes to target repository are performed by these commands. Only the MCP port 8787 may be exposed through the already authorized tunnel; never expose API 3000 or emitter 8788. Stop on unsupported host permissions rather than switching products silently.
+
+## Local pairing and plan
+
+- In VS Code open a single trusted clone of CarloAguirre/tester_agent_lab, not the ACC workspace. Preserve its active checkout. Select **ACC: Connect local repository**, explicitly consent and use the current local ACC session code privately. Keep this window open.
+- Open ACC Web, log in with local session code, import the generated EDT as a **new** project. Configure target repo CarloAguirre/tester_agent_lab, main at 2afcb74ef1e8dd6b9eddb3eaee5d22d0ceebb397, existing active CI, and pinned Pstack. If baseline changed, stop and review fixture against new base; do not force reset main.
+- Refresh the ChatGPT custom MCP catalog, close stale panels and use a new conversation for planning. Use **Planificar con MCP**, copy only the temporary planning prompt and wait for the actual proposal receipt. Planning alone writes no target branch.
+- Before approval, inspect the exact plan:
+
+| WBS | Mode | Exact path | Dependencies |
+|---|---|---|---|
+| T01.001 | AGENT | apps/api/src/app.ts | none |
+| T01.002 | AGENT | apps/web/src/App.tsx | none |
+| T02.001 | AGENT | README.md | both T01 tasks |
+| T03.001 | EXTERNAL | none | T02.001 |
+
+The real activity IDs (not WBS labels) must appear in the plan dependencies. No invented blockers. No extra files. Human QA stays external. Approve only after confirming those constraints.
+
+## Live ChatGPT + ChatGPT experiment
+
+Select two agents and press Play v9, explicitly acknowledge host assumptions. Copy each distinct authorization to a different new ChatGPT Desktop conversation. Keep both MCP panels visible/active, and VS Code connected. Do not manually submit continuation messages during the autonomy measurement. Respect any required confirmation; record it separately. Do not switch to Work unless deliberately starting a separate experiment.
+
+Expected observations:
+- No remote branch before both heartbeats. Two independent activity leases at the same initial base; different branches, one scoped commit each. No agent opens or merges PR.
+- ACC opens PRs toward the experimental integration ref. It serializes combined candidate CI and local CD, merges natively, quarantines the actual merge SHA, validates fresh CI and local CD on that SHA, then advances the verified pointer. T02.001 starts only after both T01 integrations verified.
+- Three agent integrations, six exact-SHA local CD jobs, one external QA checkpoint. Native merge SHA may differ from candidate. Preserve main, CI, tests, lockfile and active local checkout. No deploy.
+- Inspect QA via latest verified worktree; verify API status and health and the visible static label. Accept human QA only if observed. End state COMPLETED, no reservations, session revocation confirmed.
+
+Record per activity: agent, branch, base/head, PR number, candidate SHA and CI/CD, merge SHA and CI/CD, timing and human confirmations. A failure or blocked PR is an experiment outcome; do not retry ambiguous writes, manually merge, bypass approvals, or force-update any branch. Stop and retain evidence.
+
+## Claude diagnostic, independently of development
+
+Claude is not yet an execution provider. With ACC idle on a fresh project, use the Provider Compatibility Lab to issue a two-minute diagnostic. For Claude Desktop's local MCP config, add a diagnostic server using absolute paths (merge with existing mcpServers entries, don't overwrite them):
+
+```json
+{"mcpServers":{"acc-host-probe":{"command":"C:\\Program Files\\nodejs\\node.exe","args":["C:\\path\\to\\agent-trigger-lab\\scripts\\claude-probe-stdio.mjs"]}}}
+```
+
+Use the actual path from Get-Command node and the actual ACC root. Restart Claude. This adapter exposes four diagnostic tools, not execution tools. If that host doesn't render local MCP Apps, record BLOCKED_SURFACE; the authorized remote MCP path is a separate diagnostic option. Never expose API/admin ports.
+
+Generate a fresh diagnostic, submit its prompt once, observe panel hydration, timer-driven ui/message and ECHOED result without typing a follow-up. An echo is not proof of unattended delivery without operator observation, provider identity, or GitHub write permission. Separately install official GitHub MCP via the documented Claude guide, using repository-limited credentials configured in the host, not in chat or committed files. Test read/write only with a separately reviewed disposable branch and explicit one-commit authorization. No actual mixed-provider Play until those gates pass.
+
+## Limitations and rollback
+
+No automatic retry/resume after uncertain writes or failed post-merge validation. Ten-minute model lease, bounded validation windows and one-hour session can stop long work. Local CD worktrees are not OS sandboxes. v9 does not enforce external connector GitHub ACLs; exact scope is verified after remote effects. Real provider permissions and concurrent panel liveness are unverified until the experiment. Stop ACC and return to the v8.2 branch for ordinary use only after graceful shutdown and confirming no active run. Do not downgrade a database by deleting migration rows; keep the backup and use an appropriate separate database if the older runtime cannot accept the newer schema.

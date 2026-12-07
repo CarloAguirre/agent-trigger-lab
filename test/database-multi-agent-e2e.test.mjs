@@ -127,7 +127,7 @@ test('Full v9 runtime: PostgreSQL CAS, two MCP sessions, native PR gates, depend
  const paths=['src/api.ts','src/web.ts','src/tests.ts'];
  const raw={schema:2,projectId:id,projectName:project.name,edtSha:digest,repository:{name:repository,branch:'main',sha:base,workflow,paths},methodology,activities,assumptions:project.assumptions,stages:project.stages};
  const context={...raw,contextHash:hash(raw)},order=activities.map(a=>a.id);
- const tasks=activities.map((a,i)=>({id:a.id,mode:i===3?'EXTERNAL':'AGENT',objective:'Implement '+a.title,dependencies:i===2?order.slice(0,2):i===3?[order[2]]:[],acceptance:['Observed behavior'],validation:i===3?'Manual':'CI',blockers:[],principles:i===3?[]:['prove-it-works'],paths:i===3?[]:[paths[i]]}));
+ const tasks=activities.map((a,i)=>({id:a.id,mode:i===3?'EXTERNAL':'AGENT',objective:'Implement '+a.title,dependencies:i===2?order.slice(0,2):i===3?[order[2]]:[],acceptance:['Observed behavior'],validation:i===3?'Manual':'CI',blockers:[],principles:['prove-it-works'],paths:i===3?[]:[paths[i]]}));
  const proposalHash=hash({contextHash:context.contextHash,activities:tasks});
  const approved={phase:'PLAN_REVIEWED',context,pstackRef:methodology.commit,createdAt:new Date(1000).toISOString(),reviewedAt:new Date(2000).toISOString(),plan:{activities:tasks,order,proposalHash}};
  const saved=await plans.saveSnapshot(id,approved);

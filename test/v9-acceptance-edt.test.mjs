@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import JSZip from 'jszip';
+import {createParallelEdt,parallelEdtSheets,acceptanceTasks} from '../fixtures/v9-parallel-edt.mjs';
+import {parseEDT} from '../apps/api/src/project-workspace.mjs';
+import {scopesConflict,scheduleMultiAgent} from '../apps/api/dist/modules/multi-agent/domain/scheduler.js';
+test('Acceptance EDT has two independent exact paths, a dependent integration task and external QA',async()=>{
+ const parsed=parseEDT(parallelEdtSheets(),'a'.repeat(64));
+ assert.deepEqual(parsed.activities.map(a=>a.scope),['DEVELOPMENT','DEVELOPMENT','DEVELOPMENT','EXTERNAL']);
+ const ids=new Map(parsed.activities.map(a=>[a.wbs,a.id]));
+ const activities=acceptanceTasks.map(a=>({id:ids.get(a.wbs),mode:a.path?'AGENT':'EXTERNAL',paths:a.path?[a.path]:[],dependencies:a.dependencies.map(d=>ids.get(d)),objective:a.description,validation:'Review',acceptance:['Observed'],blockers:[],principles:['prove-it-works']}));
+ const caps={readRepository:true,writeRepository:true,scopedContext:true,automaticContinuation:true,heartbeat:true,stopDispatch:true};
+ const scheduled=scheduleMultiAgent({activities,order:activities.map(a=>a.id),records:[],agents:['a','b'].map(id=>({id,state:'AVAILABLE',provider:'chatgpt',capabilities:caps})),maxConcurrent:2});
+ assert.equal(scopesConflict(activities[0].paths,activities[1].paths),false);
+ assert.deepEqual(scheduled.assignments.map(x=>x.activityId),activities.slice(0,2).map(x=>x.id));
+ assert.equal(scheduled.waiting.find(x=>x.activityId===activities[2].id).reason,'DEPENDENCIES');
+ const zip=await JSZip.loadAsync(await createParallelEdt());
+ assert.match(await zip.file('xl/workbook.xml').async('string'),/EDT_Detalle/);
+ assert.match(await zip.file('xl/sharedStrings.xml').async('string'),/Validación multiagente v9/);
+});

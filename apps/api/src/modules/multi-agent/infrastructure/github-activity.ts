@@ -43,7 +43,7 @@ export function createGithubActivityAdapter(config:GithubActivityConfig,gh:Gh=ru
   requireEvidence(s.phase==='RUNNING'&&s.leases.every(x=>x.expiresAt>now())&&s.leases.some(x=>isDeepStrictEqual(x,l))&&s.records.some(r=>r.activityId===l.activityId&&r.agentId===l.agentId&&r.attempt===l.attempt&&r.phase===phase)&&l.branch===activityBranch(s.projectId,l.activityId,l.attempt),'Lease not authorized');
  }
  async function createIntegration(s:MultiExecutionSnapshot,fence:OperationFence){
-  requireEvidence(s.phase==='RUNNING'&&s.version===0&&s.integrationSha===c.baseSha&&!s.leases.length,'Initial execution required');
+  requireEvidence(s.phase==='RUNNING'&&(s.version===0||s.version===1&&s.remoteJournal.length===1&&s.remoteJournal[0].state==='INTENT'&&s.remoteJournal[0].operation.kind==='INTEGRATION_REF')&&s.integrationSha===c.baseSha&&!s.leases.length,'Initial execution required');
   await verifyBase();return createRef(integrationBranch(s.projectId),c.baseSha,fence);
  }
  async function createActivity(s:MultiExecutionSnapshot,l:MultiLease,fence:OperationFence){
@@ -52,13 +52,13 @@ export function createGithubActivityAdapter(config:GithubActivityConfig,gh:Gh=ru
   requireEvidence(l.baseSha===s.integrationSha&&await ref(integrationBranch(s.projectId))===l.baseSha,'Integration base changed; reconcile');
   return createRef(l.branch,l.baseSha,fence);
  }
- async function openPullRequest(s:MultiExecutionSnapshot,l:MultiLease,task:ScopedPlannedActivity,fence:OperationFence){
+ async function openPullRequest(s:MultiExecutionSnapshot,l:MultiLease,task:ScopedPlannedActivity,fence:OperationFence,expectedHead?:string){
   validateLease(s,l,'DEVELOPING');
   requireEvidence(task.id===l.activityId&&task.mode==='AGENT'&&!task.blockers.length&&validPaths(task.paths),'Activity scope not authorized');
   await verifyBase();
   const base=integrationBranch(s.projectId);
   const [baseSha,head]=await Promise.all([ref(base),ref(l.branch)]);
-  requireEvidence(baseSha===s.integrationSha&&head!==l.baseSha,'Branch not ready or base changed');
+  requireEvidence(baseSha===s.integrationSha&&head!==l.baseSha&&(!expectedHead||head===expectedHead),'Branch not ready or base changed');
   const commit=object(await request('commits/'+head+'?per_page=100'));
   requireEvidence(commit.sha===head&&Array.isArray(commit.parents)&&commit.parents.length===1&&object(commit.parents[0]).sha===l.baseSha&&Array.isArray(commit.files)&&commit.files.length<100&&genericChanges(task.paths,commit.files),'Activity commit not scoped');
   await fence();
@@ -98,11 +98,11 @@ export function createGithubActivityAdapter(config:GithubActivityConfig,gh:Gh=ru
   requireEvidence(object(diff.base_commit).sha===p.integrationBase&&object(diff.merge_base_commit).sha===p.integrationBase&&diff.status==='ahead'&&Array.isArray(diff.files)&&diff.files.length<100&&genericChanges(task.paths,diff.files),'Combined candidate changes outside scope');
   return {sha:p.sha,parents:[p.integrationBase,p.activityHead],files:diff.files,filesComplete:true} satisfies CommitObservation;
  }
- async function prepareCandidate(s:MultiExecutionSnapshot,l:MultiLease,task:ScopedPlannedActivity,prNumber:number,fence:OperationFence):Promise<PreparedCandidate>{
+ async function prepareCandidate(s:MultiExecutionSnapshot,l:MultiLease,task:ScopedPlannedActivity,prNumber:number,fence:OperationFence,expectedHead?:string):Promise<PreparedCandidate>{
   validateLease(s,l,'INTEGRATING');await verifyBase();
   requireEvidence(await ref(integrationBranch(s.projectId))===s.integrationSha,'Integration base changed');
   const pr=await readPr(s,l,prNumber);
-  requireEvidence(await ref(l.branch)===pr.headSha,'Activity ref changed');
+  requireEvidence(await ref(l.branch)===pr.headSha&&(!expectedHead||pr.headSha===expectedHead),'Activity ref changed');
   const activity=await readActivity(l,task,pr.headSha),branch=candidateBranch(s.projectId,l,s.integrationSha,pr.headSha);
   let sha:string;
   // If the activity is based on current integration, its tree is the exact
@@ -146,8 +146,8 @@ export function createGithubActivityAdapter(config:GithubActivityConfig,gh:Gh=ru
   validateLease(s,l,'DEVELOPING');await verifyBase();
   requireEvidence(await ref(integrationBranch(s.projectId))===s.integrationSha,'Integration base changed');
   const head=await ref(l.branch);
-  if(head===l.baseSha)return false;
-  await readActivity(l,task,head);return true;
+  if(head===l.baseSha)return null;
+  await readActivity(l,task,head);return head;
  }
  return {createIntegration,createActivity,activityReady,openPullRequest,prepareCandidate,observeCandidate};
 }

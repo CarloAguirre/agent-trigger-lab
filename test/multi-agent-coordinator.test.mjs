@@ -22,8 +22,8 @@ function fixture({canPromote=true}={}){
  const github={
   createIntegration:async(s,f)=>{await f();assert.equal(s.integrationSha,integration);return {sha:integration,branch:integrationBranch(id)}},
   createActivity:async(s,l,f)=>{await f();assert.equal(l.baseSha,integration);heads.set(l.activityId,sha(l.activityId));return {branch:l.branch,sha:l.baseSha}},
-  activityReady:async(s,l)=>ready.has(l.activityId),
-  openPullRequest:async(s,l,a,f)=>{await f();return {number:activities.indexOf(a)+1||1,headSha:heads.get(l.activityId),baseSha:integration}},
+  activityReady:async(s,l)=>ready.has(l.activityId)?heads.get(l.activityId):null,
+  openPullRequest:async(s,l,a,f)=>{await f();return {number:activities.findIndex(x=>x.id===a.id)+1,headSha:heads.get(l.activityId),baseSha:integration}},
   prepareCandidate:async(s,l,a,n,f)=>{await f();const head=heads.get(l.activityId),p={branch:candidateBranch(id,l,integration,head),sha:sha(integration+head),prNumber:n,integrationBase:integration,activityHead:head};prepared.push(p);return p},
   observeCandidate:async(s,l,a,p,readPolicy)=>{
    if(!ci)return {phase:'WAITING_CI'};
@@ -45,7 +45,7 @@ test('Two agent claims in parallel, serial combined CI/CD, exact promotion and D
  await c.tick();assert.equal(f.promotions.length,1);assert.equal(f.promotions[0],first.commit);assert.equal((await c.dispatchReady()).length,0);
  assert.equal((await c.tick()).waiting,'WAITING_CD');assert.equal(f.prepared.length,2);assert.equal(f.prepared[1].integrationBase,first.commit);
  const second=f.report();await c.tick();assert.equal(f.promotions[1],second.commit);
- const r=await c.dispatchReady();assert.deepEqual(r.map(a=>a.activityId),['tests']);assert.equal(f.current().integrations.length,2);assert.equal(f.current().integrationSha,second.commit);
+ const r=await c.dispatchReady();assert.deepEqual(r.map(a=>a.activityId),['tests']);assert.equal(f.current().integrations.length,2);assert.equal(f.current().remoteJournal.filter(e=>e.state==='CONFIRMED'&&e.key.startsWith('PROMOTION:')).length,2);assert.equal(f.current().integrationSha,second.commit);
  assert.equal(await c.claim([...f.attached.values()][0]),true);f.ready.add('tests');await c.tick();f.report();await c.tick();
  assert.equal(c.status().blocked.find(a=>a.activityId==='qa').reason,'HUMAN');assert.equal(c.status().completed,false);assert.equal((await c.dispatchReady()).length,0);
 });

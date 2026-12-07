@@ -1,7 +1,9 @@
 import {isDeepStrictEqual} from 'node:util';
-import type {AgentSlot,MultiAgentBinding,MultiAuthorizedActivity,MultiExecutionSnapshot,MultiLease,ScopedPlannedActivity,LocalCdCandidate} from '@agent/contracts';
-import {advanceLease,fenceExecution,recordIntegrated,reserveReady,type MultiExecutionStore} from '../domain/execution-state.js';
+import type {AgentSlot,MultiAgentBinding,MultiAuthorizedActivity,MultiExecutionSnapshot,MultiLease,ScopedPlannedActivity,LocalCdCandidate,MultiRemoteIntent,MultiRemoteResult} from '@agent/contracts';
+import {advanceLease,fenceExecution,recordIntegrated,reserveReady,integrationBranch,type MultiExecutionStore} from '../domain/execution-state.js';
 import {verifyIntegrationCandidate,type CandidateObservation,type IntegrationPolicy} from '../domain/integration-policy.js';
+import {beginRemote,confirmRemote,remoteKey,pendingRemoteOperations} from '../domain/remote-journal.js';
+import {candidateBranch} from '../domain/candidate-branch.js';
 import {scheduleMultiAgent} from '../domain/scheduler.js';
 import type {createGithubActivityAdapter,PreparedCandidate,OperationFence,PrPolicyReader} from '../infrastructure/github-activity.js';
 import type {createCandidateCdQueue} from './candidate-cd-queue.js';
@@ -41,7 +43,7 @@ export function createMultiCoordinator(o:CoordinatorOptions){
  const {store,github,sessions,cd,readPolicy,promote}=o,now=o.now??Date.now,ttl=o.ttl??600000;
  const initial=structuredClone(o.initial),activities=structuredClone(o.activities),order=[...o.order],policy=structuredClone(o.policy);
  let state=initial,started=false,stopping=false,tail:Promise<unknown>=Promise.resolve();
- const prs=new Map<string,number>(),candidates=new Map<string,PreparedCandidate>();
+ const prs=new Map<string,{number:number;headSha:string}>(),candidates=new Map<string,PreparedCandidate>();
  let waiting:'IDLE'|'WAITING_CI'|'WAITING_CD'|'WAITING_REVIEW'|'WAITING_PROMOTION'='IDLE';
  const task=(id:string)=>{const a=activities.find(x=>x.id===id);check(a,'Unknown activity');return a};
  const serial=<T>(fn:()=>Promise<T>):Promise<T>=>{const p=tail.then(fn);tail=p.catch(()=>{});return p};
@@ -60,6 +62,8 @@ export function createMultiCoordinator(o:CoordinatorOptions){
   if(next===state)return;
   check(await store.compareAndSwap(state,next),'Concurrent execution update');state=next;
  }
+ async function begin(intent:MultiRemoteIntent){await fence();await save(beginRemote(state,intent,now()));await fence();}
+ async function confirm(key:string,result:MultiRemoteResult){await fence();await save(confirmRemote(state,key,result,now()));}
  function revoke(){stopping=true;sessions.stop();cd.stop()}
  async function persistStop(){
   // Reload authoritative state: CAS may have committed before a lost response.
@@ -73,7 +77,11 @@ export function createMultiCoordinator(o:CoordinatorOptions){
  async function start(){
   return serial(()=>guarded(async()=>{
    check(!started&&!stopping&&state.version===0,'Start unavailable');
-   await fence();await github.createIntegration(state,fence);await fence();started=true;
+   const key=remoteKey('INTEGRATION_REF',state.executionId);
+   await begin({kind:'INTEGRATION_REF',key,branch:integrationBranch(state.projectId),baseSha:state.integrationSha});
+   const r=await github.createIntegration(state,fence);
+   check(r.branch===integrationBranch(state.projectId),'Wrong integration ref');
+   await confirm(key,{sha:r.sha});started=true;
   }));
  }
  async function dispatchReady(){
@@ -82,7 +90,10 @@ export function createMultiCoordinator(o:CoordinatorOptions){
    const r=reserveReady(state,state.version,{activities,order,agents:slots()},now(),ttl);
    await save(r.snapshot);
    for(const l of r.leases){
-    await fence();await github.createActivity(state,l,fence);await fence();
+    const key=remoteKey('ACTIVITY_REF',l.leaseId);
+    await begin({kind:'ACTIVITY_REF',key,leaseId:l.leaseId,activityId:l.activityId,branch:l.branch,baseSha:l.baseSha});
+    const r=await github.createActivity(state,l,fence);check(r.branch===l.branch,'Wrong activity ref');
+    await confirm(key,{sha:r.sha});
     await sessions.attach(l.agentId,context(l));await fence();
    }
    return r.leases.map(l=>({activityId:l.activityId,agentId:l.agentId,branch:l.branch}));
@@ -105,10 +116,12 @@ export function createMultiCoordinator(o:CoordinatorOptions){
    // Development remains concurrent; PR creation and integration are serialized.
    for(const l of [...state.leases]){
     if(state.records.find(r=>r.activityId===l.activityId)?.phase!=='DEVELOPING')continue;
-    if(!await github.activityReady(state,l,task(l.activityId)))continue;
-    await fence();
-    const pr=await github.openPullRequest(state,l,task(l.activityId),fence);
-    prs.set(l.leaseId,pr.number);
+    const head=await github.activityReady(state,l,task(l.activityId));if(!head)continue;
+    const key=remoteKey('PR_OPEN',l.leaseId);
+    await begin({kind:'PR_OPEN',key,leaseId:l.leaseId,activityId:l.activityId,branch:l.branch,baseSha:state.integrationSha,headSha:head});
+    const pr=await github.openPullRequest(state,l,task(l.activityId),fence,head);
+    await confirm(key,{sha:pr.baseSha,headSha:pr.headSha,prNumber:pr.number});
+    prs.set(l.leaseId,{number:pr.number,headSha:pr.headSha});
     await save(advanceLease(state,state.version,l.leaseId,l.agentId,'PR_OPEN',now()));
    }
    let l=state.leases.find(x=>state.records.some(r=>r.activityId===x.activityId&&r.phase==='INTEGRATING'));
@@ -118,7 +131,11 @@ export function createMultiCoordinator(o:CoordinatorOptions){
     await save(advanceLease(state,state.version,l.leaseId,l.agentId,'VERIFYING',now()));
     await save(advanceLease(state,state.version,l.leaseId,l.agentId,'INTEGRATING',now()));
     const pr=prs.get(l.leaseId);check(pr,'Missing PR observation');
-    candidates.set(l.leaseId,await github.prepareCandidate(state,l,task(l.activityId),pr,fence));
+    const branch=candidateBranch(state.projectId,l,state.integrationSha,pr.headSha),key=remoteKey('CANDIDATE',l.leaseId);
+    await begin({kind:'CANDIDATE',key,leaseId:l.leaseId,activityId:l.activityId,branch,baseSha:state.integrationSha,headSha:pr.headSha,prNumber:pr.number});
+    const p=await github.prepareCandidate(state,l,task(l.activityId),pr.number,fence,pr.headSha);
+    check(p.branch===branch&&p.integrationBase===state.integrationSha&&p.activityHead===pr.headSha&&p.prNumber===pr.number,'Candidate identity mismatch');
+    await confirm(key,{sha:p.sha});candidates.set(l.leaseId,p);
    }
    const p=candidates.get(l.leaseId);check(p,'Candidate not recorded; reconcile');
    const result=await github.observeCandidate(state,l,task(l.activityId),p,readPolicy);
@@ -133,9 +150,10 @@ export function createMultiCoordinator(o:CoordinatorOptions){
    const evidence:CandidateObservation={...observed,localCd:local.evidence};
    verifyIntegrationCandidate(state,l,task(l.activityId),policy,evidence);
    if(!promote){waiting='WAITING_PROMOTION';return status()}
-   await fence();
+   const key=remoteKey('PROMOTION',l.leaseId);
+   await begin({kind:'PROMOTION',key,leaseId:l.leaseId,activityId:l.activityId,branch:p.branch,baseSha:p.integrationBase,headSha:p.activityHead,prNumber:p.prNumber,candidateSha:p.sha,ciRunId:observed.ci.id,localCd:local.evidence});
    const sha=await promote(evidence,fence);
-   await fence();
+   await confirm(key,{sha});
    const consumed=cd.consume(job);check(isDeepStrictEqual(consumed,local.evidence),'Candidate CD evidence changed');
    await save(recordIntegrated(state,state.version,l.leaseId,l.agentId,task(l.activityId),policy,evidence,sha,now()));
    await sessions.complete(l.agentId,l.leaseId);
@@ -145,7 +163,7 @@ export function createMultiCoordinator(o:CoordinatorOptions){
  }
  function status(){
   const schedule=scheduleMultiAgent({activities,order,agents:slots(),records:state.records,maxConcurrent:state.maxConcurrent});
-  return {snapshot:structuredClone(state),waiting,eligible:stopping?[]:schedule.assignments,blocked:schedule.waiting,completed:schedule.completed};
+  return {snapshot:structuredClone(state),waiting,eligible:stopping?[]:schedule.assignments,blocked:schedule.waiting,completed:schedule.completed,pendingRemote:pendingRemoteOperations(state).map(e=>structuredClone(e.operation))};
  }
  function stop(){revoke();return serial(persistStop)}
  return {start,dispatchReady,claim,tick,status,stop};

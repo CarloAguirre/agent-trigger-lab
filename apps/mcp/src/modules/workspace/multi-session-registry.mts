@@ -85,5 +85,6 @@ export function createMultiSessionRegistry({now=Date.now,maxConcurrent=2,heartbe
  }
  function stop(){closed=true;for(const s of sessions.values())revoke(s)}
  function status(){expire();return [...sessions.values()].map(s=>({sessionId:s.id,agentId:s.binding.agentId,provider:s.binding.provider,phase:s.phase,panelReady:s.phase==='BOUND'&&s.panelReady,activityId:s.pending?.context.activity.id??null}))}
- return {issue,bind,attach,heartbeat,claim,complete,expire,stop,status};
+ function stopFromPanel(id:string,viewKey:unknown){session(id,viewKey,'view');stop();return {dispatchRevoked:true}}
+ return {issue,bind,attach,heartbeat,claim,complete,expire,stop,status,stopFromPanel};
 }

@@ -19,8 +19,8 @@ test('Actual MCP HTTP composition isolates two sessions and authenticates local 
  const rpc=async(method,params={})=>(await (await fetch('http://127.0.0.1:'+mcp.address().port+'/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})})).json());
  const call=async(name,args)=>(await rpc('tools/call',{name,arguments:args})).result;
  const local=async(data,key=bridgeKey,extra={})=>{const r=await fetch('http://127.0.0.1:'+admin.address().port+'/multi-agent-v90',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key,...extra},body:JSON.stringify(data)});return {status:r.status,body:await r.json()}};
- assert.deepEqual((await rpc('tools/list')).result.tools.map(x=>x.name),['bind_multi_agent_v90','get_multi_agent_activity_v90','get_multi_agent_status_v90']);
- assert.deepEqual((await rpc('resources/list')).result.resources,[]);
+ assert.deepEqual((await rpc('tools/list')).result.tools.map(x=>x.name),['bind_multi_agent_v90','get_multi_agent_activity_v90','get_multi_agent_status_v90','stop_multi_agent_v90']);
+ const resources=(await rpc('resources/list')).result.resources;assert.equal(resources.length,1);assert.match((await rpc('resources/read',{uri:resources[0].uri})).result.contents[0].text,/ui\/message/);
  assert.ok((await rpc('tools/call',{name:'start_unified_execution_v81',arguments:{}})).error);
  const supervisor=createMultiMcpClient(bridgeKey,fetch,admin.address().port);
  const a=binding('agent-a'),b=binding('agent-b','claude');

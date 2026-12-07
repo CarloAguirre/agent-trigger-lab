@@ -2,15 +2,17 @@ import {validMultiBinding,validMultiAuthorizedActivity,type MultiAuthorizedActiv
 import {createMultiSessionRegistry} from './multi-session-registry.mjs';
 import {exact,hex,digest,matchesTicket} from '../../shared/security/tickets.mjs';
 import {result,toolText,toolUnavailable,error,type RpcReply} from '../../protocol/reply.mjs';
+export const multiAgentUri='ui://widget/acc-multi-agent-v90-r1.html';
 const idSchema={type:'string',pattern:'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'};
 const secretSchema={type:'string',pattern:'^[a-f0-9]{64}$'};
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
 const schema=(key:string)=>({type:'object',properties:{sessionId:idSchema,[key]:secretSchema},required:['sessionId',key],additionalProperties:false});
 const stateful={readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:false};
 export const multiAgentCatalog=[
- {name:'bind_multi_agent_v90',title:'Vincular agente ACC v9',description:'Consume una autorización individual emitida por el supervisor local. No inicia trabajo ni devuelve la actividad. Conserva modelKey únicamente como argumento de las herramientas siguientes, nunca en texto visible.',inputSchema:schema('bootstrap'),annotations:stateful,_meta:{ui:{visibility:['model']}}},
+ {name:'bind_multi_agent_v90',title:'Vincular agente ACC v9',description:'Consume una autorización individual emitida por el supervisor local. No inicia trabajo ni devuelve la actividad. Conserva modelKey únicamente como argumento de las herramientas siguientes, nunca en texto visible.',inputSchema:schema('bootstrap'),annotations:stateful,_meta:{ui:{visibility:['model'],resourceUri:multiAgentUri},'openai/outputTemplate':multiAgentUri}},
  {name:'get_multi_agent_activity_v90',title:'Recuperar actividad individual autorizada',description:'Entrega una sola actividad reservada para esta sesión, después de confirmar su reclamación persistente. Ejecuta únicamente el commit autorizado, respeta el SHA base, rama y archivos exactos. No crees ni integres PR, no despliegues, no reintentes errores ambiguos. Si no hay actividad conserva la sesión.',inputSchema:schema('modelKey'),annotations:stateful,_meta:{ui:{visibility:['model']}}},
- {name:'get_multi_agent_status_v90',title:'Estado individual del agente ACC',description:'Consulta el estado de la sesión vinculada, sin entregar contexto de código. Herramienta del panel.',inputSchema:schema('viewKey'),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:true},_meta:{ui:{visibility:['app']},'openai/widgetAccessible':true}}
+ {name:'get_multi_agent_status_v90',title:'Estado individual del agente ACC',description:'Consulta el estado de la sesión vinculada, sin entregar contexto de código. Herramienta del panel.',inputSchema:schema('viewKey'),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:true},_meta:{ui:{visibility:['app']},'openai/widgetAccessible':true}},
+ {name:'stop_multi_agent_v90',title:'Revocar despacho multiagente',description:'Detiene nuevas entregas en todas las sesiones del run. ACC reconciliará las operaciones ya autorizadas; no revierte commits.',inputSchema:schema('viewKey'),annotations:stateful,_meta:{ui:{visibility:['app']},'openai/widgetAccessible':true}}
 ];
 export interface MultiAgentMcpOptions {
  bridgeKey:string;
@@ -40,6 +42,7 @@ export function createMultiAgentTools(options:MultiAgentMcpOptions){
    if(name==='get_multi_agent_status_v90'&&exact(args,['sessionId','viewKey'])&&uuid(args.sessionId)&&hex(args.viewKey)){
     return toolText('Estado de sesión individual.',registry.heartbeat(args.sessionId,args.viewKey));
    }
+   if(name==='stop_multi_agent_v90'&&exact(args,['sessionId','viewKey'])&&uuid(args.sessionId)&&hex(args.viewKey))return toolText('Despacho revocado. Consulta ACC para confirmar la detención persistente.',registry.stopFromPanel(args.sessionId,args.viewKey));
    if(!multiAgentCatalog.some(t=>t.name===name))return error(-32602,'Unknown tool');
    return toolUnavailable('Multi-agent session unavailable');
   }catch{return toolUnavailable('Multi-agent session unavailable; do not retry an uncertain claim.')}

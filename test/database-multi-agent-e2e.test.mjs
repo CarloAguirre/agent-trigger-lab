@@ -156,6 +156,8 @@ test('Full v9 runtime: PostgreSQL CAS, two MCP sessions, native PR gates, depend
   agents.push({sessionId:l.sessionId,dispatchKey:r._meta.multiAgentView.dispatchKey,viewKey:r._meta.multiAgentView.viewKey});
  }
  const heartbeat=async a=>(await call('get_multi_agent_status_v90',{sessionId:a.sessionId,viewKey:a.viewKey})).structuredContent;
+ await Promise.all(agents.map(heartbeat));await runtime.step();assert.equal(fixture.writes.length,0);
+ for(const a of agents){const checked=await call('dispatch_multi_agent_activity_v90',{sessionId:a.sessionId,dispatchKey:a.dispatchKey,leaseId:a.sessionId});assert.equal(checked.structuredContent.phase,'PREFLIGHT_OK')}
  await heartbeat(agents[0]);await runtime.step();assert.equal(fixture.writes.length,0);
  await heartbeat(agents[1]);await runtime.step();
  assert.equal((await store.read(id)).leases.length,2);assert.equal(fixture.writes.filter(x=>x.kind==='ref').length,3);

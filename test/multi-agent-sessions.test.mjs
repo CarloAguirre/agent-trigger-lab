@@ -12,6 +12,7 @@ function fixture(){
  let now=1000;const registry=createMultiSessionRegistry({now:()=>now,heartbeatMs:5000});
  const a=binding('a'),b=binding('b','claude'),ia=registry.issue(a,60000),ib=registry.issue(b,60000);
  const sa=registry.bind(ia.sessionId,ia.bootstrap),sb=registry.bind(ib.sessionId,ib.bootstrap);
+ for(const s of [sa,sb]){registry.probeDispatch(s.sessionId,s.dispatchKey);registry.heartbeat(s.sessionId,s.viewKey)}
  const ca=context(a,'api'),cb=context(b,'web');registry.attach(sa.sessionId,ca);registry.attach(sb.sessionId,cb);
  return {registry,sa,sb,ca,cb,ia,ib,setNow:n=>{now=n}};
 }
@@ -48,7 +49,7 @@ test('Lost heartbeat or ambiguous durable claim fences all sessions, including i
 });
 test('Panel heartbeat advertises each reserved lease only once, without exposing credentials',()=>{
  const {registry:r,sa:a,ca}=fixture();
- assert.equal(r.status()[0].panelReady,false);
+ assert.equal(r.status()[0].panelReady,true);
  const first=r.heartbeat(a.sessionId,a.viewKey);assert.equal(first.dispatchLeaseId,ca.lease.leaseId);
  assert.equal(r.status()[0].panelReady,true);assert.equal(r.heartbeat(a.sessionId,a.viewKey).dispatchLeaseId,null);
  assert.ok(!JSON.stringify(first).includes(a.dispatchKey));assert.ok(!JSON.stringify(first).includes(a.viewKey));
@@ -72,4 +73,16 @@ test('Trusted completion can release a claimed lease after model deadline withou
  for(const now of [5000,9000,13000,17000,21000]){f.setNow(now);r.heartbeat(f.sa.sessionId,f.sa.viewKey);r.heartbeat(f.sb.sessionId,f.sb.viewKey)}
  await assert.rejects(()=>r.claim(f.sb.sessionId,f.sb.dispatchKey,f.cb.lease.leaseId,async()=>true));
  r.complete(f.sa.sessionId,f.ca.lease.leaseId);assert.equal(r.heartbeat(f.sa.sessionId,f.sa.viewKey).phase,'IDLE');
+});
+
+test('A legacy heartbeat does not permit attachment: only the private dispatch preflight followed by a heartbeat does',()=>{
+ const r=createMultiSessionRegistry({now:()=>1000}),b=binding('a'),i=r.issue(b,60000),s=r.bind(i.sessionId,i.bootstrap),c=context(b,'api');
+ assert.equal(r.heartbeat(s.sessionId,s.viewKey).phase,'IDLE');assert.equal(r.status()[0].panelReady,false);
+ assert.throws(()=>r.attach(s.sessionId,c),/ATTACH_PANEL_NOT_READY/);
+ assert.throws(()=>r.probeDispatch(s.sessionId,s.viewKey),/SESSION_CREDENTIAL_INVALID/);
+ assert.deepEqual(r.probeDispatch(s.sessionId,s.dispatchKey),{deliveryProtocol:1,sessionId:s.sessionId,phase:'PREFLIGHT_OK'});
+ assert.equal(r.status()[0].panelReady,false);assert.throws(()=>r.attach(s.sessionId,c));
+ assert.equal(r.heartbeat(s.sessionId,s.viewKey).phase,'IDLE');assert.equal(r.status()[0].panelReady,true);
+ r.attach(s.sessionId,c);assert.throws(()=>r.probeDispatch(s.sessionId,s.dispatchKey),/PREFLIGHT_NOT_IDLE/);
+ assert.equal(r.heartbeat(s.sessionId,s.viewKey).dispatchLeaseId,c.lease.leaseId);
 });

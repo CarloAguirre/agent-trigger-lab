@@ -31,7 +31,7 @@ export function createMultiLocalHandler(security:LocalSecurityPolicy,runtime:Ret
     if(action==='stop'&&exact(data,[])){reply(res,200,await runtime.stop(id));return}
     if(action==='accept-human'&&exact(data,['proposalHash','activityId','evidence'])&&multiSecret(data.proposalHash)&&typeof data.activityId==='string'&&data.activityId.length>0&&data.activityId.length<=240&&typeof data.evidence==='string'&&data.evidence.length>0&&data.evidence.length<=2000){reply(res,200,await runtime.acceptHuman(id,data.proposalHash,data.activityId,data.evidence));return}
     reply(res,400,{error:'Invalid request'});
-   }catch{reply(res,409,{error:'Multi-agent operation unavailable. Review local state; do not retry an uncertain action.'})}
+   }catch(e){reply(res,409,{error:e instanceof Error&&e.message==='Reviewed activity cannot be delivered by the panel'?'Una actividad aprobada no cumple el contrato de entrega del panel. Revisa alcance, criterios, principios y tamaño antes de Play.':'Multi-agent operation unavailable. Review local state; do not retry an uncertain action.'})}
   })();return true;
  };
 }

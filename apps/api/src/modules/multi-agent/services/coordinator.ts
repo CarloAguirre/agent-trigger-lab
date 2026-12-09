@@ -45,6 +45,13 @@ export interface CoordinatorOptions {
  assertOwned?:()=>void;
 }
 function check(condition:unknown,message:string):asserts condition{if(!condition)throw Error(message)}
+// Report only fixed, allowlisted internal messages. GitHub CLI errors can
+// contain arguments, URLs or credentials; never return or log their raw text.
+const safeReasons=new Set(['Agent session revoked or changed','Agent session regressed','Agent session inventory changed','Agent attachment unavailable','MCP multi-agent unavailable','Base or CI changed','Integration base changed; reconcile','Branch creation not confirmed; reconcile','Branch changed; reconcile','Unexpected Git ref','Invalid GitHub response','Concurrent execution update','Durable execution changed','Execution fenced or expired','Execution authorization expired','Execution fenced','Lease not authorized','Claim scope mismatch','Candidate CD failed or unavailable','Merged CD failed or unavailable','PR policy blocked','Panel preflight deadline expired','Run stopped or expired','Invalid event time','Reviewed project revision changed','Invalid persisted lease','Invalid multi-agent transition identity','Invalid remote journal append','Remote operation unresolved','Verification budget expired: PRE_CI','Verification budget expired: PRE_CD','Verification budget expired: POST_CI','Verification budget expired: POST_CD']);
+export function safeMultiFailure(stage:string,e:unknown,at:number){
+ const reason=e instanceof Error&&safeReasons.has(e.message)?e.message:e instanceof Error&&(e.name==='TimeoutError'||e.name==='AbortError')?'LOCAL_TIMEOUT':'UNCLASSIFIED_FAILURE';
+ return {stage,reason,at};
+}
 /** Experimental coordinator. Caller must hold ACC exclusive runtime ownership,
  * supply the current reviewed plan and initialize its durable state first.
  * No automatic recovery of in-flight GitHub operations or live capabilities.
@@ -57,6 +64,8 @@ export function createMultiCoordinator(o:CoordinatorOptions){
  check((verificationTtl===undefined||Number.isSafeInteger(verificationTtl)&&verificationTtl>0&&verificationTtl<=MAX_VERIFICATION_MS)&&[ciTtl,cdTtl].every(v=>Number.isSafeInteger(v)&&v>0&&v<=MAX_STAGE_MS),'Invalid phase budgets');
  let state=initial,started=false,stopping=false,tail:Promise<unknown>=Promise.resolve();
  let revocation:Promise<boolean>|undefined,sessionRevocationConfirmed:boolean|null=null;
+ let stage='INITIALIZE',failure:ReturnType<typeof safeMultiFailure>|null=null;
+ function remember(e:unknown){if(!failure){failure=safeMultiFailure(stage,e,now());console.warn('[ACC v9] '+failure.stage+': '+failure.reason)}}
  const prs=new Map<string,{number:number;headSha:string}>(),candidates=new Map<string,PreparedCandidate>();
  type Stage='PRE_CI'|'PRE_CD'|'POST_CI'|'POST_CD';
  const clocks=new Map<string,number>();
@@ -98,14 +107,15 @@ export function createMultiCoordinator(o:CoordinatorOptions){
   if(!latest||latest.executionId!==initial.executionId||latest.proposalHash!==initial.proposalHash)throw Error('Execution ownership changed');
   state=latest;if(state.phase==='RUNNING')await save(fenceExecution(state,state.version,now(),true));
  }
- async function guarded<T>(fn:()=>Promise<T>){
-  try{return await fn()}catch(e){const stopped=revoke();try{await persistStop()}finally{await stopped}throw e}
+ async function guarded<T>(operation:string,fn:()=>Promise<T>){
+  stage=operation;
+  try{return await fn()}catch(e){remember(e);const stopped=revoke();try{await persistStop()}finally{await stopped}throw e}
  }
  async function start(){
-  return serial(()=>guarded(async()=>{
+  return serial(()=>guarded('START',async()=>{
    check(!started&&!stopping&&state.version===0,'Start unavailable');
-   await sessions.refresh?.();
-   const key=remoteKey('INTEGRATION_REF',state.executionId);
+   stage='START_SESSION_CHECK';await sessions.refresh?.();
+   stage='CREATE_INTEGRATION_REF';const key=remoteKey('INTEGRATION_REF',state.executionId);
    await begin({kind:'INTEGRATION_REF',key,branch:integrationBranch(state.projectId),baseSha:state.integrationSha});
    const r=await github.createIntegration(state,fence);
    check(r.branch===integrationBranch(state.projectId),'Wrong integration ref');
@@ -117,32 +127,37 @@ export function createMultiCoordinator(o:CoordinatorOptions){
   if(scheduleMultiAgent({...input,records:state.records,maxConcurrent:state.maxConcurrent}).completed){await save(finishMultiExecution(state,state.version,input,now()));await revoke();}
  }
  async function dispatchReady(){
-  return serial(()=>guarded(async()=>{
+  return serial(()=>guarded('DISPATCH',async()=>{
    check(started,'Coordinator not started');await fence();
-   await sessions.refresh?.();await fence();
-   if(quarantinedNativeMerge(state))return [];
+   stage='DISPATCH_SESSION_CHECK';await sessions.refresh?.();await fence();
+   // No GitHub calls may queue ahead of a published but unclaimed lease.
+   if(quarantinedNativeMerge(state)||state.records.some(r=>r.phase==='RESERVED'))return [];
+   stage='RESERVE_ACTIVITIES';
    const at=now(),duration=Math.min(ttl,o.deadline===undefined?ttl:o.deadline-at);
    const r=reserveReady(state,state.version,{activities,order,agents:slots()},at,duration);
    await save(r.snapshot);
+   // Prepare and confirm every ref before publishing any work. The only
+   // remaining serial work after the first attach is bounded local I/O.
    for(const l of r.leases){
-    const key=remoteKey('ACTIVITY_REF',l.leaseId);
+    stage='CREATE_ACTIVITY_REF';const key=remoteKey('ACTIVITY_REF',l.leaseId);
     await begin({kind:'ACTIVITY_REF',key,leaseId:l.leaseId,activityId:l.activityId,branch:l.branch,baseSha:l.baseSha});
     const r=await github.createActivity(state,l,fence);check(r.branch===l.branch,'Wrong activity ref');
-    await confirm(key,{sha:r.sha});
-    await sessions.attach(l.agentId,context(l));await fence();
+    stage='CONFIRM_ACTIVITY_REF';await confirm(key,{sha:r.sha});
    }
+   for(const l of r.leases){stage='ATTACH_ACTIVITY';await sessions.attach(l.agentId,context(l));await fence();}
    return r.leases.map(l=>({activityId:l.activityId,agentId:l.agentId,branch:l.branch}));
   }));
  }
  async function claim(c:MultiAuthorizedActivity){
   return serial(async()=>{
+   stage='CLAIM_ACTIVITY';
    try{
     check(started,'Coordinator not started');await fence();
     const l=state.leases.find(x=>x.leaseId===c.lease.leaseId);
     check(l&&isDeepStrictEqual(context(l),c),'Claim scope mismatch');
     await save(advanceLease(state,state.version,l.leaseId,l.agentId,'DEVELOPING',now()));
     await fence();return true;
-   }catch{const stopped=revoke();try{await persistStop()}finally{await stopped}return false}
+   }catch(e){remember(e);const stopped=revoke();try{await persistStop()}finally{await stopped}return false}
   });
  }
  async function afterIntegration(l:MultiLease){
@@ -172,10 +187,13 @@ export function createMultiCoordinator(o:CoordinatorOptions){
   await save(next);return afterIntegration(l);
  }
  async function tick(){
-  return serial(()=>guarded(async()=>{
+  return serial(()=>guarded('TICK',async()=>{
    check(started,'Coordinator not started');await fence();
-   await sessions.refresh?.();await fence();
-   const quarantine=quarantinedNativeMerge(state);if(quarantine)return verifyQuarantine(quarantine);
+   stage='TICK_SESSION_CHECK';await sessions.refresh?.();await fence();
+   // Claims share the serial CAS lane; never start slow GitHub I/O while
+   // an announced lease is waiting for its durable claim.
+   if(state.records.some(r=>r.phase==='RESERVED'))return status();
+   stage='VERIFY_AND_INTEGRATE';const quarantine=quarantinedNativeMerge(state);if(quarantine)return verifyQuarantine(quarantine);
    // Development remains concurrent; PR creation and integration are serialized.
    for(const l of [...state.leases]){
     if(state.records.find(r=>r.activityId===l.activityId)?.phase!=='DEVELOPING')continue;
@@ -236,7 +254,7 @@ export function createMultiCoordinator(o:CoordinatorOptions){
  }
  function status(){
   const schedule=scheduleMultiAgent({activities,order,agents:slots(),records:state.records,maxConcurrent:state.maxConcurrent});
-  return {snapshot:structuredClone(state),waiting,eligible:stopping||quarantinedNativeMerge(state)?[]:schedule.assignments,blocked:schedule.waiting,completed:schedule.completed,sessionRevocationConfirmed,pendingRemote:pendingRemoteOperations(state).map(e=>structuredClone(e.operation))};
+  return {snapshot:structuredClone(state),waiting,eligible:stopping||quarantinedNativeMerge(state)?[]:schedule.assignments,blocked:schedule.waiting,completed:schedule.completed,failure,sessionRevocationConfirmed,pendingRemote:pendingRemoteOperations(state).map(e=>structuredClone(e.operation))};
  }
  /** Internal supervisor-only method; not an MCP tool. */
  async function acceptHuman(activityId:string,evidence:string){

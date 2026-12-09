@@ -35,6 +35,14 @@ test('Actual MCP HTTP composition isolates two sessions and authenticates local 
  assert.equal(sa.structuredContent.modelKey,undefined);assert.ok(!JSON.stringify(sa.structuredContent).includes(ka));
  assert.notEqual(ka,kb);assert.ok(!JSON.stringify(sa.structuredContent).includes(va));assert.ok(!JSON.stringify(sa).includes(bridgeKey));
  const ca=context(a,'api'),cb=context(b,'web');
+ assert.equal((await call('get_multi_agent_status_v90',{sessionId:ia.sessionId,viewKey:va})).structuredContent.phase,'IDLE');
+ assert.equal((await supervisor.status())[0].panelReady,false);
+ assert.equal((await local({action:'attach',sessionId:ia.sessionId,context:ca})).status,400);
+ for(const [sessionId,dispatchKey,viewKey] of [[ia.sessionId,ka,va],[ib.sessionId,kb,vb]]){
+  const checked=await call('dispatch_multi_agent_activity_v90',{sessionId,dispatchKey,leaseId:sessionId});
+  assert.deepEqual(checked.structuredContent,{deliveryProtocol:1,sessionId,phase:'PREFLIGHT_OK'});assert.equal(claims.length,0);
+  await call('get_multi_agent_status_v90',{sessionId,viewKey});
+ }
  assert.equal((await local({action:'attach',sessionId:ia.sessionId,context:cb})).status,400);
  await supervisor.attach(ia.sessionId,ca);await supervisor.attach(ib.sessionId,cb);
  assert.equal(await createMultiClaimClient('0'.repeat(64),fetch,port)(ca),false);

@@ -16,8 +16,12 @@ function harness(){
 const ready={sessionId:id,agentId:'agent-1',phase:'READY',activityId:'api',dispatchLeaseId:lease};
 const projectId='12345678-1234-1234-1234-123456789abe';
 const claimed={deliveryProtocol:1,sessionId:id,phase:'CLAIMED',activity:{projectId,repository:'Example/sandbox',agentId:'agent-1',provider:'chatgpt',lease:{leaseId:lease,agentId:'agent-1',activityId:'api',branch:'experiment/activity-'+projectId+'/abc/1',baseSha:'c'.repeat(40),expiresAt:Date.now()+600000},activity:{id:'api',mode:'AGENT',paths:['src/api.ts'],objective:'API',acceptance:['CI'],validation:'CI',principles:['prove-it-works'],blockers:[]}}};
+function preflight(h){
+ const call=h.posted.at(-1);assert.equal(call.params.name,'dispatch_multi_agent_activity_v90');assert.deepEqual(call.params.arguments,{sessionId:id,dispatchKey,leaseId:id});
+ h.send({id:call.id,result:{structuredContent:{deliveryProtocol:1,sessionId:id,phase:'PREFLIGHT_OK'}}});h.advance(3000);
+}
 function start(h){
- h.send({id:1,result:{}});h.send({method:'ui/notifications/tool-result',params:{_meta:meta,structuredContent:output}});h.advance(3000);
+ h.send({id:1,result:{}});h.send({method:'ui/notifications/tool-result',params:{_meta:meta,structuredContent:output}});h.advance(3000);preflight(h);
  h.send({id:h.posted.at(-1).id,result:{structuredContent:ready}});return h.posted.at(-1);
 }
 function deliver(h,payload=claimed){
@@ -27,7 +31,7 @@ function deliver(h,payload=claimed){
 test('Panel hydrates split private metadata, claims durably before sending a scoped message, and never includes credentials',()=>{
  const h=harness();h.send({id:1,result:{}});h.handlers['openai:set_globals']({detail:{globals:{toolResponseMetadata:meta}}});h.advance(3000);
  assert.ok(!h.posted.some(m=>m.method==='tools/call'));
- h.handlers['openai:set_globals']({detail:{globals:{toolOutput:output}}});h.advance(3000);
+ h.handlers['openai:set_globals']({detail:{globals:{toolOutput:output}}});h.advance(3000);preflight(h);
  assert.deepEqual(h.posted.at(-1).params.arguments,{sessionId:id,viewKey});
  h.send({id:h.posted.at(-1).id,result:{structuredContent:ready}});
  assert.deepEqual(h.posted.at(-1).params.arguments,{sessionId:id,dispatchKey,leaseId:lease});
@@ -55,10 +59,22 @@ test('Wrong lease, agent, expiry, missing result or protocol prevents message an
 test('Missing durable claim acknowledgement fences without delivering work or retrying',()=>{
  const h=harness();start(h);h.advance(30000);const stop=h.posted.at(-1);assert.equal(stop.params.name,'stop_multi_agent_v90');
  h.send({id:stop.id,result:{structuredContent:{dispatchRevoked:true}}});assert.match(h.elements.status.textContent,/CLAIM_TIMEOUT/);
- assert.ok(!h.posted.some(m=>m.method==='ui/message'));assert.equal(h.posted.filter(m=>m.params?.name==='dispatch_multi_agent_activity_v90').length,1);
+ assert.ok(!h.posted.some(m=>m.method==='ui/message'));assert.equal(h.posted.filter(m=>m.params?.name==='dispatch_multi_agent_activity_v90'&&m.params.arguments.leaseId!==id).length,1);
 });
 test('Missing continuation acknowledgement still fences after 30 seconds and retains cause',()=>{
  const h=harness();start(h);deliver(h);h.advance(15000);assert.equal(h.posted.at(-1).method,'ui/message');
  h.advance(30000);const stop=h.posted.at(-1);assert.equal(stop.params.name,'stop_multi_agent_v90');
  h.send({id:stop.id,result:{structuredContent:{dispatchRevoked:true}}});assert.match(h.elements.status.textContent,/CONTINUATION_TIMEOUT/);assert.equal(h.posted.filter(m=>m.method==='ui/message').length,1);
+});
+
+test('Missing or rejected dispatch preflight cannot begin polling or authorize work',()=>{
+ for(const reply of [{error:{code:-32601}},{result:{structuredContent:{deliveryProtocol:0,sessionId:id,phase:'PREFLIGHT_OK'}}},null]){
+  const h=harness();h.send({id:1,result:{}});h.send({method:'ui/notifications/tool-result',params:{_meta:meta,structuredContent:output}});h.advance(3000);
+  const req=h.posted.at(-1);assert.equal(req.params.arguments.leaseId,id);
+  if(reply)h.send({id:req.id,...reply});else h.advance(12000);
+  const stop=h.posted.at(-1);assert.equal(stop.params.name,'stop_multi_agent_v90');
+  h.send({id:stop.id,result:{structuredContent:{dispatchRevoked:true}}});
+  assert.match(h.elements.status.textContent,/PREFLIGHT_/);assert.equal(h.timers.size,0);
+  assert.ok(!h.posted.some(m=>m.method==='ui/message'||m.params?.name==='get_multi_agent_status_v90'));
+ }
 });

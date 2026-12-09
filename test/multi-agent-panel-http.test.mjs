@@ -46,12 +46,14 @@ test('Two actual panel resources dispatch only their own persisted task over HTT
  assert.equal(catalog.find(x=>x.name==='dispatch_multi_agent_activity_v90')._meta.ui.visibility[0],'app');
  assert.ok(!catalog.some(x=>x.name==='get_multi_agent_activity_v90'));
  const uri=catalog.find(x=>x.name==='bind_multi_agent_v90')._meta.ui.resourceUri;
- assert.equal(uri,'ui://widget/acc-multi-agent-v90-r3.html');
+ assert.equal(uri,'ui://widget/acc-multi-agent-v90-r4.html');
  const canonical=(await rpc('resources/read',{uri})).contents[0];
  assert.equal(canonical.uri,uri);
  const staleUri='ui://widget/acc-multi-agent-v90-r2.html';
  const stale=(await rpc('resources/read',{uri:staleUri,_meta:{'openai/userLocation':{city:'Example',country:'CL'}}})).contents[0];
  assert.deepEqual(stale,{...canonical,uri:staleUri});
+ const previousUri='ui://widget/acc-multi-agent-v90-r3.html';
+ assert.deepEqual((await rpc('resources/read',{uri:previousUri})).contents[0],{...canonical,uri:previousUri});
  const oldestUri='ui://widget/acc-multi-agent-v90-r1.html';
  assert.deepEqual((await rpc('resources/read',{uri:oldestUri})).contents[0],{...canonical,uri:oldestUri});
  const resources=(await rpc('resources/list')).resources;
@@ -68,6 +70,8 @@ test('Two actual panel resources dispatch only their own persisted task over HTT
  };
  async function announced(h){h.advance(3000);await hostTool(h);assert.equal(h.last().params.name,'dispatch_multi_agent_activity_v90')}
  const ca=task('a','api'),cb=task('b','web');
+ await Promise.all(panels.map(async h=>{h.advance(3000);const p=await hostTool(h);assert.equal(p.structuredContent.phase,'PREFLIGHT_OK')}));
+ assert.ok((await supervisor.status()).every(s=>!s.panelReady));assert.equal(confirmed.length,0);
  await Promise.all(panels.map(async h=>{h.advance(3000);await hostTool(h)}));
  await supervisor.attach(grants[0].sessionId,ca);await supervisor.attach(grants[1].sessionId,cb);
  await Promise.all(panels.map(announced));
@@ -104,7 +108,7 @@ test('Historical multi-agent resources are exact read-only aliases, limited to v
  const labs=[createLab({log:()=>{},multiAgent:{bridgeKey:'c'.repeat(64),commitClaim:async()=>{throw Error('Resource read must not claim')}}}),createLab({log:()=>{}})];
  await Promise.all(labs.map(l=>listen(l.mcp)));t.after(()=>Promise.all(labs.map(l=>close(l.mcp))));
  const read=async(lab,uri)=>(await (await fetch('http://127.0.0.1:'+lab.mcp.address().port+'/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'resources/read',params:{uri}})})).json());
- for(const revision of ['r1','r2','r3']){
+ for(const revision of ['r1','r2','r3','r4']){
   const uri='ui://widget/acc-multi-agent-v90-'+revision+'.html';
   const response=await read(labs[0],uri);
   assert.equal(response.result.contents[0].uri,uri);
@@ -112,5 +116,5 @@ test('Historical multi-agent resources are exact read-only aliases, limited to v
   assert.doesNotMatch(response.result.contents[0].text,/get_multi_agent_activity_v90|modelKey/);
   assert.equal((await read(labs[1],uri)).error.message,'Unknown resource');
  }
- for(const uri of ['ui://widget/acc-multi-agent-v90-r0.html','ui://widget/acc-multi-agent-v90-r4.html','ui://widget/acc-multi-agent-v90-r2.html?other=1'])assert.equal((await read(labs[0],uri)).error.message,'Unknown resource');
+ for(const uri of ['ui://widget/acc-multi-agent-v90-r0.html','ui://widget/acc-multi-agent-v90-r5.html','ui://widget/acc-multi-agent-v90-r2.html?other=1'])assert.equal((await read(labs[0],uri)).error.message,'Unknown resource');
 });

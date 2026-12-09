@@ -13,16 +13,16 @@ const sha=v=>createHash('sha1').update(v).digest('hex');
 const task=(id,dependencies=[],mode='AGENT')=>({id,paths:mode==='AGENT'?['src/'+id+'.ts']:[],dependencies,mode,blockers:[],objective:id,acceptance:['CI'],validation:'CI',principles:['prove-it-works']});
 const activities=[task('api'),task('web'),task('tests',['api','web']),task('qa',['tests'],'EXTERNAL')];
 const caps={readRepository:true,writeRepository:true,scopedContext:true,automaticContinuation:true,heartbeat:true,stopDispatch:true};
-function fixture({canPromote=true,useNative=false,stopFails=false,timing={}}={}){
+function fixture({canPromote=true,useNative=false,stopFails=false,timing={},beforeCreateActivity=async()=>{}}={}){
  let current=initialMultiExecution(id,id,'b'.repeat(64),base,2),integration=base,now=1000,stopped=false,policy='ALLOWED',ci=true,mergedCi=true,wrongTree=false;
- const attached=new Map(),heads=new Map(),ready=new Set(),promotions=[],prepared=[];
+ const attached=new Map(),heads=new Map(),ready=new Set(),promotions=[],prepared=[],activityReads=[];
  const slots=['a','b'].map(id=>({id,provider:id==='a'?'chatgpt':'claude',state:'AVAILABLE',capabilities:caps}));
  const store={read:async()=>structuredClone(current),compareAndSwap:async(old,next)=>{if(!isDeepStrictEqual(old,current))return false;current=structuredClone(next);return true}};
  const sessions={slots:()=>slots,attach:async(a,c)=>{assert.ok(!attached.has(a));attached.set(a,c)},complete:async(a,l)=>{assert.equal(attached.get(a).lease.leaseId,l);attached.delete(a)},stop:async()=>{stopped=true;if(stopFails)throw Error('MCP offline')}};
  const github={
   createIntegration:async(s,f)=>{await f();assert.equal(s.integrationSha,integration);return {sha:integration,branch:integrationBranch(id)}},
-  createActivity:async(s,l,f)=>{await f();assert.equal(l.baseSha,integration);heads.set(l.activityId,sha(l.activityId));return {branch:l.branch,sha:l.baseSha}},
-  activityReady:async(s,l)=>ready.has(l.activityId)?heads.get(l.activityId):null,
+  createActivity:async(s,l,f)=>{await f();await beforeCreateActivity(l);assert.equal(l.baseSha,integration);heads.set(l.activityId,sha(l.activityId));return {branch:l.branch,sha:l.baseSha}},
+  activityReady:async(s,l)=>{activityReads.push(l.activityId);return ready.has(l.activityId)?heads.get(l.activityId):null},
   openPullRequest:async(s,l,a,f)=>{await f();return {number:activities.findIndex(x=>x.id===a.id)+1,headSha:heads.get(l.activityId),baseSha:integration}},
   prepareCandidate:async(s,l,a,n,f)=>{await f();const head=heads.get(l.activityId),p={branch:candidateBranch(id,l,integration,head),sha:sha(integration+head),prNumber:n,integrationBase:integration,activityHead:head};prepared.push(p);return p},
   observeCandidate:async(s,l,a,p,readPolicy)=>{
@@ -41,7 +41,7 @@ function fixture({canPromote=true,useNative=false,stopFails=false,timing={}}={})
  const coordinator=createMultiCoordinator({initial:current,activities,order:activities.map(a=>a.id),policy:{repository:repo,workflowId:5},store,github,sessions,cd,readPolicy:async()=>policy,now:()=>now,...timing,...(useNative?{native}:canPromote?{promote:async(o,f)=>{await f();assert.equal(o.integrationHead,integration);integration=o.candidate.sha;promotions.push(integration);return integration}}:{})});
  function report(status='PASS'){const {job}=local.poll(key);assert.ok(job);local.report(key,{jobId:job.jobId,commit:job.commit,status,steps:status==='PASS'?localCdSteps.map(name=>({name,exitCode:0,durationMs:1})):[{name:'fetch',exitCode:1,durationMs:1}]});return job}
  async function claimBoth(){await coordinator.start();const r=await coordinator.dispatchReady();assert.deepEqual(r.map(a=>a.activityId),['api','web']);assert.deepEqual(await Promise.all([...attached.values()].map(c=>coordinator.claim(c))),[true,true]);ready.add('api');ready.add('web')}
- return {coordinator,attached,prepared,promotions,report,claimBoth,ready,setPolicy:v=>policy=v,setCi:v=>ci=v,setMergedCi:v=>mergedCi=v,setWrongTree:v=>wrongTree=v,stopped:()=>stopped,current:()=>current,setNow:v=>{now=v;local.poll(key)}};
+ return {coordinator,attached,prepared,promotions,activityReads,report,claimBoth,ready,setPolicy:v=>policy=v,setCi:v=>ci=v,setMergedCi:v=>mergedCi=v,setWrongTree:v=>wrongTree=v,stopped:()=>stopped,current:()=>current,setNow:v=>{now=v;local.poll(key)}};
 }
 test('Two agent claims in parallel, serial combined CI/CD, exact promotion and DAG unlock',async()=>{
  const f=fixture();await f.claimBoth();const c=f.coordinator;
@@ -120,4 +120,22 @@ test('CI phase timeout fences even though the overall supervisor window remains 
  f.setCi(false);await f.coordinator.tick();f.setNow(1050);
  await assert.rejects(()=>f.coordinator.tick(),/Verification budget expired: PRE_CI/);
  assert.equal(f.current().phase,'STOPPED');assert.equal(f.promotions.length,0);
+});
+
+test('Slow second branch cannot expose the first task early or queue remote verification ahead of outstanding claims',async()=>{
+ let enter,release;const entered=new Promise(r=>enter=r),gate=new Promise(r=>release=r);
+ const f=fixture({beforeCreateActivity:async l=>{if(l.activityId==='web'){enter();await gate}}}),c=f.coordinator;
+ await c.start();const dispatch=c.dispatchReady();await entered;
+ assert.equal(f.attached.size,0);assert.equal(f.current().leases.length,2);f.setNow(16000);
+ release();await dispatch;assert.equal(f.attached.size,2);
+ const [a,b]=[...f.attached.values()];
+ assert.equal(await c.claim(a),true);f.ready.add('api');
+ await c.tick();assert.deepEqual(f.activityReads,[]);assert.deepEqual(await c.dispatchReady(),[]);
+ assert.equal(await c.claim(b),true);await c.tick();assert.deepEqual(f.activityReads,['api','web']);
+});
+test('First sanitized failure survives subsequent Stop and never includes raw transport secrets',async()=>{
+ const f=fixture({beforeCreateActivity:async()=>{throw Error('raw transport payload should never be reported')}}),c=f.coordinator;
+ await c.start();await assert.rejects(()=>c.dispatchReady());const first=c.status().failure;
+ assert.equal(first.stage,'CREATE_ACTIVITY_REF');assert.equal(first.reason,'UNCLASSIFIED_FAILURE');assert.ok(!JSON.stringify(c.status()).includes('raw transport payload'));
+ await c.stop();assert.deepEqual(c.status().failure,first);assert.equal(f.current().phase,'STOPPED');
 });

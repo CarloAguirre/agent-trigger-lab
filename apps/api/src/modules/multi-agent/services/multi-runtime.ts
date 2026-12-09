@@ -1,11 +1,11 @@
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {multiUuid,multiSecret,type MultiAuthorizedActivity,type ScopedPlannedActivity,type AgentCapabilities} from '@agent/contracts';
+import {multiUuid,multiSecret,validMultiAuthorizedActivity,type MultiAuthorizedActivity,type ScopedPlannedActivity,type AgentCapabilities} from '@agent/contracts';
 import type {CurrentProjectState} from '../../projects/repositories/current-project-state.repository.js';
 import type {PostgresMultiExecutionStore} from '../repositories/postgres-multi-execution.store.js';
-import {initialMultiExecution,fenceExecution} from '../domain/execution-state.js';
+import {initialMultiExecution,fenceExecution,activityBranch} from '../domain/execution-state.js';
 import {scheduleMultiAgent} from '../domain/scheduler.js';
-import {createMultiCoordinator,type CoordinatorOptions} from './coordinator.js';
+import {createMultiCoordinator,safeMultiFailure,type CoordinatorOptions} from './coordinator.js';
 import {createCoordinatorSessionPort} from './coordinator-sessions.js';
 import {createCandidateCdQueue} from './candidate-cd-queue.js';
 import {createGithubActivityAdapter,type GithubActivityConfig} from '../infrastructure/github-activity.js';
@@ -37,7 +37,7 @@ function check(v:unknown,m:string):asserts v{if(!v)throw Error(m)}
 export function createMultiRuntime(o:Options){
  const now=o.now??Date.now,interval=o.interval??5000;
  check(Number.isSafeInteger(interval)&&interval>=0,'Invalid polling interval');
- type Run={id:string;deadline:number;sessions:SessionPort;coordinator:Coordinator;started:boolean;halted:boolean;failure:boolean};
+ type Run={id:string;deadline:number;preflightDeadline:number;diagnostic?:ReturnType<typeof safeMultiFailure>;sessions:SessionPort;coordinator:Coordinator;started:boolean;halted:boolean;failure:boolean};
  let run:Run|undefined,used=false,resetFailed=false,closed=false,timer:ReturnType<typeof setTimeout>|undefined,pumping:Promise<void>|undefined,issuing:Promise<unknown>|undefined,shutdown:Promise<void>|undefined;
  function reusable(){
   if(resetFailed||!run||run.failure||pumping||issuing)return false;
@@ -53,17 +53,19 @@ export function createMultiRuntime(o:Options){
   if(pumping)return pumping;
   const r=run;if(!r||closed||r.halted)return Promise.resolve();
   pumping=(async()=>{
+   let stage='RUNTIME_STEP';
    try{
     active(r);
     if(!r.started){
+     stage='PANEL_PREFLIGHT';check(now()<r.preflightDeadline,'Panel preflight deadline expired');
      const ready=await r.sessions.refresh();active(r);
      if(!ready.allBound)return;
-     await r.coordinator.start();active(r);r.started=true;
+     stage='START';await r.coordinator.start();active(r);r.started=true;
     }
-    await r.coordinator.tick();
-    if(r.coordinator.status().snapshot.phase==='RUNNING'){active(r);await r.coordinator.dispatchReady()}
-   }catch{
-    if(!r.halted){r.failure=true;r.halted=true;await r.coordinator.stop().catch(()=>{})}
+    stage='TICK';await r.coordinator.tick();
+    if(r.coordinator.status().snapshot.phase==='RUNNING'){stage='DISPATCH';active(r);await r.coordinator.dispatchReady()}
+   }catch(e){
+    if(!r.halted){r.diagnostic=r.coordinator.status().failure??safeMultiFailure(stage,e,now());if(!r.coordinator.status().failure)console.warn('[ACC v9] '+r.diagnostic.stage+': '+r.diagnostic.reason);r.failure=true;r.halted=true;await r.coordinator.stop().catch(()=>{})}
    }
   })().finally(()=>{pumping=undefined;schedule(r)});
   return pumping;
@@ -86,6 +88,12 @@ export function createMultiRuntime(o:Options){
    check(!closed&&!await o.store.read(id),'Project already has multi-agent history');
    const initial=initialMultiExecution(id,randomUUID(),p.plan.proposalHash,repo.sha,data.agentCount),deadline=now()+3600000;
    const defs=Array.from({length:data.agentCount},(_,i)=>({binding:{projectId:id,executionId:initial.executionId,proposalHash:initial.proposalHash,repository:repo.name,agentId:'agent-'+(i+1),provider:'chatgpt' as const},capabilities}));
+   // Reject a reviewed task that cannot cross the exact dispatch contract
+   // before initializing the execution or creating any GitHub ref.
+   for(const a of activities.filter(a=>a.mode==='AGENT'&&!a.blockers.length)){
+    const sample={...defs[0].binding,activity:a,lease:{leaseId:randomUUID(),activityId:a.id,agentId:defs[0].binding.agentId,attempt:1,baseSha:repo.sha,branch:activityBranch(id,a.id,1),expiresAt:deadline}};
+    check(validMultiAuthorizedActivity(sample)&&a.acceptance.length>0&&a.principles.length>0&&Buffer.byteLength(JSON.stringify(sample))<=24000,'Reviewed activity cannot be delivered by the panel');
+   }
    const sessions=createCoordinatorSessionPort(o.client,defs,data.agentCount);
    const config:GithubActivityConfig={repository:repo.name,baseBranch:repo.branch,baseSha:repo.sha,workflowId:repo.workflow.id,workflowPath:repo.workflow.path};
    const readPolicy=(o.readPolicy??createGithubPrPolicyReader)(repo.name);
@@ -98,7 +106,7 @@ export function createMultiRuntime(o:Options){
    }
    used=true; // An ambiguous initialize is not retried within this runtime.
    check(await o.store.initialize(initial,current.planRevisionHash,current.version),'Execution already exists');
-   const r:Run={id,deadline,sessions,coordinator,started:false,halted:false,failure:false};run=r;resetFailed=false;
+   const r:Run={id,deadline,preflightDeadline:deadline-3300000,sessions,coordinator,started:false,halted:false,failure:false};run=r;resetFailed=false;
    try{
     active(r);const launches=await sessions.issue(deadline);active(r);schedule(r);
     return {projectId:id,executionId:initial.executionId,expiresAt:deadline,launches:launches.map(l=>({agentId:l.agentId,provider:l.provider,sessionId:l.sessionId,prompt:'Vincula únicamente este agente ACC v9 con bind_multi_agent_v90 usando sessionId '+l.sessionId+' y bootstrap '+l.bootstrap+'. No ejecutes actividades hasta recibir la continuación del panel. El panel entregará el alcance exacto tras confirmación persistente de ACC, sin credenciales en el mensaje. Respeta las confirmaciones del host.'}))};
@@ -117,7 +125,7 @@ export function createMultiRuntime(o:Options){
   const r=run;
   if(r?.id===id){
    const state=r.coordinator.status();
-   return {state:state.snapshot.phase==='COMPLETED'?'COMPLETED':r.failure||state.snapshot.phase==='RECONCILING'||state.snapshot.phase==='STOPPED'&&!r.halted?'RECONCILE_REQUIRED':r.halted?'STOPPED':r.started?'RUNNING':'WAITING_AGENTS',...state,agents:r.sessions.slots(),expiresAt:r.deadline};
+   return {state:state.snapshot.phase==='COMPLETED'?'COMPLETED':r.failure||state.snapshot.phase==='RECONCILING'||state.snapshot.phase==='STOPPED'&&!r.halted?'RECONCILE_REQUIRED':r.halted?'STOPPED':r.started?'RUNNING':'WAITING_AGENTS',...state,failure:r.diagnostic??state.failure??null,agents:r.sessions.slots(),expiresAt:r.deadline};
   }
   const snapshot=await o.store.read(id);return {state:snapshot?snapshot.phase:used&&!reusable()?'RUNTIME_BUSY':'NOT_STARTED',snapshot};
  }

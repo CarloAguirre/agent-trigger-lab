@@ -1,9 +1,9 @@
 import {validMultiBinding,validMultiAuthorizedActivity,type MultiAuthorizedActivity} from '@agent/contracts';
-import {createMultiSessionRegistry} from './multi-session-registry.mjs';
+import {createMultiSessionRegistry,MultiSessionError} from './multi-session-registry.mjs';
 import {exact,hex,digest,matchesTicket} from '../../shared/security/tickets.mjs';
 import {result,toolText,toolUnavailable,error,type RpcReply} from '../../protocol/reply.mjs';
 import {createHostProbe,hostProbeCatalog} from './host-probe.mjs';
-export const multiAgentUri='ui://widget/acc-multi-agent-v90-r3.html';
+export const multiAgentUri='ui://widget/acc-multi-agent-v90-r4.html';
 const idSchema={type:'string',pattern:'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'};
 const secretSchema={type:'string',pattern:'^[a-f0-9]{64}$'};
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
@@ -39,6 +39,7 @@ export function createMultiAgentTools(options:MultiAgentMcpOptions){
     return result({content:[{type:'text',text:'Agente vinculado. No se ha entregado actividad.'}],structuredContent:{sessionId,agentId:binding.agentId,provider:binding.provider,phase:'BOUND'},_meta:{multiAgentView:{sessionId,viewKey,dispatchKey}}});
    }
    if(name==='dispatch_multi_agent_activity_v90'&&exact(args,['sessionId','dispatchKey','leaseId'])&&uuid(args.sessionId)&&hex(args.dispatchKey)&&uuid(args.leaseId)){
+    if(args.leaseId===args.sessionId)return toolText('Comprobación del canal privado; sin autorización de trabajo.',registry.probeDispatch(args.sessionId,args.dispatchKey));
     const activity=await registry.claim(args.sessionId,args.dispatchKey,args.leaseId,options.commitClaim);
     return toolText('Reserva confirmada. Entrega privada de contexto al panel.',{deliveryProtocol:1,sessionId:args.sessionId,phase:'CLAIMED',activity});
    }
@@ -48,9 +49,16 @@ export function createMultiAgentTools(options:MultiAgentMcpOptions){
    if(name==='stop_multi_agent_v90'&&exact(args,['sessionId','viewKey'])&&uuid(args.sessionId)&&hex(args.viewKey))return toolText('Despacho revocado. Consulta ACC para confirmar la detención persistente.',registry.stopFromPanel(args.sessionId,args.viewKey));
    if(!multiAgentCatalog.some(t=>t.name===name))return error(-32602,'Unknown tool');
    return toolUnavailable('Multi-agent session unavailable');
-  }catch{return toolUnavailable('Multi-agent session unavailable; do not retry an uncertain claim.')}
+  }catch(e){
+   // Only static operation names and registry-defined codes; never arguments,
+   // credentials, host metadata, context or raw exceptions.
+   const operation=multiAgentCatalog.some(t=>t.name===name)?name:'unknown';
+   console.warn('[ACC v9 MCP] '+operation+' '+(e instanceof MultiSessionError?e.code:'UNEXPECTED_FAILURE'));
+   return toolUnavailable('Multi-agent session unavailable; do not retry an uncertain claim.');
+  }
  }
  function admin(value:unknown){
+  try{
   if(exact(value,['action','provider'])&&value.action==='probe-issue'&&(value.provider==='chatgpt'||value.provider==='claude')){
    if(registry.status().some(s=>s.phase!=='REVOKED'))throw Error('Execution active');return probe.issue(value.provider);
   }
@@ -67,6 +75,7 @@ export function createMultiAgentTools(options:MultiAgentMcpOptions){
   if(exact(value,['action','executionId'])&&value.action==='reset'&&uuid(value.executionId))return registry.reset(value.executionId);
   if(exact(value,['action'])&&value.action==='stop'){registry.stop();return {stopped:true}}
   throw Error('Invalid multi-agent operation');
+  }catch(e){console.warn('[ACC v9 MCP] supervisor '+(e instanceof MultiSessionError?e.code:'INVALID_OPERATION'));throw e}
  }
  return {catalog:[...multiAgentCatalog,...hostProbeCatalog],call,admin,authenticated};
 }

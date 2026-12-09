@@ -4,7 +4,7 @@ export function createMultiClaimClient(key:string,request:typeof fetch=fetch,por
  return async(context:MultiAuthorizedActivity):Promise<boolean>=>{
   if(!validMultiAuthorizedActivity(context))throw Error('Invalid activity');
   const body=JSON.stringify(context);if(Buffer.byteLength(body)>MULTI_LINK_BYTES)throw Error('Activity too large');
-  const r=await request('http://127.0.0.1:'+port+MULTI_CLAIM_PATH,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body,redirect:'error',signal:AbortSignal.timeout(10000)});
+  const r=await request('http://127.0.0.1:'+port+MULTI_CLAIM_PATH,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body,redirect:'error',signal:AbortSignal.timeout(20000)});
   if(!r.ok)return false;
   const reader=r.body?.getReader();if(!reader)return false;
   let bytes=0;const parts:Uint8Array[]=[];

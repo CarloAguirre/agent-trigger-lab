@@ -82,3 +82,14 @@ test('Only a verified completed run can reset MCP and launch a different project
  await runtime.stop(another);await assert.rejects(()=>runtime.play(randomUUID(),play),/unavailable/);
  await runtime.close();
 });
+
+test('Unverified legacy panels time out before any GitHub mutation or reservation',async()=>{
+ const f=fixture(),r=f.runtime;f.pair();await r.play(projectId,play);
+ for(const s of f.remote)s.phase='BOUND';await r.step();assert.deepEqual(f.calls,[]);
+ f.setNow(301001);await r.step();const status=await r.status(projectId);
+ assert.equal(status.state,'RECONCILE_REQUIRED');assert.equal(status.failure.stage,'PANEL_PREFLIGHT');assert.equal(status.failure.reason,'Panel preflight deadline expired');assert.equal(status.snapshot.leases.length,0);assert.deepEqual(f.calls,[]);await r.close();
+});
+test('An undeliverable approved activity fails preflight before durable initialization',async()=>{
+ const f=fixture();f.pair();f.current.planner.plan.activities=f.current.planner.plan.activities.map(a=>({...a,objective:'x'.repeat(2001)}));
+ await assert.rejects(()=>f.runtime.play(projectId,play),/cannot be delivered/);assert.equal(f.snapshot(),null);assert.deepEqual(f.calls,[]);await f.runtime.close();
+});

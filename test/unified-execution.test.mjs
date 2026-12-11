@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {runInNewContext} from 'node:vm';
+import {readUnifiedWorkspace} from '../apps/mcp/dist/resources/unified-workspace.mjs';
 import {hash,methodology} from '@agent/contracts/planning';
 import {createUnifiedLaunchLifecycle} from '../apps/api/dist/modules/orchestration/services/unified-launch-lifecycle.js';
 import {createUnifiedExecutionService} from '../apps/api/dist/modules/orchestration/services/unified-execution.service.js';
 import {createUnifiedLocalService} from '../apps/api/dist/modules/orchestration/services/unified-local.service.js';
 import {createProjectRunner} from '../apps/api/dist/modules/orchestration/services/general-runner.js';
 import {createActivityBridge} from '../apps/mcp/dist/modules/execution/activity-bridge.mjs';
-import {createUnifiedWorkspaceTools} from '../apps/mcp/dist/modules/workspace/unified-tools.mjs';
+import {unifiedExecutionUri,createUnifiedWorkspaceTools} from '../apps/mcp/dist/modules/workspace/unified-tools.mjs';
 import {createLocalCd} from '../apps/api/dist/modules/local-cd/local-cd.service.js';
 import {localCdSteps} from '@agent/contracts';
 const id='12345678-1234-1234-1234-123456789abc',repo='Example/sandbox',base='a'.repeat(40),head='b'.repeat(40),second='c'.repeat(40),branch='experiment/project-'+id,workflow={id:53,name:'CI',path:'.github/workflows/quality.yaml'};
@@ -52,7 +54,7 @@ function fixture(t,localCd){
   assert.equal((await call('get_unified_plan_context_v81',model)).structuredContent.context.contextHash,context.contextHash);
   if(opened.structuredContent.phase==='LINKED')assert.equal((await call('submit_unified_plan_v81',{...model,proposal})).structuredContent.phase,'PLAN_VALIDATED');
   else {assert.equal(opened.structuredContent.phase,'PLAN_VALIDATED');assert.equal((await call('submit_unified_plan_v81',{...model,proposal})).isError,true);}
-  return {call,model,view,launchId};
+  return {call,model,view,launchId,opened};
  }
  async function resumeOnce(handoff){
   const issued=await local.issue(id),launchId=issued.status.launchId,bootstrap=/bootstrap ([a-f0-9]{64})\./.exec(issued.prompt)[1];
@@ -324,4 +326,57 @@ test('r6 Stop revokes an offered but unconsumed activity without permitting late
  assert.equal((await call('stop_unified_execution_v81',view)).structuredContent.phase,'STOPPED');
  assert.equal((await call('get_unified_next_activity_v81',{launchId:view.launchId,planningKey:offer._meta.unifiedOffer.code})).isError,true);
  assert.equal(f.activity.admin({action:'session-status',projectId:id}).contextObservation.claimed,0);
+});
+
+test('r7 actual workspace script and real MCP runner complete one Play through two scoped commits, CI/CD, and terminal human QA under a serialized host',async t=>{
+ const cd=createLocalCd(),{key}=cd.pair(repo);t.after(()=>cd.close());
+ const f=fixture(t,cd),{call,model,view,opened}=await f.bind();
+ const html=readUnifiedWorkspace(unifiedExecutionUri,true).contents[0].text;
+ const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+ const timers=new Map(),handlers={},queue=[],requests=[],messages=[],claims=[];
+ const elements=Object.fromEntries(['status','detail','roadmap','stop','heading','progress'].map(x=>[x,{textContent:'',disabled:true,addEventListener(){},querySelectorAll(){return []},replaceChildren(){}}]));
+ let timerId=0,inFlight=null,legacyCalls=0;
+ const parent={postMessage(m){const request=JSON.parse(JSON.stringify(m));if(request.id!==undefined&&request.method){assert.equal(inFlight,null,'overlapping host RPC');inFlight=request.id;queue.push(request);requests.push(request)}}};
+ const window={parent,openai:{sendFollowUpMessage(){legacyCalls++;throw Error('wrong transport')}},addEventListener:(n,fn)=>handlers[n]=fn};
+ runInNewContext(script,{window,document:{getElementById:x=>elements[x],createElement:()=>({append(){},dataset:{}})},setTimeout:(fn,ms)=>{const i=++timerId;timers.set(i,{fn,ms});return i},clearTimeout:i=>timers.delete(i)});
+ const send=m=>handlers.message({source:parent,data:{jsonrpc:'2.0',...m}});
+ const advance=ms=>{for(const [i,t] of [...timers])if(t.ms===ms){timers.delete(i);t.fn()}};
+ async function respond(req,result){assert.equal(inFlight,req.id);inFlight=null;send({id:req.id,result})}
+ async function step(){
+  const req=queue.shift();assert.ok(req,'expected host request');
+  if(req.method==='ui/initialize'){await respond(req,{hostCapabilities:{message:{text:{}},experimental:{'openai/message':{}}}});return}
+  if(req.method==='tools/call'){await respond(req,await call(req.params.name,req.params.arguments));return}
+  assert.equal(req.method,'ui/message');
+  assert.deepEqual(Object.keys(req.params).sort(),['content','role']);assert.equal(req.params.role,'user');
+  const text=req.params.content[0].text;messages.push(text);
+  const args=/launchId ([a-f0-9-]{36}) y planningKey ([a-f0-9]{64})/.exec(text);
+  assert.ok(args);assert.equal(args[1],view.launchId);
+  assert.ok(!text.includes(view.viewKey));assert.ok(!text.includes(model.planningKey));
+  assert.equal(f.activity.admin({action:'session-status',projectId:id}).contextObservation.claimed,claims.length);
+  // Host accepts the request; while it is outstanding, the panel must not poll.
+  advance(5000);assert.equal(queue.length,0);
+  await respond(req,{});
+  const next=await call('get_unified_next_activity_v81',{launchId:args[1],planningKey:args[2]});
+  assert.equal(next.structuredContent.phase,'READY');claims.push(next.structuredContent.activity);
+ }
+ async function drain(){let i=0;while(queue.length){assert.ok(++i<10,'unexpected dispatch loop');await step()}}
+ await drain();send({method:'ui/notifications/tool-result',params:opened});await drain();
+ assert.equal((await call('start_unified_execution_v81',model)).structuredContent.phase,'DISPATCH_PENDING');
+ assert.equal(f.activity.admin({action:'session-status',projectId:id}).contextObservation.claimed,0);
+ advance(5000);await drain();assert.equal(messages.length,1);assert.equal(claims[0].activityId,'alpha');assert.equal(claims[0].base,base);
+ advance(5000);await drain();assert.equal(messages.length,1);
+ f.setHead(head);await f.until(x=>x?.phase==='WAITING_CI');advance(5000);await drain();assert.equal(messages.length,1);
+ f.setCi('success');await f.until(x=>x?.message==='CI aprobado; esperando validación CD local.');advance(5000);await drain();assert.equal(messages.length,1);
+ const one=cd.poll(key).job;assert.equal(one.commit,head);cd.report(key,{jobId:one.jobId,commit:head,status:'PASS',steps:localCdSteps.map(name=>({name,exitCode:0,durationMs:1}))});
+ await f.until(x=>x?.phase==='WAITING_COMMIT'&&x.activityId==='beta');
+ for(let i=0;i<20&&messages.length<2;i++){advance(5000);await drain();if(messages.length<2)await new Promise(r=>setTimeout(r,10))}
+ assert.equal(messages.length,2);assert.equal(claims[1].activityId,'beta');assert.equal(claims[1].base,head);
+ f.setHead(second);await f.until(x=>x?.message==='CI aprobado; esperando validación CD local.');advance(5000);await drain();assert.equal(messages.length,2);
+ const two=cd.poll(key).job;assert.equal(two.commit,second);cd.report(key,{jobId:two.jobId,commit:second,status:'PASS',steps:localCdSteps.map(name=>({name,exitCode:0,durationMs:1}))});
+ const final=await f.until(x=>x?.phase==='HUMAN_REQUIRED');
+ for(let i=0;i<20&&timers.size;i++){advance(5000);await drain();if(timers.size)await new Promise(r=>setTimeout(r,10))}
+ assert.equal(final.history.length,2);assert.ok(final.history.every(x=>x.localCd?.status==='PASS'));
+ assert.equal(messages.length,2);assert.equal(legacyCalls,0);assert.equal(inFlight,null);assert.equal(timers.size,0);
+ assert.equal(f.calls.filter(a=>a.includes('POST')).length,1);
+ assert.equal(requests.filter(x=>x.method==='ui/message').length,2);
 });

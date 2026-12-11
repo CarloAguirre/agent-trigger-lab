@@ -157,8 +157,10 @@ test('Recovery opener reserves the approved activity for the verified panel with
  assert.equal((await second.call('get_unified_workspace_status_v81',view))._meta.unifiedExecution.readyActivityId,null);
  assert.equal((await second.call('claim_unified_panel_activity_v81',{...view,activityId:view.launchId})).structuredContent.phase,'PANEL_READY');
  assert.equal((await second.call('get_unified_workspace_status_v81',view))._meta.unifiedExecution.readyActivityId,'beta');
- const delivered=await second.call('claim_unified_panel_activity_v81',{...view,activityId:'beta'});
- assert.equal(delivered.structuredContent.delivery.activityId,'beta');assert.equal(delivered.structuredContent.delivery.base,head);
+ const offer=await second.call('claim_unified_panel_activity_v81',{...view,activityId:'beta'});
+ assert.equal(offer.structuredContent.phase,'OFFERED');assert.equal(offer.structuredContent.activity,undefined);
+ const delivered=await second.call('get_unified_next_activity_v81',{launchId:view.launchId,planningKey:offer._meta.unifiedOffer.code});
+ assert.equal(delivered.structuredContent.activity.activityId,'beta');assert.equal(delivered.structuredContent.activity.base,head);
  assert.equal((await second.call('get_unified_next_activity_v81',{launchId:second.launchId,planningKey:opened.structuredContent.planningKey})).structuredContent.phase,'WAITING');
  assert.equal(f.pointer().planRevisionHash,revision);assert.equal(f.calls.filter(a=>a.includes('POST')).length,1);
  const key=opened.structuredContent.planningKey,viewKey=opened._meta.unifiedView.viewKey;
@@ -252,7 +254,7 @@ test('Panel-driven execution combines CI and local CD gates through terminal hum
 });
 
 
-test('r5 planning turn cannot consume work; verified panel delivers both activities once, with CI/CD and human QA gates',async t=>{
+test('r6 model receipt, not the panel offer, consumes each activity; CI/CD and human QA gate subsequent delivery',async t=>{
  const cd=createLocalCd(),{key}=cd.pair(repo);t.after(()=>cd.close());
  const f=fixture(t,cd),{call,model,view}=await f.bind();
  const started=await call('start_unified_execution_v81',model);
@@ -265,8 +267,17 @@ test('r5 planning turn cannot consume work; verified panel delivers both activit
  const probe=await call('claim_unified_panel_activity_v81',{...view,activityId:view.launchId});assert.deepEqual(probe.structuredContent,{phase:'PANEL_READY',launchId:view.launchId});
  assert.equal(f.activity.admin({action:'session-status',projectId:id}).contextObservation.claimed,0);
  assert.equal((await call('get_unified_workspace_status_v81',view))._meta.unifiedExecution.readyActivityId,'alpha');
- const first=await call('claim_unified_panel_activity_v81',{...view,activityId:'alpha'});assert.equal(first.structuredContent.phase,'READY');assert.equal(first.structuredContent.delivery.activityId,'alpha');assert.equal(first.structuredContent.delivery.base,base);
+ const first=await call('claim_unified_panel_activity_v81',{...view,activityId:'alpha'});assert.equal(first.structuredContent.phase,'OFFERED');assert.equal(first.structuredContent.activity,undefined);
+ assert.equal(f.activity.admin({action:'session-status',projectId:id}).contextObservation.claimed,0);
  assert.equal((await call('claim_unified_panel_activity_v81',{...view,activityId:'alpha'})).isError,true);
+ assert.equal((await call('get_unified_workspace_status_v81',view))._meta.unifiedExecution.delivery.phase,'OFFERED');
+ assert.equal((await call('get_unified_next_activity_v81',model)).structuredContent.phase,'DISPATCH_PENDING');
+ const firstCode=first._meta.unifiedOffer.code,firstArgs={launchId:view.launchId,planningKey:firstCode};
+ assert.notEqual(firstCode,model.planningKey);assert.notEqual(firstCode,view.viewKey);
+ assert.equal((await call('start_unified_execution_v81',firstArgs)).isError,true);
+ const firstClaim=await call('get_unified_next_activity_v81',firstArgs);assert.equal(firstClaim.structuredContent.phase,'READY');assert.equal(firstClaim.structuredContent.activity.activityId,'alpha');assert.equal(firstClaim.structuredContent.activity.base,base);
+ assert.equal((await call('get_unified_next_activity_v81',firstArgs)).isError,true);
+ assert.equal((await call('get_unified_workspace_status_v81',view))._meta.unifiedExecution.delivery.phase,'CLAIMED');
  assert.equal(f.activity.admin({action:'session-status',projectId:id}).contextObservation.claimed,1);
  const args={...view,activityId:'beta'};
  assert.equal((await call('claim_unified_panel_activity_v81',args)).isError,true);
@@ -283,16 +294,34 @@ test('r5 planning turn cannot consume work; verified panel delivers both activit
  assert.equal((await call('claim_unified_panel_activity_v81',{...args,viewKey:model.planningKey})).isError,true);
  assert.equal((await call('claim_unified_panel_activity_v81',{...args,activityId:'alpha'})).isError,true);
  const outcomes=await Promise.all([call('claim_unified_panel_activity_v81',args),call('claim_unified_panel_activity_v81',args)]);
- const delivered=outcomes.find(x=>x.structuredContent?.phase==='READY');
- assert.ok(delivered);assert.equal(outcomes.filter(x=>x.isError).length,1);
- assert.equal(delivered.structuredContent.phase,'READY');assert.equal(delivered.structuredContent.launchId,model.launchId);assert.equal(delivered.structuredContent.activityId,'beta');assert.deepEqual(delivered.structuredContent.delivery,delivered._meta.unifiedDelivery);
- const a=delivered._meta.unifiedDelivery;
+ const offer=outcomes.find(x=>x.structuredContent?.phase==='OFFERED');
+ assert.ok(offer);assert.equal(outcomes.filter(x=>x.isError).length,1);
+ assert.equal(offer.structuredContent.launchId,model.launchId);assert.equal(offer.structuredContent.activityId,'beta');assert.equal(offer.structuredContent.activity,undefined);
+ assert.equal(f.activity.admin({action:'session-status',projectId:id}).contextObservation.claimed,1);
+ assert.equal((await call('get_unified_next_activity_v81',firstArgs)).isError,true);
+ const nextArgs={launchId:view.launchId,planningKey:offer._meta.unifiedOffer.code};
+ const claims=await Promise.all([call('get_unified_next_activity_v81',nextArgs),call('get_unified_next_activity_v81',nextArgs)]);
+ const delivered=claims.find(x=>x.structuredContent?.phase==='READY');assert.ok(delivered);assert.equal(claims.filter(x=>x.isError).length,1);
+ const a=delivered.structuredContent.activity;
  assert.equal(a.repository,repo);assert.equal(a.branch,branch);assert.equal(a.base,head);assert.deepEqual(a.paths,['src/beta.ts']);
- for(const secret of [view.viewKey,model.planningKey])assert.ok(!JSON.stringify(delivered).includes(secret));
+ for(const secret of [view.viewKey,model.planningKey,firstCode,nextArgs.planningKey])assert.ok(!JSON.stringify(delivered).includes(secret));
  assert.equal((await call('get_unified_next_activity_v81',model)).structuredContent.phase,'WAITING');
  f.setHead(second);await f.until(x=>x?.message==='CI aprobado; esperando validación CD local.');
  const secondJob=cd.poll(key).job;assert.equal(secondJob.commit,second);
  cd.report(key,{jobId:secondJob.jobId,commit:second,status:'PASS',steps:localCdSteps.map(name=>({name,exitCode:0,durationMs:1}))});
  const qa=await f.until(x=>x?.phase==='HUMAN_REQUIRED');assert.equal(qa.history.length,2);assert.ok(qa.history.every(h=>h.localCd?.status==='PASS'));
  assert.equal((await call('claim_unified_panel_activity_v81',{...args,activityId:'qa'})).isError,true);
+});
+
+test('r6 Stop revokes an offered but unconsumed activity without permitting late model retrieval',async t=>{
+ const f=fixture(t),{call,model,view}=await f.bind();
+ assert.equal((await call('start_unified_execution_v81',model)).structuredContent.phase,'DISPATCH_PENDING');
+ assert.equal((await call('claim_unified_panel_activity_v81',{...view,activityId:view.launchId})).structuredContent.phase,'PANEL_READY');
+ assert.equal((await call('get_unified_workspace_status_v81',view))._meta.unifiedExecution.readyActivityId,'alpha');
+ const offer=await call('claim_unified_panel_activity_v81',{...view,activityId:'alpha'});
+ assert.equal(offer.structuredContent.phase,'OFFERED');
+ assert.equal(f.activity.admin({action:'session-status',projectId:id}).contextObservation.claimed,0);
+ assert.equal((await call('stop_unified_execution_v81',view)).structuredContent.phase,'STOPPED');
+ assert.equal((await call('get_unified_next_activity_v81',{launchId:view.launchId,planningKey:offer._meta.unifiedOffer.code})).isError,true);
+ assert.equal(f.activity.admin({action:'session-status',projectId:id}).contextObservation.claimed,0);
 });

@@ -80,36 +80,36 @@ function executionHarness({capabilities={message:{text:{}},experimental:{'openai
  advance(5000);const poll=posted.at(-1);
  send({id:poll.id,result:{structuredContent:running,_meta:{unifiedExecution:{readyActivityId:'beta'}}}});
  const claim=posted.at(-1);assert.equal(claim.params.name,'claim_unified_panel_activity_v81');assert.deepEqual(claim.params.arguments,{launchId:id,viewKey,activityId:'beta'});
- const delivery={phase:'READY',launchId:id,activityId:'beta'},a={repository:'Example/sandbox',branch:'experiment/project-'+id,base:'c'.repeat(40),activityId:'beta',wbs:'T02',expiresAt:Date.now()+600000,paths:['src/beta.ts'],objective:'Implement second task',acceptance:['CI'],validation:'CI and CD',principles:['prove-it-works'],blockers:[]};
- function deliver(overrides={}){send({id:claim.id,result:{structuredContent:{...delivery,delivery:{...a,...overrides}}}});return posted.at(-1)}
+ const delivery={phase:'OFFERED',launchId:id,activityId:'beta',expiresAt:Date.now()+600000},code='c'.repeat(64);
+ function deliver(overrides={}){send({id:claim.id,result:{structuredContent:{...delivery,...overrides},_meta:{unifiedOffer:{code}}}});return posted.at(-1)}
  function stopReply(){const stop=posted.at(-1);assert.equal(stop.params.name,'stop_unified_execution_v81');send({id:stop.id,result:{structuredContent:{phase:'STOPPED'}}})}
  return {send,advance,posted,timers,elements,click,claim,deliver,stopReply,running};
 }
-test('r5 panel claims announced work before continuation, excludes private capabilities, accepts an empty correlated ack and never repeats an activity',()=>{
+test('r6 panel claims announced work before continuation, excludes private capabilities, accepts an empty correlated ack and never repeats an activity',()=>{
  const h=executionHarness();assert.ok(!h.posted.some(m=>m.method==='ui/message'));
  const message=h.deliver();assert.equal(message.method,'ui/message');assert.deepEqual(message.params._meta,{'openai/message':{target:'active',send:true}});
- const body=JSON.stringify(message);for(const s of [viewKey,planningKey,'viewKey','planningKey'])assert.ok(!body.includes(s));
- assert.match(body,/src\/beta.ts/);assert.match(body,/Example\/sandbox/);assert.ok(body.includes('c'.repeat(40)));
+ const body=JSON.stringify(message);for(const s of [viewKey,planningKey,'viewKey'])assert.ok(!body.includes(s));
+ assert.match(body,/get_unified_next_activity_v81/);assert.ok(body.includes('c'.repeat(64)));
  h.send({id:message.id});h.advance(5000);const poll=h.posted.at(-1);assert.equal(poll.params.name,'get_unified_workspace_status_v81');
- h.send({id:poll.id,result:{structuredContent:h.running,_meta:{unifiedExecution:{readyActivityId:'beta'}}}});
+ h.send({id:poll.id,result:{structuredContent:h.running,_meta:{unifiedExecution:{readyActivityId:'beta',delivery:{activityId:'beta',phase:'CLAIMED'}}}}});
  assert.equal(h.posted.filter(m=>m.method==='ui/message').length,1);assert.equal(h.posted.filter(m=>m.params?.name==='claim_unified_panel_activity_v81'&&m.params.arguments.activityId!==id).length,1);
  h.send({method:'ui/resource-teardown',id:99});assert.equal(h.timers.size,0);
 });
-test('r5 preserves distinct rejection and timeout reasons, including when revocation is confirmed',()=>{
- for(const kind of ['CLAIM_REJECTED','CLAIM_TIMEOUT','CLAIM_INVALID','CONTINUATION_REJECTED','CONTINUATION_TIMEOUT','STOP_MANUAL']){
+test('r6 preserves distinct rejection and timeout reasons, including when revocation is confirmed',()=>{
+ for(const kind of ['CLAIM_REJECTED','CLAIM_TIMEOUT','CLAIM_INVALID','CONTINUATION_REJECTED','MODEL_RECEIPT_TIMEOUT','STOP_MANUAL']){
   const h=executionHarness();
   if(kind==='CLAIM_REJECTED')h.send({id:h.claim.id,error:{code:-32601}});
   else if(kind==='CLAIM_TIMEOUT')h.advance(30000);
-  else if(kind==='CLAIM_INVALID')h.deliver({branch:'main'});
+  else if(kind==='CLAIM_INVALID')h.deliver({launchId:'wrong-launch'});
   else if(kind==='STOP_MANUAL')h.click.click({isTrusted:true});
-  else{const m=h.deliver();if(kind==='CONTINUATION_REJECTED')h.send({id:m.id,error:{code:-1}});else h.advance(30000)}
+  else{const m=h.deliver();if(kind==='CONTINUATION_REJECTED')h.send({id:m.id,error:{code:-1}});else h.advance(90000)}
   h.stopReply();assert.match(h.elements.status.textContent,new RegExp(kind));assert.match(h.elements.status.textContent,/Sesión detenida/);assert.equal(h.timers.size,0);
   assert.equal(h.posted.filter(m=>m.params?.name==='claim_unified_panel_activity_v81'&&m.params.arguments.activityId!==id).length,1);
-  assert.equal(h.posted.filter(m=>m.method==='ui/message').length,kind.startsWith('CONTINUATION')?1:0);
+  assert.equal(h.posted.filter(m=>m.method==='ui/message').length,(kind==='CONTINUATION_REJECTED'||kind==='MODEL_RECEIPT_TIMEOUT')?1:0);
  }
 });
 
-test('r5 fails closed on incompatible host or private preflight before any activity can be claimed',()=>{
+test('r6 fails closed on incompatible host or private preflight before any activity can be claimed',()=>{
  for(const kind of ['HOST_UNSUPPORTED','PREFLIGHT_REJECTED','PREFLIGHT_TIMEOUT']){
   const h=executionHarness({capabilities:kind==='HOST_UNSUPPORTED'?{}:undefined,probeReply:false});
   if(kind==='PREFLIGHT_REJECTED')h.send({id:h.probe.id,error:{code:-32601}});
@@ -120,7 +120,7 @@ test('r5 fails closed on incompatible host or private preflight before any activ
   assert.ok(!h.posted.some(m=>m.method==='ui/message'||m.params?.name==='get_unified_workspace_status_v81'));
  }
 });
-test('r5 chooses the documented legacy transport only when standard messaging is absent; never duplicates or falls back after rejection',async()=>{
+test('r6 chooses the documented legacy transport only when standard messaging is absent; never duplicates or falls back after rejection',async()=>{
  for(const reject of [false,true]){
   const messages=[];
   const h=executionHarness({capabilities:{},legacy:async x=>{messages.push(x);if(reject)throw Error('host rejection')}});
@@ -130,4 +130,20 @@ test('r5 chooses the documented legacy transport only when standard messaging is
   if(reject){h.stopReply();assert.match(h.elements.status.textContent,/CONTINUATION_REJECTED/);assert.equal(h.timers.size,0)}
   else{h.advance(5000);assert.equal(h.posted.at(-1).params.name,'get_unified_workspace_status_v81');h.send({method:'ui/resource-teardown',id:99});}
  }
+});
+
+test('r6 a host acknowledgment alone does not prove receipt; poll while awaiting the model and never send a duplicate',()=>{
+ const h=executionHarness(),message=h.deliver();
+ h.send({id:message.id,result:{}});h.advance(5000);const poll=h.posted.at(-1);
+ assert.equal(poll.params.name,'get_unified_workspace_status_v81');
+ h.send({id:poll.id,result:{structuredContent:h.running,_meta:{unifiedExecution:{readyActivityId:null,delivery:{activityId:'beta',phase:'OFFERED'}}}}});
+ assert.equal(h.posted.filter(m=>m.method==='ui/message').length,1);
+ h.advance(90000);h.stopReply();assert.match(h.elements.status.textContent,/MODEL_RECEIPT_TIMEOUT/);
+});
+test('r6 receipt observed through status accepts the next task even if the host never acknowledges the first message',()=>{
+ const h=executionHarness();h.deliver();h.advance(5000);const poll=h.posted.at(-1);
+ h.send({id:poll.id,result:{structuredContent:h.running,_meta:{unifiedExecution:{readyActivityId:'gamma',delivery:{activityId:'beta',phase:'CLAIMED'}}}}});
+ const next=h.posted.at(-1);assert.equal(next.params.name,'claim_unified_panel_activity_v81');assert.equal(next.params.arguments.activityId,'gamma');
+ assert.ok(![...h.timers.values()].some(t=>t.ms===90000));
+ h.send({method:'ui/resource-teardown',id:99});assert.equal(h.timers.size,0);
 });

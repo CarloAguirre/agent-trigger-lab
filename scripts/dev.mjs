@@ -86,7 +86,7 @@ function launch(name,command,args,cwd){
 }
 async function startApiChecked(){
  try{
-  if(unifiedExecution){await verifyUnifiedRuntime(async(method,params={})=>{const r=await fetch('http://127.0.0.1:8787/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params}),signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('MCP no responde');const j=await r.json();if(j.error)throw Error('MCP rechazó verificación');return j.result});log('DEV','MCP local y recurso de ejecución r5 verificados.');}
+  if(unifiedExecution){await verifyUnifiedRuntime(async(method,params={})=>{const r=await fetch('http://127.0.0.1:8787/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params}),signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('MCP no responde');const j=await r.json();if(j.error)throw Error('MCP rechazó verificación');return j.result});log('DEV','MCP local y recurso de ejecución r6 verificados.');}
   if(!stopping)launch('API',process.execPath,[join(root,'apps/api/dist/main.js')],root);
  }catch{log('DEV','MCP_RUNTIME_MISMATCH: catálogo o recurso local incompatible. Se detiene el arranque sin autorizar ejecución.');stop(1)}
 }

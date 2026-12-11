@@ -10,7 +10,8 @@ import type {createActivityBridge} from '../execution/activity-bridge.mjs';
 import {record} from '../../shared/security/tickets.mjs';
 import type {UnifiedLinkClient} from './unified-link-client.mjs';
 export const unifiedWorkspaceUri='ui://widget/agent-control-workspace-v81.html';
-export const unifiedExecutionUri='ui://widget/agent-control-execution-v81-r5.html';
+export const unifiedExecutionUri='ui://widget/agent-control-execution-v81-r6.html';
+export const lastUnifiedExecutionUri='ui://widget/agent-control-execution-v81-r5.html';
 export const priorUnifiedExecutionUri='ui://widget/agent-control-execution-v81-r4.html';
 export const historicalUnifiedExecutionUri='ui://widget/agent-control-execution-v81-r3.html';
 export const previousUnifiedExecutionUri='ui://widget/agent-control-execution-v81-r2.html';
@@ -31,11 +32,11 @@ export const unifiedWorkspaceTools=[
 const executionTools=[
  {name:'resume_unified_execution_v81',title:'Reanudar desarrollo autorizado v8.1',description:'Solo para un nuevo Play de reanudación de un plan ya aprobado. Consume el bootstrap una vez, vincula el workspace, recupera el plan y solicita la reconciliación/inicio al runner autorizado en una llamada. Puede iniciar trabajo en la rama aislada; respeta las confirmaciones del host. DISPATCH_PENDING significa que el panel entregará la actividad en un mensaje de desarrollo separado. Termina el turno sin recuperar contexto ni escribir. Si RECONCILING no escribas. No repitas un resultado ambiguo. Conserva planningKey solo para argumentos de futuras herramientas MCP, nunca en el texto al usuario.',inputSchema:{type:'object',properties:{launchId:idSchema,bootstrap:secretSchema},required:['launchId','bootstrap'],additionalProperties:false},outputSchema:{...outputSchema,properties:{...outputSchema.properties,planningKey:secretSchema,execution:{type:'object',properties:{phase:{type:'string'},activity:{type:'object'}},required:['phase'],additionalProperties:false}},required:[...outputSchema.required,'planningKey','execution']},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true,idempotentHint:false},_meta:{ui:{resourceUri:unifiedExecutionUri,visibility:['model']},'openai/outputTemplate':unifiedExecutionUri,'openai/ui':{entrypoints:[{type:'thread'}]}}},
  {name:'start_unified_execution_v81',title:'Iniciar desarrollo autorizado v8.1',description:'Solo después de PLAN_VALIDATED de un Play de ejecución o reanudación, y tras recuperar el contexto. Inicia una vez el runner real. DISPATCH_PENDING reserva la primera actividad sin consumir su contexto. Termina el turno de planificación: el panel privado enviará el encargo de desarrollo en otro mensaje. Respeta el alcance, las confirmaciones del host y no reintentes un inicio no confirmado.',inputSchema:{type:'object',properties:planKeySchema,required:['launchId','planningKey'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true,idempotentHint:false},_meta:{ui:{visibility:['model']}}},
- {name:'get_unified_next_activity_v81',title:'Siguiente actividad autorizada',description:'Consulta si el panel tiene una actividad autorizada pendiente. En la ejecución normal solo el panel privado entrega el contexto. Si WAITING o DISPATCH_PENDING, no hagas polling repetitivo ni escribas: conserva el panel. Si no hay actividad, no inventes otra. Respeta confirmaciones del host.',inputSchema:{type:'object',properties:planKeySchema,required:['launchId','planningKey'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:false},_meta:{ui:{visibility:['model']}}},
- {name:'claim_unified_panel_activity_v81',title:'Entregar actividad autorizada al panel',description:'Solo para el panel privado. activityId igual a launchId comprueba el canal sin consumir trabajo; cualquier otra actividad debe estar anunciada y autorizada. Consume una sola actividad anunciada y devuelve su contexto aprobado. No escribe en GitHub ni admite reintentos ambiguos.',inputSchema:{type:'object',properties:{launchId:idSchema,viewKey:secretSchema,activityId:{type:'string',minLength:1,maxLength:200}},required:['launchId','viewKey','activityId'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:false},_meta:{ui:{visibility:['app']},'openai/widgetAccessible':true}},
+ {name:'get_unified_next_activity_v81',title:'Siguiente actividad autorizada',description:'Recupera la actividad de desarrollo de un mensaje de continuación de ACC. Usa el código de un solo uso de ese mensaje en planningKey, no la clave de planificación anterior. Solo READY autoriza el contexto exacto. No repitas una reclamación ni hagas polling. Respeta confirmaciones del host.',inputSchema:{type:'object',properties:planKeySchema,required:['launchId','planningKey'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:false},_meta:{ui:{visibility:['model']}}},
+ {name:'claim_unified_panel_activity_v81',title:'Entregar actividad autorizada al panel',description:'Solo para el panel privado. activityId igual a launchId comprueba el canal sin consumir trabajo; cualquier otra actividad debe estar anunciada y autorizada. Emite un código de entrega de un solo uso para la actividad anunciada; el modelo consume el contexto con get_unified_next_activity_v81. No escribe en GitHub ni admite reintentos ambiguos.',inputSchema:{type:'object',properties:{launchId:idSchema,viewKey:secretSchema,activityId:{type:'string',minLength:1,maxLength:200}},required:['launchId','viewKey','activityId'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:false},_meta:{ui:{visibility:['app']},'openai/widgetAccessible':true}},
  {name:'stop_unified_execution_v81',title:'Detener sesión unificada',description:'Revoca la sesión vinculada. No cancela un commit ya iniciado.',inputSchema:{type:'object',properties:{launchId:idSchema,viewKey:secretSchema},required:['launchId','viewKey'],additionalProperties:false},outputSchema,annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:false},_meta:{ui:{visibility:['app']},'openai/widgetAccessible':true}}
 ];
-type Binding={id:string;session:string;viewDigest:Buffer;planningDigest:Buffer;planningPhase:'AVAILABLE'|'CLAIMED'|'SPENT';planningBusy:boolean;planning?:UnifiedPlanningContext;preflightFailures:number;projectId:string;expiresAt:number;version:number;lastStatus:UnifiedLaunchStatus;repository?:string;validatedHash?:string;executionAttempted?:boolean;executionBusy?:boolean;panelVerified?:boolean;legacyModelClaim?:boolean;executionToken?:string;pending?:{ticket:string;activityId:string};view?:WorkspaceView;details?:WorkspaceDetails;runnerPhase?:string;notified?:string};
+type Binding={id:string;session:string;viewDigest:Buffer;planningDigest:Buffer;planningPhase:'AVAILABLE'|'CLAIMED'|'SPENT';planningBusy:boolean;planning?:UnifiedPlanningContext;preflightFailures:number;projectId:string;expiresAt:number;version:number;lastStatus:UnifiedLaunchStatus;repository?:string;validatedHash?:string;executionAttempted?:boolean;executionBusy?:boolean;panelVerified?:boolean;legacyModelClaim?:boolean;executionToken?:string;pending?:{ticket:string;activityId:string;expiresAt:number};offer?:{activityId:string;key:Buffer;expiresAt:number;claimed:boolean};view?:WorkspaceView;details?:WorkspaceDetails;runnerPhase?:string;notified?:string};
 export function createUnifiedWorkspaceTools(client:UnifiedLinkClient,now=Date.now,activity?:ReturnType<typeof createActivityBridge>){
  // The backend session never leaves this process. The app receives a
  // short-lived read-only capability, not the internal session or bridge key.
@@ -53,7 +54,8 @@ export function createUnifiedWorkspaceTools(client:UnifiedLinkClient,now=Date.no
   if(v.workspace!==undefined){if(!matchesView(b,v.workspace))throw Error('Invalid workspace view');b.view=v.workspace;b.runnerPhase=v.workspace.phase}
   if(v.phase==='READY'){
    if(b.pending||!unifiedSecret(v.ticket)||typeof v.activityId!=='string'||!v.activityId||v.repository!==b.repository)throw Error('Invalid activity');
-   b.pending={ticket:v.ticket,activityId:v.activityId};
+   if(typeof v.expiresAt!=='number'||!Number.isSafeInteger(v.expiresAt)||v.expiresAt<=now())throw Error('Invalid activity deadline');
+   b.pending={ticket:v.ticket,activityId:v.activityId,expiresAt:v.expiresAt};
   }else if(v.phase==='STOPPED'){delete b.executionToken;delete b.pending}
   else if(v.phase!=='WAITING')throw Error('Invalid execution status');
  }
@@ -65,14 +67,14 @@ export function createUnifiedWorkspaceTools(client:UnifiedLinkClient,now=Date.no
   return c;
  }
  async function revoke(b:Binding){
-  const token=b.executionToken;delete b.executionToken;delete b.pending;
+  const token=b.executionToken;delete b.executionToken;delete b.pending;delete b.offer;
   if(token&&activity)try{activity.sessionCall({action:'stop',code:token},2)}catch{}
   if(client.stop)try{await client.stop(b.id,b.session)}catch{}
  }
  function executionMeta(b:Binding){
   const readyActivityId=b.pending&&!b.executionBusy&&(b.panelVerified||b.legacyModelClaim)&&b.notified!==b.pending.activityId?b.pending.activityId:null;
   if(readyActivityId)b.notified=readyActivityId;
-  return {workspace:b.view??null,details:b.details??null,runnerPhase:b.runnerPhase??null,readyActivityId,panelVerified:!!b.panelVerified};
+  return {workspace:b.view??null,details:b.details??null,runnerPhase:b.runnerPhase??null,readyActivityId,panelVerified:!!b.panelVerified,delivery:b.offer?{activityId:b.offer.activityId,phase:b.offer.claimed?'CLAIMED':now()>=b.offer.expiresAt?'EXPIRED':'OFFERED'}:null};
  }
  async function call(name:string,args:unknown):Promise<RpcReply>{
   const unavailable=()=>toolUnavailable('Workspace no disponible. Consulta ACC; no repitas la vinculación automáticamente.');
@@ -156,7 +158,10 @@ export function createUnifiedWorkspaceTools(client:UnifiedLinkClient,now=Date.no
    // Narrow unknown through a direct type predicate before accessing properties.
    if(!executionArgs(args,['launchId','planningKey']))return unavailable();
    if(!start&&!exact(args,['launchId','planningKey']))return unavailable();
-   if(!activity||!client.start||!b||b.executionBusy||b.planningBusy||args.launchId!==b.id||!matchesTicket(args.planningKey,b.planningDigest)||!b.validatedHash||b.planningPhase!=='SPENT'||now()>=b.expiresAt||(start?b.executionAttempted:!b.executionAttempted))return unavailable();
+   if(!activity||!client.start||!b||b.executionBusy||b.planningBusy||args.launchId!==b.id||!b.validatedHash||b.planningPhase!=='SPENT'||now()>=b.expiresAt||(start?b.executionAttempted:!b.executionAttempted))return unavailable();
+   const planning=matchesTicket(args.planningKey,b.planningDigest),offer=b.offer;
+   const offered=!start&&!!offer&&!offer.claimed&&now()<offer.expiresAt&&b.pending?.activityId===offer.activityId&&matchesTicket(args.planningKey,offer.key);
+   if(!planning&&!offered)return unavailable();
    b.executionBusy=true;
    if(start){b.executionAttempted=true;b.legacyModelClaim=args.handoff==='panel'}
    try{
@@ -181,8 +186,10 @@ export function createUnifiedWorkspaceTools(client:UnifiedLinkClient,now=Date.no
      if(!b.pending)throw Error('First activity not reserved');
      return toolText('DISPATCH_PENDING: primera actividad reservada para el panel. No ejecutes ni consultes otra actividad ahora; termina este turno conservando la conversación y espera el mensaje automático del panel.',{phase:'DISPATCH_PENDING'});
     }
-    if(!b.legacyModelClaim)return toolText(b.pending?'DISPATCH_PENDING: el panel privado es responsable de entregar la actividad. No escribas todavía.':'WAITING: espera la entrega autorizada del panel.',{phase:b.pending?'DISPATCH_PENDING':'WAITING'});
+    if((!b.legacyModelClaim||b.offer&&!b.offer.claimed)&&!offered)return toolText(b.pending?'DISPATCH_PENDING: espera el mensaje de desarrollo con el código de un solo uso. No escribas todavía.':'WAITING: espera la entrega autorizada del panel.',{phase:b.pending?'DISPATCH_PENDING':'WAITING'});
+    if(offered&&(!offer||b.offer!==offer||offer.claimed||now()>=offer.expiresAt||!b.executionToken||b.pending?.activityId!==offer.activityId))return unavailable();
     const context=claim(b);
+    if(offered&&offer&&context){offer.claimed=true;offer.key.fill(0)}
     if(context)return toolText('READY: actividad autorizada. No finalices el turno con un resumen del plan: usa GitHub ahora para implementar exclusivamente esta actividad si el conector está disponible y respeta sus confirmaciones. Un commit, rama y SHA base exactos, paths autorizados, conserva pruebas y CI, no despliegues. Si no puedes hacerlo, informa el impedimento concreto. No solicites otra actividad hasta que ACC confirme CI; el panel notificará la continuación. Contexto autorizado: '+JSON.stringify(context),{phase:'READY',activity:context});
     return toolText('ACC aún no ha entregado otra actividad. No inicies trabajo adicional.',{phase:b.executionToken?'WAITING':b.runnerPhase??'STOPPED'});
    }catch{await revoke(b);return toolUnavailable('Ejecución no confirmada o detenida. No repitas el inicio; consulta ACC.')}finally{b.executionBusy=false}
@@ -200,17 +207,19 @@ export function createUnifiedWorkspaceTools(client:UnifiedLinkClient,now=Date.no
    try{
     const confirmed=remember(b,await client.status(b.id,b.session),b.version);
     if(confirmed.phase!=='RUNNING'||confirmed.proposalHash!==b.validatedHash||!b.executionToken||!b.pending||b.pending.activityId!==args.activityId)throw Error('Activity not available');
-    const context=claim(b);if(!context)throw Error('Missing activity');
-    // Only the known execution projection; exclude all capability material and
-    // unexpected top-level fields. The activity bridge has checked exact scope.
-    const a=record(context.activity),delivery={repository:context.repository,branch:context.branch,base:context.base,activityId:context.activityId,wbs:context.wbs,expiresAt:context.expiresAt,paths:context.paths,objective:a.objective,acceptance:a.acceptance,validation:a.validation,principles:a.principles,blockers:a.blockers};
-    return result({content:[{type:'text',text:'Actividad autorizada entregada al panel.'}],structuredContent:{phase:'READY',launchId:b.id,activityId:args.activityId,delivery},_meta:{unifiedDelivery:delivery}});
+    // Do not consume the runner ticket in the UI. The model's explicit
+    // one-use retrieval in the next turn is the first evidence of receipt.
+    if(b.offer?.activityId===args.activityId)return unavailable();
+    const code=randomBytes(32).toString('hex'),expiresAt=Math.min(now()+90000,b.pending.expiresAt,b.expiresAt);
+    if(expiresAt<=now())return unavailable();
+    b.offer={activityId:args.activityId,key:digest(code),expiresAt,claimed:false};
+    return result({content:[{type:'text',text:'Continuación reservada; aún no se recuperó el contexto de desarrollo.'}],structuredContent:{phase:'OFFERED',launchId:b.id,activityId:args.activityId,expiresAt},_meta:{unifiedOffer:{code}}});
    }catch{await revoke(b);return toolUnavailable('Entrega no confirmada. Consulta ACC; no reintentes.')}finally{b.executionBusy=false}
   }
   if(name==='stop_unified_execution_v81'){
    const b=binding;
    if(!activity||!client.stop||!b||!exact(args,['launchId','viewKey'])||args.launchId!==b.id||!matchesTicket(args.viewKey,b.viewDigest))return unavailable();
-   const token=b.executionToken;delete b.executionToken;delete b.pending;
+   const token=b.executionToken;delete b.executionToken;delete b.pending;delete b.offer;
    if(token)try{activity.sessionCall({action:'stop',code:token},2)}catch{}
    try{const s=await client.stop(b.id,b.session);if(!validUnifiedStatus(s)||s.launchId!==b.id||s.projectId!==b.projectId||s.phase!=='STOPPED')return unavailable();return toolText('Sesión detenida.',s)}catch{return unavailable()}
   }

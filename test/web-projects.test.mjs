@@ -25,3 +25,18 @@ test('Project pages keep creation in the topbar, execution diagnostics collapsed
  assert.match(roadmap,/activityExecution\(a,roadmapActivity\(a,planner.state,planner.current\),runner.state\)/);
  assert.match(roadmap,/aria-label="Buscar actividades"/);
 });
+
+test('Project heading aligns compact controls on the right and retains execution gates',()=>{
+ const read=name=>readFileSync(new URL('../apps/web/src/'+name,import.meta.url),'utf8');
+ const detail=read('modules/projects/pages/ProjectDetail.tsx'),controls=read('modules/orchestration/components/UnifiedLaunchControls.tsx'),css=read('style.css');
+ assert.match(detail,/<div className="project-heading"><Heading/);
+ assert.match(detail,/runnerPhase=\{runner.state\?\.phase\}/);
+ assert.match(css,/\.project-heading \.page-head>\.actions\{[^}]*margin-left:auto;justify-content:flex-end/);
+ assert.match(css,/\.project-launch-actions\{[^}]*justify-content:flex-end;flex-wrap:wrap/);
+ assert.match(controls,/<Badge>\{phaseLabel\}<\/Badge>/);
+ assert.match(controls,/HUMAN_REQUIRED:'Validación humana'/);
+ assert.match(controls,/cd\.enabled&&\(eligible\|\|!!launch\.status\)/);
+ assert.doesNotMatch(controls,/<span[^>]*>\{blockedReason\}<\/span>|CD local · VS Code conectado/);
+ assert.match(controls,/disabled=\{!launch\.status\|\|launch\.busy\}/);
+ assert.match(controls,/disabled=\{!launch\.ready\|\|launch\.busy\|\|\(!launch\.status&&\(!eligible\|\|!cd\.ready\)\)\|\|\(!!launch\.status&&!launch\.prompt\)\}/);
+});

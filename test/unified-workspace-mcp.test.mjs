@@ -100,7 +100,10 @@ test('Execution and preview use different immutable resource identities and matc
  const resources=(await rpc('resources/list')).result.resources;
  assert.ok(resources.some(x=>x.uri===unifiedExecutionUri));assert.ok(!resources.some(x=>x.uri===unifiedWorkspaceUri));
  const resource=(await rpc('resources/read',{uri:unifiedExecutionUri})).result.contents[0];assert.equal(resource.uri,unifiedExecutionUri);assert.match(resource.text,/stop_unified_execution_v81/);assert.match(resource.text,/id="roadmap"/);
- const previous='ui://widget/agent-control-execution-v81-r2.html';
- const alias=(await rpc('resources/read',{uri:previous})).result.contents[0];assert.equal(alias.uri,previous);assert.equal(alias.text,resource.text);
+ assert.equal(unifiedExecutionUri,'ui://widget/agent-control-execution-v81-r4.html');
+ const privateClaim=(await rpc('tools/list')).result.tools.find(t=>t.name==='claim_unified_panel_activity_v81');assert.deepEqual(privateClaim._meta.ui.visibility,['app']);
+ for(const previous of ['ui://widget/agent-control-execution-v81-r2.html','ui://widget/agent-control-execution-v81-r3.html']){
+  const alias=(await rpc('resources/read',{uri:previous})).result.contents[0];assert.equal(alias.uri,previous);assert.equal(alias.text,resource.text);
+ }
  assert.ok((await rpc('resources/read',{uri:unifiedWorkspaceUri})).error);
 });

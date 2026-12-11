@@ -233,7 +233,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
    try{result=await serialize(id,async()=>{
     const s=await read(id);
     if(!s||!(active.has(s.phase)||s.phase==='NEXT_READY'||s.phase==='COMPLETED'))return s;
-    return write(s,{...s,phase:'STOPPED',message:'Detenido por el usuario. No cancela un turno o commit ya iniciado.',audit:[...s.audit,{phase:'STOPPED',at:new Date(now()).toISOString()}]});
+    return write(s,{...s,phase:'STOPPED',message:'Sesión detenida por una solicitud de revocación. Puede ser manual o por fallo del panel. No cancela un turno o commit ya iniciado.',audit:[...s.audit,{phase:'STOPPED',at:new Date(now()).toISOString()}]});
    });}finally{if(!await revoked)fail('Seguimiento detenido; revocación MCP no confirmada. Detén también el componente.')}
    if(result)await publishView(result);return result;
   }finally{stopping.delete(id)}

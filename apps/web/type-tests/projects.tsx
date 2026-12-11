@@ -5,5 +5,5 @@ export function projectsTypes(items:ProjectSummary[],project:ProjectDetail,view:
  const render:Window['renderWorkspaceRoadmap']=(v,d)=>{};
  // @ts-expect-error detail projections use string activity IDs
  const invalid:WorkspaceView['activities'][number]['id']=1;
- return <><ProjectImport onClose={()=>{}} onCreated={p=>{p.metrics.development}}/><ProjectList items={items} onOpen={id=>{id.toUpperCase()}} onNew={()=>{}}/><Detail project={project} onBack={()=>{}}/></>;
+ return <><ProjectImport onClose={()=>{}} onCreated={p=>{p.metrics.development}}/><ProjectList items={items} onOpen={id=>{id.toUpperCase()}}/><Detail project={project} onBack={()=>{}}/></>;
 }

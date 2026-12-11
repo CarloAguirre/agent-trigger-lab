@@ -9,3 +9,19 @@ test('Typed roadmap remains bundled for the MCP host and keeps snapshot scope bi
  assert.match(read('modules/workspace/domain/snapshots.ts'),/details\.projectId===view\.projectId&&details\.proposalHash===view\.proposalHash&&details\.repository===view\.repository/);
  assert.ok(workspaceReactBundle().includes('renderWorkspaceRoadmap'));
 });
+
+test('Project pages keep creation in the topbar, execution diagnostics collapsed, and per-activity roadmap state',()=>{
+ const read=name=>readFileSync(new URL('../apps/web/src/'+name,import.meta.url),'utf8');
+ const list=read('modules/projects/pages/ProjectList.tsx'),detail=read('modules/projects/pages/ProjectDetail.tsx'),roadmap=read('modules/projects/components/Roadmap.tsx');
+ assert.doesNotMatch(list,/Nuevo proyecto|onNew/);
+ assert.match(read('app/layouts/Topbar.tsx'),/onClick=\{onNew\}>\+ Nuevo proyecto/);
+ assert.match(read('app/App.tsx'),/<ProjectList items=\{projects\} onOpen=\{open\}\/>/);
+ assert.equal(detail.split('<UnifiedRunnerNotice runner={runner}/>').length,2);
+ const diagnostics=detail.indexOf('<details className="project-diagnostics">');
+ assert.ok(diagnostics>=0);
+ assert.ok(detail.indexOf('<UnifiedRunnerNotice runner={runner}/>')>diagnostics);
+ assert.match(detail,/<UnifiedLaunchControls /);
+ assert.doesNotMatch(roadmap,/Actividades del proyecto ·|Planificación técnica incorporada a las actividades/);
+ assert.match(roadmap,/activityExecution\(a,roadmapActivity\(a,planner.state,planner.current\),runner.state\)/);
+ assert.match(roadmap,/aria-label="Buscar actividades"/);
+});

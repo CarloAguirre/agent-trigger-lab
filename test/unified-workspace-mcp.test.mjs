@@ -103,14 +103,14 @@ test('Execution and preview use different immutable resource identities and matc
  const resources=(await rpc('resources/list')).result.resources;
  assert.ok(resources.some(x=>x.uri===unifiedExecutionUri));assert.ok(!resources.some(x=>x.uri===unifiedWorkspaceUri));
  const resource=(await rpc('resources/read',{uri:unifiedExecutionUri})).result.contents[0];assert.equal(resource.uri,unifiedExecutionUri);assert.match(resource.text,/stop_unified_execution_v81/);assert.match(resource.text,/id="roadmap"/);
- assert.equal(unifiedExecutionUri,'ui://widget/agent-control-execution-v81-r8-inline.html');
+ assert.equal(unifiedExecutionUri,'ui://widget/agent-control-execution-v81-r9-inline.html');
  assert.deepEqual(resource._meta['openai/ui'],{availableDisplayModes:['inline'],preferredDisplayMode:'inline'});
  await verifyUnifiedRuntime(async(method,params)=>(await rpc(method,params)).result);
- await assert.rejects(()=>verifyUnifiedRuntime(async(method,params)=>{const r=(await rpc(method,params)).result;if(method==='resources/read')r.contents[0].text=r.contents[0].text.replace('Ejecución en conversación · v8.2 · r8','stale');return r}),/Incompatible execution resource/);
+ await assert.rejects(()=>verifyUnifiedRuntime(async(method,params)=>{const r=(await rpc(method,params)).result;if(method==='resources/read')r.contents[0].text=r.contents[0].text.replace('Ejecución en conversación · v8.2 · r9','stale');return r}),/Incompatible execution resource/);
  await assert.rejects(()=>verifyUnifiedRuntime(async(method,params)=>{const r=(await rpc(method,params)).result;if(method==='tools/list')r.tools.find(t=>t.name==='open_project_workspace_v81')._meta['openai/ui']={entrypoints:[{type:'thread'}]};return r}),/Incompatible opener/);
  await assert.rejects(()=>verifyUnifiedRuntime(async(method,params)=>{const r=(await rpc(method,params)).result;if(method==='resources/read')r.contents[0]._meta['openai/ui'].availableDisplayModes=['fullscreen'];return r}),/Incompatible display mode/);
  const privateClaim=(await rpc('tools/list')).result.tools.find(t=>t.name==='claim_unified_panel_activity_v81');assert.deepEqual(privateClaim._meta.ui.visibility,['app']);
- for(const previous of ['ui://widget/agent-control-execution-v81-r2.html','ui://widget/agent-control-execution-v81-r3.html','ui://widget/agent-control-execution-v81-r4.html','ui://widget/agent-control-execution-v81-r5.html','ui://widget/agent-control-execution-v81-r6.html','ui://widget/agent-control-execution-v81-r7.html']){
+ for(const previous of ['ui://widget/agent-control-execution-v81-r2.html','ui://widget/agent-control-execution-v81-r3.html','ui://widget/agent-control-execution-v81-r4.html','ui://widget/agent-control-execution-v81-r5.html','ui://widget/agent-control-execution-v81-r6.html','ui://widget/agent-control-execution-v81-r7.html','ui://widget/agent-control-execution-v81-r8-inline.html']){
   const alias=(await rpc('resources/read',{uri:previous})).result.contents[0];assert.equal(alias.uri,previous);assert.equal(alias.text,resource.text);assert.deepEqual(alias._meta['openai/ui'],resource._meta['openai/ui']);
  }
  assert.ok((await rpc('resources/read',{uri:unifiedWorkspaceUri})).error);

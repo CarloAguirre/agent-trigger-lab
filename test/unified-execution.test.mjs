@@ -328,7 +328,7 @@ test('r6 Stop revokes an offered but unconsumed activity without permitting late
  assert.equal(f.activity.admin({action:'session-status',projectId:id}).contextObservation.claimed,0);
 });
 
-test('r8 actual inline workspace script and real MCP runner complete one Play through two scoped commits, CI/CD, and terminal human QA under a serialized host',async t=>{
+test('r9 actual inline workspace script and real MCP runner recovers composer unavailability, then complete one Play through two scoped commits, CI/CD, and terminal human QA under a serialized host',async t=>{
  const cd=createLocalCd(),{key}=cd.pair(repo);t.after(()=>cd.close());
  const f=fixture(t,cd),{call,model,view,opened}=await f.bind();
  const resource=readUnifiedWorkspace(unifiedExecutionUri,true).contents[0];
@@ -337,7 +337,7 @@ test('r8 actual inline workspace script and real MCP runner complete one Play th
  const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
  const timers=new Map(),handlers={},queue=[],requests=[],messages=[],claims=[];
  const elements=Object.fromEntries(['status','detail','roadmap','stop','heading','progress'].map(x=>[x,{textContent:'',disabled:true,addEventListener(){},querySelectorAll(){return []},replaceChildren(){}}]));
- let timerId=0,inFlight=null,legacyCalls=0;
+ let timerId=0,inFlight=null,legacyCalls=0,composerRejected=false;
  const parent={postMessage(m){const request=JSON.parse(JSON.stringify(m));if(request.id!==undefined&&request.method){assert.equal(inFlight,null,'overlapping host RPC');inFlight=request.id;queue.push(request);requests.push(request)}}};
  const window={parent,openai:{sendFollowUpMessage(){legacyCalls++;throw Error('wrong transport')}},addEventListener:(n,fn)=>handlers[n]=fn};
  runInNewContext(script,{window,document:{getElementById:x=>elements[x],createElement:()=>({append(){},dataset:{}})},setTimeout:(fn,ms)=>{const i=++timerId;timers.set(i,{fn,ms});return i},clearTimeout:i=>timers.delete(i)});
@@ -350,7 +350,9 @@ test('r8 actual inline workspace script and real MCP runner complete one Play th
   if(req.method==='tools/call'){await respond(req,await call(req.params.name,req.params.arguments));return}
   assert.equal(req.method,'ui/message');
   assert.deepEqual(Object.keys(req.params).sort(),['content','role']);assert.equal(req.params.role,'user');
-  const text=req.params.content[0].text;messages.push(text);
+  const text=req.params.content[0].text;
+  if(!composerRejected){composerRejected=true;assert.equal(f.activity.admin({action:'session-status',projectId:id}).contextObservation.claimed,0);inFlight=null;send({id:req.id,error:{code:-32000,message:'The composer is unavailable'}});return}
+  messages.push(text);
   const args=/launchId ([a-f0-9-]{36}) y planningKey ([a-f0-9]{64})/.exec(text);
   assert.ok(args);assert.equal(args[1],view.launchId);
   assert.ok(!text.includes(view.viewKey));assert.ok(!text.includes(model.planningKey));
@@ -365,6 +367,7 @@ test('r8 actual inline workspace script and real MCP runner complete one Play th
  await drain();send({method:'ui/notifications/tool-result',params:opened});await drain();
  assert.equal((await call('start_unified_execution_v81',model)).structuredContent.phase,'DISPATCH_PENDING');
  assert.equal(f.activity.admin({action:'session-status',projectId:id}).contextObservation.claimed,0);
+ advance(5000);await drain();assert.equal(composerRejected,true);assert.equal(messages.length,0);assert.equal(f.activity.admin({action:'session-status',projectId:id}).contextObservation.claimed,0);
  advance(5000);await drain();assert.equal(messages.length,1);assert.equal(claims[0].activityId,'alpha');assert.equal(claims[0].base,base);
  advance(5000);await drain();assert.equal(messages.length,1);
  f.setHead(head);await f.until(x=>x?.phase==='WAITING_CI');advance(5000);await drain();assert.equal(messages.length,1);
@@ -380,5 +383,6 @@ test('r8 actual inline workspace script and real MCP runner complete one Play th
  assert.equal(final.history.length,2);assert.ok(final.history.every(x=>x.localCd?.status==='PASS'));
  assert.equal(messages.length,2);assert.equal(legacyCalls,0);assert.equal(inFlight,null);assert.equal(timers.size,0);
  assert.equal(f.calls.filter(a=>a.includes('POST')).length,1);
- assert.equal(requests.filter(x=>x.method==='ui/message').length,2);
+ assert.equal(requests.filter(x=>x.method==='ui/message').length,3);
+ const sends=requests.filter(x=>x.method==='ui/message');assert.deepEqual(sends[0].params,sends[1].params);assert.notEqual(sends[0].id,sends[1].id);
 });

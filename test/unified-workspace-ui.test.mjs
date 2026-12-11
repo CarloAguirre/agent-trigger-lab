@@ -85,7 +85,7 @@ function executionHarness({capabilities={message:{text:{}},experimental:{'openai
  function stopReply(){const stop=posted.at(-1);assert.equal(stop.params.name,'stop_unified_execution_v81');send({id:stop.id,result:{structuredContent:{phase:'STOPPED'}}})}
  return {send,advance,posted,timers,elements,click,claim,deliver,stopReply,running};
 }
-test('r8 panel claims announced work before continuation, excludes private capabilities, accepts an empty correlated ack and never repeats an activity',()=>{
+test('r9 panel claims announced work before continuation, excludes private capabilities, accepts an empty correlated ack and never repeats an activity',()=>{
  const h=executionHarness();assert.ok(!h.posted.some(m=>m.method==='ui/message'));
  const message=h.deliver();assert.equal(message.method,'ui/message');assert.deepEqual(Object.keys(message.params).sort(),['content','role']);assert.equal(message.params.role,'user');assert.equal(message.params.content.length,1);assert.equal(message.params.content[0].type,'text');
  const body=JSON.stringify(message);for(const s of [viewKey,planningKey,'viewKey'])assert.ok(!body.includes(s));
@@ -95,7 +95,7 @@ test('r8 panel claims announced work before continuation, excludes private capab
  assert.equal(h.posted.filter(m=>m.method==='ui/message').length,1);assert.equal(h.posted.filter(m=>m.params?.name==='claim_unified_panel_activity_v81'&&m.params.arguments.activityId!==id).length,1);
  h.send({method:'ui/resource-teardown',id:99});assert.equal(h.timers.size,0);
 });
-test('r8 preserves distinct rejection and timeout reasons, including when revocation is confirmed',()=>{
+test('r9 preserves distinct rejection and timeout reasons, including when revocation is confirmed',()=>{
  for(const kind of ['CLAIM_REJECTED','CLAIM_TIMEOUT','CLAIM_INVALID','CONTINUATION_REJECTED','CONTINUATION_TIMEOUT','MODEL_RECEIPT_TIMEOUT','STOP_MANUAL']){
   const h=executionHarness();
   if(kind==='CLAIM_REJECTED')h.send({id:h.claim.id,error:{code:-32601}});
@@ -110,7 +110,7 @@ test('r8 preserves distinct rejection and timeout reasons, including when revoca
  }
 });
 
-test('r8 fails closed on rejected or timed-out private preflight before any activity can be claimed',()=>{
+test('r9 fails closed on rejected or timed-out private preflight before any activity can be claimed',()=>{
  for(const kind of ['PREFLIGHT_REJECTED','PREFLIGHT_TIMEOUT']){
   const h=executionHarness({capabilities:{},probeReply:false});
   if(kind==='PREFLIGHT_REJECTED')h.send({id:h.probe.id,error:{code:-32601}});
@@ -121,7 +121,7 @@ test('r8 fails closed on rejected or timed-out private preflight before any acti
   assert.ok(!h.posted.some(m=>m.method==='ui/message'||m.params?.name==='get_unified_workspace_status_v81'));
  }
 });
-test('r8 always uses the known standard transport even if the host offers legacy and experimental extensions',()=>{
+test('r9 always uses the known standard transport even if the host offers legacy and experimental extensions',()=>{
  for(const capabilities of [{},{message:{text:{}},experimental:{'openai/message':{}}}]){
   let legacyCalls=0;
   const h=executionHarness({capabilities,legacy:()=>{legacyCalls++}});
@@ -134,7 +134,7 @@ test('r8 always uses the known standard transport even if the host offers legacy
   assert.equal(h.posted.filter(m=>m.method==='ui/message').length,1);
  }
 });
-test('r8 a host acknowledgment alone does not prove receipt; poll while awaiting the model and never send a duplicate',()=>{
+test('r9 a host acknowledgment alone does not prove receipt; poll while awaiting the model and never send a duplicate',()=>{
  const h=executionHarness(),message=h.deliver();
  h.send({id:message.id,result:{}});h.advance(5000);const poll=h.posted.at(-1);
  assert.equal(poll.params.name,'get_unified_workspace_status_v81');
@@ -142,7 +142,7 @@ test('r8 a host acknowledgment alone does not prove receipt; poll while awaiting
  assert.equal(h.posted.filter(m=>m.method==='ui/message').length,1);
  h.advance(90000);h.stopReply();assert.match(h.elements.status.textContent,/MODEL_RECEIPT_TIMEOUT/);
 });
-test('r8 does not poll or start another RPC until the correlated ui/message response; then confirms receipt and advances',()=>{
+test('r9 does not poll or start another RPC until the correlated ui/message response; then confirms receipt and advances',()=>{
  const h=executionHarness(),message=h.deliver(),before=h.posted.length;
  h.advance(5000);h.advance(5000);assert.equal(h.posted.length,before);
  h.send({id:message.id+99,result:{}});h.advance(5000);assert.equal(h.posted.length,before);
@@ -152,4 +152,51 @@ test('r8 does not poll or start another RPC until the correlated ui/message resp
  const next=h.posted.at(-1);assert.equal(next.params.name,'claim_unified_panel_activity_v81');assert.equal(next.params.arguments.activityId,'gamma');
  assert.ok(![...h.timers.values()].some(t=>t.ms===90000));
  h.send({method:'ui/resource-teardown',id:99});assert.equal(h.timers.size,0);
+});
+
+test('r9 retries only the exact composer pre-send failure, after authenticated status, using the same offer and fresh correlation ID',()=>{
+ const h=executionHarness(),first=h.deliver();
+ const error={code:-32000,message:'The composer is unavailable'};
+ h.send({id:first.id,error});assert.match(h.elements.status.textContent,/Compositor no disponible/);
+ const count=()=>h.posted.filter(m=>m.method==='ui/message').length;
+ assert.equal(count(),1);
+ h.advance(5000);const poll=h.posted.at(-1);assert.equal(poll.params.name,'get_unified_workspace_status_v81');assert.equal(count(),1);
+ h.send({id:poll.id,result:{structuredContent:h.running,_meta:{unifiedExecution:{readyActivityId:null,delivery:{activityId:'beta',phase:'OFFERED'}}}}});
+ const second=h.posted.at(-1);assert.equal(second.method,'ui/message');assert.notEqual(second.id,first.id);assert.deepEqual(second.params,first.params);
+ h.send({id:first.id,error});assert.equal(count(),2);
+ h.send({id:second.id,error});h.advance(5000);assert.equal(count(),2);
+ h.advance(10000);const p=h.posted.at(-1);assert.equal(p.params.name,'get_unified_workspace_status_v81');
+ h.send({id:p.id,result:{structuredContent:h.running,_meta:{unifiedExecution:{readyActivityId:null,delivery:{activityId:'beta',phase:'OFFERED'}}}}});
+ const third=h.posted.at(-1);assert.equal(third.method,'ui/message');assert.deepEqual(third.params,first.params);
+ h.send({id:third.id,result:{}});h.advance(5000);const q=h.posted.at(-1);
+ h.send({id:q.id,result:{structuredContent:h.running,_meta:{unifiedExecution:{readyActivityId:null,delivery:{activityId:'beta',phase:'CLAIMED'}}}}});
+ assert.equal(count(),3);assert.equal(h.posted.filter(m=>m.params?.name==='claim_unified_panel_activity_v81'&&m.params.arguments.activityId!==id).length,1);
+ h.send({method:'ui/resource-teardown',id:99});assert.equal(h.timers.size,0);
+});
+test('r9 never retries generic host rejection, missing or changed offer, claimed work, expiry or Stop',()=>{
+ const error={code:-32000,message:'The composer is unavailable'};
+ for(const scenario of ['generic','other-code','missing','different','claimed','expired','paused','stop']){
+  const h=executionHarness(),m=h.deliver();
+  h.send({id:m.id,error:scenario==='generic'?{code:-32000,message:'Server error'}:scenario==='other-code'?{code:-32603,message:error.message}:error});
+  if(scenario==='generic'||scenario==='other-code'){h.stopReply();assert.match(h.elements.status.textContent,/CONTINUATION_REJECTED/)}
+  else if(scenario==='stop'){h.click.click({isTrusted:true});h.stopReply()}
+  else{
+   h.advance(5000);const poll=h.posted.at(-1);assert.equal(poll.params.name,'get_unified_workspace_status_v81');
+   const delivery=scenario==='missing'?null:{activityId:scenario==='different'?'other':'beta',phase:scenario==='claimed'?'CLAIMED':scenario==='expired'?'EXPIRED':'OFFERED'};
+   h.send({id:poll.id,result:{structuredContent:scenario==='paused'?{...h.running,phase:'PAUSED'}:h.running,_meta:{unifiedExecution:{readyActivityId:null,delivery}}}});
+   if(scenario==='claimed'){h.send({method:'ui/resource-teardown',id:99})}else h.stopReply();
+  }
+  assert.equal(h.posted.filter(x=>x.method==='ui/message').length,1);assert.equal(h.timers.size,0);
+ }
+});
+test('r9 persistent composer failure exhausts a bounded retry schedule, without minting another offer',()=>{
+ const h=executionHarness(),first=h.deliver();
+ let m=first;const error={code:-32000,message:'The composer is unavailable'};
+ for(const delay of [5000,10000,15000,20000,20000]){
+  h.send({id:m.id,error});h.advance(delay);const poll=h.posted.at(-1);assert.equal(poll.params.name,'get_unified_workspace_status_v81');
+  h.send({id:poll.id,result:{structuredContent:h.running,_meta:{unifiedExecution:{readyActivityId:null,delivery:{activityId:'beta',phase:'OFFERED'}}}}});
+  m=h.posted.at(-1);assert.equal(m.method,'ui/message');assert.deepEqual(m.params,first.params);
+ }
+ h.send({id:m.id,error});h.stopReply();assert.match(h.elements.status.textContent,/COMPOSER_UNAVAILABLE/);assert.match(h.elements.status.textContent,/The composer is unavailable/);
+ assert.equal(h.posted.filter(x=>x.method==='ui/message').length,6);assert.equal(h.posted.filter(x=>x.params?.name==='claim_unified_panel_activity_v81'&&x.params.arguments.activityId!==id).length,1);assert.equal(h.timers.size,0);
 });

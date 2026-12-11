@@ -328,10 +328,12 @@ test('r6 Stop revokes an offered but unconsumed activity without permitting late
  assert.equal(f.activity.admin({action:'session-status',projectId:id}).contextObservation.claimed,0);
 });
 
-test('r7 actual workspace script and real MCP runner complete one Play through two scoped commits, CI/CD, and terminal human QA under a serialized host',async t=>{
+test('r8 actual inline workspace script and real MCP runner complete one Play through two scoped commits, CI/CD, and terminal human QA under a serialized host',async t=>{
  const cd=createLocalCd(),{key}=cd.pair(repo);t.after(()=>cd.close());
  const f=fixture(t,cd),{call,model,view,opened}=await f.bind();
- const html=readUnifiedWorkspace(unifiedExecutionUri,true).contents[0].text;
+ const resource=readUnifiedWorkspace(unifiedExecutionUri,true).contents[0];
+ assert.deepEqual(resource._meta['openai/ui'],{availableDisplayModes:['inline'],preferredDisplayMode:'inline'});
+ const html=resource.text;
  const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
  const timers=new Map(),handlers={},queue=[],requests=[],messages=[],claims=[];
  const elements=Object.fromEntries(['status','detail','roadmap','stop','heading','progress'].map(x=>[x,{textContent:'',disabled:true,addEventListener(){},querySelectorAll(){return []},replaceChildren(){}}]));

@@ -1,4 +1,4 @@
-import {unifiedWorkspaceUri,unifiedExecutionUri,previousUnifiedExecutionUri,historicalUnifiedExecutionUri,priorUnifiedExecutionUri,lastUnifiedExecutionUri,receiptUnifiedExecutionUri} from '../modules/workspace/unified-tools.mjs';
+import {unifiedWorkspaceUri,unifiedExecutionUri,previousUnifiedExecutionUri,historicalUnifiedExecutionUri,priorUnifiedExecutionUri,lastUnifiedExecutionUri,receiptUnifiedExecutionUri,serializedUnifiedExecutionUri} from '../modules/workspace/unified-tools.mjs';
 import {mimeType} from './assets.mjs';
 const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 :root{color-scheme:light dark}body{font:14px system-ui;margin:0;padding:20px;color:inherit}h2{font-size:20px;margin:12px 0}p{line-height:1.5}.card{border:1px solid #8885;border-radius:12px;padding:16px;margin-top:16px}.muted{opacity:.7}.loader{display:inline-block;width:13px;height:13px;border:2px solid #8885;border-top-color:currentColor;border-radius:50%;animation:spin 1s linear infinite;margin-right:8px}@keyframes spin{to{transform:rotate(360deg)}}[hidden]{display:none!important}
@@ -71,7 +71,7 @@ checkHydration();
 })();
 </script></body></html>`;
 const executionHtml=html
- .replace('Workspace Desktop · v8.1','Workspace Desktop · v8.2 · r7')
+ .replace('Workspace Desktop · v8.1','Ejecución en conversación · v8.2 · r8')
  .replace('<h2>Preparando entorno de trabajo</h2>','<h2 id="heading">Preparando entorno de trabajo</h2><button id="stop" disabled type="button">Stop</button><p id="progress" class="muted"></p>')
  .replace('<p class="muted">Las actividades aparecerán cuando el plan esté validado y conectado al motor de ejecución.</p>','<div id="roadmap"><p class="muted">Esperando el plan validado y el runner.</p></div>')
  .replace('</style>','button{font:inherit;padding:7px 12px;border:1px solid #8885;border-radius:7px;background:transparent;color:inherit}details{border-top:1px solid #8885;padding:12px 0}summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}details p{font-size:12px;overflow-wrap:anywhere;margin:6px 0}</style>')
@@ -87,6 +87,6 @@ export const unifiedExecutionResource={uri:unifiedExecutionUri,name:'Agent Contr
 export function readUnifiedWorkspace(uri:unknown,execution=false){
  const expected=execution?unifiedExecutionUri:unifiedWorkspaceUri;
  // Compatibility alias for cached execution catalog; not available in preview.
- const resolved=uri===expected?expected:execution&&(uri===previousUnifiedExecutionUri||uri===historicalUnifiedExecutionUri||uri===priorUnifiedExecutionUri||uri===lastUnifiedExecutionUri||uri===receiptUnifiedExecutionUri)?uri:null;
- return resolved?{contents:[{uri:resolved,mimeType,text:execution?executionHtml:html,_meta:{ui:{csp:{connectDomains:[],resourceDomains:[]}},'openai/widgetDescription':execution?'Workspace de ejecución unificada con roadmap y control de sesión.':'Workspace de vinculación y estado de ACC. Sin despacho automático en esta etapa.'}}]}:null;
+ const resolved=uri===expected?expected:execution&&(uri===previousUnifiedExecutionUri||uri===historicalUnifiedExecutionUri||uri===priorUnifiedExecutionUri||uri===lastUnifiedExecutionUri||uri===receiptUnifiedExecutionUri||uri===serializedUnifiedExecutionUri)?uri:null;
+ return resolved?{contents:[{uri:resolved,mimeType,text:execution?executionHtml:html,_meta:{ui:{csp:{connectDomains:[],resourceDomains:[]}},...(execution?{'openai/ui':{availableDisplayModes:['inline'],preferredDisplayMode:'inline'}}:{}),'openai/widgetDescription':execution?'Componente de ejecución integrado en la conversación, con estado y Stop. El seguimiento independiente está en ACC Web.':'Workspace de vinculación y estado de ACC. Sin despacho automático en esta etapa.'}}]}:null;
 }

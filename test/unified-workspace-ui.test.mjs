@@ -85,7 +85,7 @@ function executionHarness({capabilities={message:{text:{}},experimental:{'openai
  function stopReply(){const stop=posted.at(-1);assert.equal(stop.params.name,'stop_unified_execution_v81');send({id:stop.id,result:{structuredContent:{phase:'STOPPED'}}})}
  return {send,advance,posted,timers,elements,click,claim,deliver,stopReply,running};
 }
-test('r7 panel claims announced work before continuation, excludes private capabilities, accepts an empty correlated ack and never repeats an activity',()=>{
+test('r8 panel claims announced work before continuation, excludes private capabilities, accepts an empty correlated ack and never repeats an activity',()=>{
  const h=executionHarness();assert.ok(!h.posted.some(m=>m.method==='ui/message'));
  const message=h.deliver();assert.equal(message.method,'ui/message');assert.deepEqual(Object.keys(message.params).sort(),['content','role']);assert.equal(message.params.role,'user');assert.equal(message.params.content.length,1);assert.equal(message.params.content[0].type,'text');
  const body=JSON.stringify(message);for(const s of [viewKey,planningKey,'viewKey'])assert.ok(!body.includes(s));
@@ -95,7 +95,7 @@ test('r7 panel claims announced work before continuation, excludes private capab
  assert.equal(h.posted.filter(m=>m.method==='ui/message').length,1);assert.equal(h.posted.filter(m=>m.params?.name==='claim_unified_panel_activity_v81'&&m.params.arguments.activityId!==id).length,1);
  h.send({method:'ui/resource-teardown',id:99});assert.equal(h.timers.size,0);
 });
-test('r7 preserves distinct rejection and timeout reasons, including when revocation is confirmed',()=>{
+test('r8 preserves distinct rejection and timeout reasons, including when revocation is confirmed',()=>{
  for(const kind of ['CLAIM_REJECTED','CLAIM_TIMEOUT','CLAIM_INVALID','CONTINUATION_REJECTED','CONTINUATION_TIMEOUT','MODEL_RECEIPT_TIMEOUT','STOP_MANUAL']){
   const h=executionHarness();
   if(kind==='CLAIM_REJECTED')h.send({id:h.claim.id,error:{code:-32601}});
@@ -110,7 +110,7 @@ test('r7 preserves distinct rejection and timeout reasons, including when revoca
  }
 });
 
-test('r7 fails closed on rejected or timed-out private preflight before any activity can be claimed',()=>{
+test('r8 fails closed on rejected or timed-out private preflight before any activity can be claimed',()=>{
  for(const kind of ['PREFLIGHT_REJECTED','PREFLIGHT_TIMEOUT']){
   const h=executionHarness({capabilities:{},probeReply:false});
   if(kind==='PREFLIGHT_REJECTED')h.send({id:h.probe.id,error:{code:-32601}});
@@ -121,7 +121,7 @@ test('r7 fails closed on rejected or timed-out private preflight before any acti
   assert.ok(!h.posted.some(m=>m.method==='ui/message'||m.params?.name==='get_unified_workspace_status_v81'));
  }
 });
-test('r7 always uses the known standard transport even if the host offers legacy and experimental extensions',()=>{
+test('r8 always uses the known standard transport even if the host offers legacy and experimental extensions',()=>{
  for(const capabilities of [{},{message:{text:{}},experimental:{'openai/message':{}}}]){
   let legacyCalls=0;
   const h=executionHarness({capabilities,legacy:()=>{legacyCalls++}});
@@ -134,7 +134,7 @@ test('r7 always uses the known standard transport even if the host offers legacy
   assert.equal(h.posted.filter(m=>m.method==='ui/message').length,1);
  }
 });
-test('r7 a host acknowledgment alone does not prove receipt; poll while awaiting the model and never send a duplicate',()=>{
+test('r8 a host acknowledgment alone does not prove receipt; poll while awaiting the model and never send a duplicate',()=>{
  const h=executionHarness(),message=h.deliver();
  h.send({id:message.id,result:{}});h.advance(5000);const poll=h.posted.at(-1);
  assert.equal(poll.params.name,'get_unified_workspace_status_v81');
@@ -142,7 +142,7 @@ test('r7 a host acknowledgment alone does not prove receipt; poll while awaiting
  assert.equal(h.posted.filter(m=>m.method==='ui/message').length,1);
  h.advance(90000);h.stopReply();assert.match(h.elements.status.textContent,/MODEL_RECEIPT_TIMEOUT/);
 });
-test('r7 does not poll or start another RPC until the correlated ui/message response; then confirms receipt and advances',()=>{
+test('r8 does not poll or start another RPC until the correlated ui/message response; then confirms receipt and advances',()=>{
  const h=executionHarness(),message=h.deliver(),before=h.posted.length;
  h.advance(5000);h.advance(5000);assert.equal(h.posted.length,before);
  h.send({id:message.id+99,result:{}});h.advance(5000);assert.equal(h.posted.length,before);

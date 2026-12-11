@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {verifyUnifiedRuntime} from '../scripts/verify-unified-runtime.mjs';
 import {createLab} from '../apps/mcp/dist/main.mjs';
 import {createUnifiedWorkspaceTools,unifiedWorkspaceUri,unifiedExecutionUri} from '../apps/mcp/dist/modules/workspace/unified-tools.mjs';
 const id='12345678-1234-1234-1234-123456789abc',bootstrap='a'.repeat(64),session='b'.repeat(64);
@@ -100,9 +101,11 @@ test('Execution and preview use different immutable resource identities and matc
  const resources=(await rpc('resources/list')).result.resources;
  assert.ok(resources.some(x=>x.uri===unifiedExecutionUri));assert.ok(!resources.some(x=>x.uri===unifiedWorkspaceUri));
  const resource=(await rpc('resources/read',{uri:unifiedExecutionUri})).result.contents[0];assert.equal(resource.uri,unifiedExecutionUri);assert.match(resource.text,/stop_unified_execution_v81/);assert.match(resource.text,/id="roadmap"/);
- assert.equal(unifiedExecutionUri,'ui://widget/agent-control-execution-v81-r4.html');
+ assert.equal(unifiedExecutionUri,'ui://widget/agent-control-execution-v81-r5.html');
+ await verifyUnifiedRuntime(async(method,params)=>(await rpc(method,params)).result);
+ await assert.rejects(()=>verifyUnifiedRuntime(async(method,params)=>{const r=(await rpc(method,params)).result;if(method==='resources/read')r.contents[0].text=r.contents[0].text.replace('Workspace Desktop · v8.2 · r5','stale');return r}),/Incompatible execution resource/);
  const privateClaim=(await rpc('tools/list')).result.tools.find(t=>t.name==='claim_unified_panel_activity_v81');assert.deepEqual(privateClaim._meta.ui.visibility,['app']);
- for(const previous of ['ui://widget/agent-control-execution-v81-r2.html','ui://widget/agent-control-execution-v81-r3.html']){
+ for(const previous of ['ui://widget/agent-control-execution-v81-r2.html','ui://widget/agent-control-execution-v81-r3.html','ui://widget/agent-control-execution-v81-r4.html']){
   const alias=(await rpc('resources/read',{uri:previous})).result.contents[0];assert.equal(alias.uri,previous);assert.equal(alias.text,resource.text);
  }
  assert.ok((await rpc('resources/read',{uri:unifiedWorkspaceUri})).error);

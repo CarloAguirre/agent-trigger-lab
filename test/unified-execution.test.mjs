@@ -143,7 +143,7 @@ test('Graceful runner shutdown retains non-secret context-claim evidence',async 
  assert.ok(!JSON.stringify(interrupted.contextObservation).includes(first.model.planningKey));
 });
 
-test('Recovery opener delivers the next approved activity in the original turn without model handling intermediate keys',async t=>{
+test('Recovery opener reserves the approved activity for the verified panel without consuming its context',async t=>{
  const f=fixture(t),first=await f.bind();
  assert.equal((await first.call('start_unified_execution_v81',{...first.model,handoff:'panel'})).structuredContent.phase,'DISPATCH_PENDING');
  assert.equal((await first.call('get_unified_next_activity_v81',first.model)).structuredContent.phase,'READY');
@@ -151,9 +151,14 @@ test('Recovery opener delivers the next approved activity in the original turn w
  f.setHead(head);await f.until(x=>x?.phase==='WAITING_CI');f.setCi('success');await f.until(x=>x?.phase==='WAITING_COMMIT'&&x.activityId==='beta');
  await first.call('stop_unified_execution_v81',first.view);
  const second=await f.resumeOnce(),{opened}=second;
- assert.equal(opened.structuredContent.phase,'RUNNING');assert.equal(opened.structuredContent.execution.phase,'READY');
- assert.equal(opened.structuredContent.execution.activity.activityId,'beta');assert.equal(opened.structuredContent.execution.activity.base,head);
- assert.match(opened.content[0].text,/usa GitHub ahora/);
+ assert.equal(opened.structuredContent.phase,'RUNNING');assert.equal(opened.structuredContent.execution.phase,'DISPATCH_PENDING');assert.equal(opened.structuredContent.execution.activity,undefined);
+ const view={launchId:second.launchId,viewKey:opened._meta.unifiedView.viewKey};
+ assert.equal((await second.call('get_unified_next_activity_v81',{launchId:second.launchId,planningKey:opened.structuredContent.planningKey})).structuredContent.phase,'DISPATCH_PENDING');
+ assert.equal((await second.call('get_unified_workspace_status_v81',view))._meta.unifiedExecution.readyActivityId,null);
+ assert.equal((await second.call('claim_unified_panel_activity_v81',{...view,activityId:view.launchId})).structuredContent.phase,'PANEL_READY');
+ assert.equal((await second.call('get_unified_workspace_status_v81',view))._meta.unifiedExecution.readyActivityId,'beta');
+ const delivered=await second.call('claim_unified_panel_activity_v81',{...view,activityId:'beta'});
+ assert.equal(delivered.structuredContent.delivery.activityId,'beta');assert.equal(delivered.structuredContent.delivery.base,head);
  assert.equal((await second.call('get_unified_next_activity_v81',{launchId:second.launchId,planningKey:opened.structuredContent.planningKey})).structuredContent.phase,'WAITING');
  assert.equal(f.pointer().planRevisionHash,revision);assert.equal(f.calls.filter(a=>a.includes('POST')).length,1);
  const key=opened.structuredContent.planningKey,viewKey=opened._meta.unifiedView.viewKey;
@@ -247,15 +252,22 @@ test('Panel-driven execution combines CI and local CD gates through terminal hum
 });
 
 
-test('r4 default starts in the original model turn; next private claim requires announcement and both CI/CD gates, never leaks credentials or duplicates',async t=>{
+test('r5 planning turn cannot consume work; verified panel delivers both activities once, with CI/CD and human QA gates',async t=>{
  const cd=createLocalCd(),{key}=cd.pair(repo);t.after(()=>cd.close());
  const f=fixture(t,cd),{call,model,view}=await f.bind();
  const started=await call('start_unified_execution_v81',model);
- assert.equal(started.structuredContent.phase,'READY');
- assert.equal(started.structuredContent.activity.activityId,'alpha');
- assert.equal(started.structuredContent.activity.base,base);
- assert.match(started.content[0].text,/usa GitHub ahora/);
+ assert.equal(started.structuredContent.phase,'DISPATCH_PENDING');assert.equal(started.structuredContent.activity,undefined);
+ assert.equal(f.activity.admin({action:'session-status',projectId:id}).contextObservation.claimed,0);
+ assert.equal((await call('get_unified_next_activity_v81',model)).structuredContent.phase,'DISPATCH_PENDING');
  assert.equal((await call('get_unified_workspace_status_v81',view))._meta.unifiedExecution.readyActivityId,null);
+ assert.equal((await call('claim_unified_panel_activity_v81',{...view,activityId:'alpha'})).isError,true);
+ assert.equal((await call('claim_unified_panel_activity_v81',{...view,viewKey:model.planningKey,activityId:view.launchId})).isError,true);
+ const probe=await call('claim_unified_panel_activity_v81',{...view,activityId:view.launchId});assert.deepEqual(probe.structuredContent,{phase:'PANEL_READY',launchId:view.launchId});
+ assert.equal(f.activity.admin({action:'session-status',projectId:id}).contextObservation.claimed,0);
+ assert.equal((await call('get_unified_workspace_status_v81',view))._meta.unifiedExecution.readyActivityId,'alpha');
+ const first=await call('claim_unified_panel_activity_v81',{...view,activityId:'alpha'});assert.equal(first.structuredContent.phase,'READY');assert.equal(first.structuredContent.delivery.activityId,'alpha');assert.equal(first.structuredContent.delivery.base,base);
+ assert.equal((await call('claim_unified_panel_activity_v81',{...view,activityId:'alpha'})).isError,true);
+ assert.equal(f.activity.admin({action:'session-status',projectId:id}).contextObservation.claimed,1);
  const args={...view,activityId:'beta'};
  assert.equal((await call('claim_unified_panel_activity_v81',args)).isError,true);
  f.setHead(head);await f.until(x=>x?.phase==='WAITING_CI');
@@ -273,7 +285,7 @@ test('r4 default starts in the original model turn; next private claim requires 
  const outcomes=await Promise.all([call('claim_unified_panel_activity_v81',args),call('claim_unified_panel_activity_v81',args)]);
  const delivered=outcomes.find(x=>x.structuredContent?.phase==='READY');
  assert.ok(delivered);assert.equal(outcomes.filter(x=>x.isError).length,1);
- assert.deepEqual(delivered.structuredContent,{phase:'READY',launchId:model.launchId,activityId:'beta'});
+ assert.equal(delivered.structuredContent.phase,'READY');assert.equal(delivered.structuredContent.launchId,model.launchId);assert.equal(delivered.structuredContent.activityId,'beta');assert.deepEqual(delivered.structuredContent.delivery,delivered._meta.unifiedDelivery);
  const a=delivered._meta.unifiedDelivery;
  assert.equal(a.repository,repo);assert.equal(a.branch,branch);assert.equal(a.base,head);assert.deepEqual(a.paths,['src/beta.ts']);
  for(const secret of [view.viewKey,model.planningKey])assert.ok(!JSON.stringify(delivered).includes(secret));

@@ -25,7 +25,7 @@ test('Local Play builds one prompt from server context, retains exact project re
  const attempts=await Promise.allSettled([f.service.issue(id),f.service.issue(id)]);
  assert.equal(attempts.filter(x=>x.status==='fulfilled').length,1);
  const {status,prompt}=attempts.find(x=>x.status==='fulfilled').value;
- assert.equal(status.phase,'WAITING_LINK');assert.match(prompt,/open_project_workspace_v81/);assert.match(prompt,/no modifiques repositorios/);assert.match(prompt,/scope es EXTERNAL, usa mode EXTERNAL/);assert.match(prompt,/PREVALIDATION_REJECTED/);
+ assert.equal(status.phase,'WAITING_LINK');assert.match(prompt,/open_project_workspace_v81/);assert.match(prompt,/no modifiques repositorios/);assert.match(prompt,/scope es EXTERNAL, usa mode EXTERNAL/);assert.match(prompt,/PREVALIDATION_REJECTED/);for(const p of methodology.principles)assert.ok(prompt.includes(p.id));
  const bootstrap=/bootstrap ([a-f0-9]{64})\./.exec(prompt)[1];
  assert.equal(f.records.get(status.launchId).projectVersion,7);
  assert.deepEqual(f.records.get(status.launchId).grant.scope,f.scope);

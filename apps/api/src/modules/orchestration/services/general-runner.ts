@@ -114,7 +114,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
   const context={schema:2,projectId:id,edtSha:p.context.edtSha,proposalHash:s.proposalHash,repository:s.repository,branch:s.branch,base:s.activityBase,baseBranch:s.baseBranch,workflowId:s.workflowId,activityId:a.id,wbs:String(a.wbs||a.id),activity:a,paths:a.paths,maxActivities:p.plan.activities.filter(x=>x.mode==='AGENT'&&!s.history.some(y=>y.activityId===x.id)).length,expiresAt:s.expiresAt,methodology:p.context.methodology,...(s.repairEvidence?{repairEvidence:s.repairEvidence}:{}),restrictions:['Un único commit directo sobre el SHA base indicado. Solo archivos exactos revisados.','Preserva rama base, workflow, pruebas y datos. No despliegues ni debilites verificaciones. No ejecutes otra actividad. Respeta todas las confirmaciones del host y GitHub.','Si el alcance es insuficiente o surge un impedimento, detente e informa; no amplíes permisos.']};
   requireAllowed(id);const result=await bridge({action:'start',context});if(!await current(s)){await revoke(id);fail('Solicitud cancelada')}
   const ticket=object(result).ticket;if(typeof ticket!=='string'||!/^[a-f0-9]{64}$/.test(ticket))fail('MCP no confirmó solicitud');
-  const waiting=await move(s,'WAITING_COMMIT',{message:'Esperando actividad autorizada en ChatGPT.'});await publishView(waiting,p);try{const details=workspaceDetails(await projects.get(id),p.plan,waiting);if(validWorkspaceDetails(details))await bridge({action:'workspace-details',details})}catch{/* optional view; never changes authorization */}if(!await current(waiting))fail('Solicitud cancelada');tickets.set(id,ticket);schedule(id);return {runner:waiting,ticket}
+  const waiting=await move(s,'WAITING_COMMIT',{message:'Actividad reservada; esperando entrega del panel y commit verificable.'});await publishView(waiting,p);try{const details=workspaceDetails(await projects.get(id),p.plan,waiting);if(validWorkspaceDetails(details))await bridge({action:'workspace-details',details})}catch{/* optional view; never changes authorization */}if(!await current(waiting))fail('Solicitud cancelada');tickets.set(id,ticket);schedule(id);return {runner:waiting,ticket}
  }
  async function prepare(s:GeneralRunnerState,n:GeneralSelection,{reconcile=false}={}):Promise<RunnerActionResponse>{
   const stored=await read(s.projectId);if(closed||!stored||stored.phase!==s.phase||stored.executionId!==s.executionId)fail('Estado cambió antes de preparar');
@@ -142,7 +142,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
    const head=await checkRefs(s);if(!await current(s))return;
    if(head===s.activityBase){
     if(s.commit)fail('La rama retrocedió');
-    if(s.reconcileOnly||['STOPPED','EXPIRED'].includes(session.phase)||now()>=s.expiresAt){await finish(s,'STOPPED',{message:'Sin commit nuevo. Sesión detenida: '+(session.reason||session.phase)+'. Reanuda explícitamente.'});return}
+    if(s.reconcileOnly||['STOPPED','EXPIRED'].includes(session.phase)||now()>=s.expiresAt){const evidence=session.contextObservation;const reason=now()>=s.expiresAt?(evidence&&evidence.claimed<evidence.requests?'DISPATCH_UNCONFIRMED: contexto no recuperado.':'COMMIT_TIMEOUT: sin commit verificable durante la autorización.'):(session.reason||session.phase);await finish(s,'STOPPED',{message:'Sin commit nuevo. Sesión detenida: '+reason+'. Reanuda explícitamente.'});return}
     schedule(id);return;
    }
    if(s.commit&&head!==s.commit)fail('La rama cambió durante CI');

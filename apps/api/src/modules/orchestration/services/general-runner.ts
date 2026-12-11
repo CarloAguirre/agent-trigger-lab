@@ -142,7 +142,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
    const head=await checkRefs(s);if(!await current(s))return;
    if(head===s.activityBase){
     if(s.commit)fail('La rama retrocedió');
-    if(s.reconcileOnly||['STOPPED','EXPIRED'].includes(session.phase)||now()>=s.expiresAt){const evidence=session.contextObservation;const reason=now()>=s.expiresAt?(evidence&&evidence.claimed<evidence.requests?'DISPATCH_UNCONFIRMED: contexto no recuperado.':'COMMIT_TIMEOUT: sin commit verificable durante la autorización.'):(session.reason||session.phase);await finish(s,'STOPPED',{message:'Sin commit nuevo. Sesión detenida: '+reason+'. Reanuda explícitamente.'});return}
+    if(s.reconcileOnly||['STOPPED','EXPIRED'].includes(session.phase)||now()>=s.expiresAt){const evidence=shutdownObservation(session.contextObservation);const reason=now()>=s.expiresAt?(evidence&&typeof evidence.claimed==='number'&&typeof evidence.requests==='number'&&evidence.claimed<evidence.requests?'DISPATCH_UNCONFIRMED: contexto no recuperado.':'COMMIT_TIMEOUT: sin commit verificable durante la autorización.'):(session.reason||session.phase);await finish(s,'STOPPED',{message:'Sin commit nuevo. Sesión detenida: '+reason+'. Reanuda explícitamente.'});return}
     schedule(id);return;
    }
    if(s.commit&&head!==s.commit)fail('La rama cambió durante CI');

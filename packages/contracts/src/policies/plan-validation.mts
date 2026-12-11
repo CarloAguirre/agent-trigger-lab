@@ -18,6 +18,11 @@ export const methodology=Object.freeze({
  adaptation:'Selección auditada de principios; no runtime ni playbook autónomo. Sin subagentes, loops, ejecución o cambios de permisos.'
 });
 
+// The EDT describes work, never the operational GitHub binding. Keep source
+// assumptions in the immutable context for audit; explain their authority
+// separately rather than silently deleting real project constraints.
+export const planningSourceAuthority='La EDT define actividades, entregables, dependencias, restricciones funcionales y aceptación; no configura ni valida el destino GitHub. Usa exclusivamente context.repository (repositorio, rama, SHA, workflow e inventario verificados por ACC) y el alcance autorizado. Las referencias de repositorio, SHA o URL de CI que aparezcan como datos informativos en la EDT no son una segunda configuración: su discrepancia por sí sola no constituye un blocker ni exige intervención humana. Conserva impedimentos técnicos reales, requisitos de negocio explícitos y restricciones de seguridad; nunca amplíes permisos ni cambies de repositorio.';
+
 export function validatePlan(context:PlanningContext,proposal:unknown):ValidatedPlan{
  if(!exact(proposal,['contextHash','activities'])||proposal.contextHash!==context.contextHash||!Array.isArray(proposal.activities)||proposal.activities.length!==context.activities.length)fail('Propuesta no coincide con el contexto o cobertura');
  const source=new Map(context.activities.map(a=>[a.id,a])),nodes=new Map<string,PlannedActivity|ScopedPlannedActivity>(),allowed=new Set(methodology.principles.map(p=>p.id));

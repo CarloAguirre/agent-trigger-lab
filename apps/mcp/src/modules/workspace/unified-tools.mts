@@ -1,6 +1,6 @@
 import {randomBytes} from 'node:crypto';
 import {unifiedId,unifiedSecret,validUnifiedStatus,validUnifiedPlanningContext,withinUnifiedScope,type UnifiedPlanningContext,type UnifiedLaunchStatus} from '@agent/contracts';
-import {validatePlan} from '@agent/contracts/planning';
+import {validatePlan,planningSourceAuthority} from '@agent/contracts/planning';
 import {exact,digest,matchesTicket} from '../../shared/security/tickets.mjs';
 import {result,toolText,toolUnavailable,type RpcReply} from '../../protocol/reply.mjs';
 import {validWorkspaceView} from '@agent/contracts/workspace-view';
@@ -19,7 +19,7 @@ export const previousUnifiedExecutionUri='ui://widget/agent-control-execution-v8
 const idSchema={type:'string',pattern:'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'};
 const secretSchema={type:'string',pattern:'^[a-f0-9]{64}$'};
 const outputSchema={type:'object',properties:{launchId:idSchema,projectId:idSchema,phase:{type:'string',enum:['WAITING_LINK','LINKED','PLAN_VALIDATED','RUNNING','PAUSED','STOPPED','EXPIRED']},version:{type:'integer',minimum:0},expiresAt:{type:'integer'},proposalHash:{anyOf:[secretSchema,{type:'null'}]}},required:['launchId','projectId','phase','version','expiresAt','proposalHash'],additionalProperties:false};
-const proposalRules='Usa exactamente contextHash y los IDs activity.id del contexto (no WBS salvo coincidencia exacta). Para scope EXTERNAL usa exclusivamente mode EXTERNAL aunque la aceptación sea humana; conserva QA humana, paths []. Para DEVELOPMENT usa AGENT, HUMAN o MIXED según corresponda. Solo AGENT declara paths exactos dentro del alcance. Usa IDs de principios auditados y dependencias por ID. Si MCP devuelve PREVALIDATION_REJECTED, corrige el motivo y vuelve a enviar una sola vez con la misma planningKey. No reintentes otros errores ni repitas vinculación.';
+const proposalRules=planningSourceAuthority+' Usa exactamente contextHash y los IDs activity.id del contexto (no WBS salvo coincidencia exacta). Para scope EXTERNAL usa exclusivamente mode EXTERNAL aunque la aceptación sea humana; conserva QA humana, paths []. Para DEVELOPMENT usa AGENT, HUMAN o MIXED según corresponda. Solo AGENT declara paths exactos dentro del alcance. Usa IDs de principios auditados y dependencias por ID. Si MCP devuelve PREVALIDATION_REJECTED, corrige el motivo y vuelve a enviar una sola vez con la misma planningKey. No reintentes otros errores ni repitas vinculación.';
 const planKeySchema={launchId:idSchema,planningKey:secretSchema};
 function executionArgs(value:unknown,keys:readonly string[]):value is Record<string,unknown>{return exact(value,keys)||exact(value,[...keys,'handoff'])&&value.handoff==='panel'}
 const activitySchema={type:'object',properties:{id:{type:'string'},mode:{type:'string',enum:['AGENT','MIXED','HUMAN','EXTERNAL']},objective:{type:'string'},dependencies:{type:'array',items:{type:'string'}},acceptance:{type:'array',items:{type:'string'}},validation:{type:'string'},blockers:{type:'array',items:{type:'string'}},principles:{type:'array',items:{type:'string'}},paths:{type:'array',items:{type:'string'}}},required:['id','mode','objective','dependencies','acceptance','validation','blockers','principles','paths'],additionalProperties:false};

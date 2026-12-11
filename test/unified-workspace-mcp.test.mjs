@@ -54,7 +54,8 @@ test('Model planning capability is separate from view capability and permits onl
  assert.equal((await call('submit_unified_plan_v81',{...args,proposal})).isError,true);
  assert.equal((await call('get_unified_plan_context_v81',{launchId:id,planningKey:viewKey})).isError,true);
  assert.equal((await call('get_unified_workspace_status_v81',{launchId:id,viewKey:planningKey})).isError,true);
- assert.deepEqual((await call('get_unified_plan_context_v81',args)).structuredContent,{context,scope});
+ const received=await call('get_unified_plan_context_v81',args);
+ assert.deepEqual(received.structuredContent,{context,scope});assert.match(received.content[0].text,/context\.repository/);assert.match(received.content[0].text,/discrepancia por sí sola no constituye un blocker/);assert.match(received.content[0].text,/impedimentos técnicos reales/);
  assert.equal((await call('get_unified_plan_context_v81',args)).isError,true);
  const results=await Promise.all([call('submit_unified_plan_v81',{...args,proposal}),call('submit_unified_plan_v81',{...args,proposal})]);
  assert.equal(results.filter(r=>r.structuredContent?.phase==='PLAN_VALIDATED').length,1);

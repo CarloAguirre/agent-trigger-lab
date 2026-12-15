@@ -12,19 +12,20 @@ import {createClaudeCoordinator} from './modules/claude/coordinator.mjs';
 import {createClaudeWorker} from './modules/claude/worker.mjs';
 import {unifiedSecret} from '@agent/contracts';
 import {createUnifiedLinkClient,type UnifiedLinkClient} from './modules/workspace/unified-link-client.mjs';
-export function createLab({log=console.log,unifiedLink,unifiedExecution=false,claudeWorkspace,claudeBridgeKey}:{log?:Log;unifiedLink?:UnifiedLinkClient;unifiedExecution?:boolean;claudeWorkspace?:string;claudeBridgeKey?:string}={}){
+export function createLab({log=console.log,unifiedLink,unifiedExecution=false,claudeWorkspace,claudeBridgeKey,globalMode=false}:{log?:Log;unifiedLink?:UnifiedLinkClient;unifiedExecution?:boolean;claudeWorkspace?:string;claudeBridgeKey?:string;globalMode?:boolean}={}){
  const planning=createPlanningBridge(),activity=createActivityBridge(),diagnostics=createDiagnostics(log);
- const localClaude=!!claudeWorkspace;
- if(localClaude&&(!unifiedLink||!unifiedExecution||!unifiedSecret(claudeBridgeKey)))throw Error('Claude requires local execution and bridge authorization');
- const claude=localClaude?{key:claudeBridgeKey!,coordinator:createClaudeCoordinator(unifiedLink!,activity,createClaudeWorker(claudeWorkspace!))}:undefined;
- return {mcp:createPublicServer(createDispatch(planning,activity,diagnostics,!localClaude&&unifiedLink?createUnifiedWorkspaceTools(unifiedLink,Date.now,unifiedExecution?activity:undefined):undefined,localClaude)),admin:createAdminServer(activity,planning,diagnostics,claude)};
+ const localClaude=!!claudeWorkspace&&!globalMode;
+ if((localClaude||globalMode)&&(!unifiedLink||!unifiedExecution||!unifiedSecret(claudeBridgeKey)))throw Error('Claude requires local execution and bridge authorization');
+ const claude=(localClaude||globalMode)?{key:claudeBridgeKey!,coordinator:createClaudeCoordinator(unifiedLink!,activity,globalMode?createClaudeWorker:createClaudeWorker(claudeWorkspace!))}:undefined;
+ return {mcp:createPublicServer(createDispatch(planning,activity,diagnostics,!localClaude&&unifiedLink?createUnifiedWorkspaceTools(unifiedLink,Date.now,unifiedExecution?activity:undefined):undefined,localClaude),claude?createDispatch(planning,activity,diagnostics,undefined,true):undefined),admin:createAdminServer(activity,planning,diagnostics,claude)};
 }
 export function startMcp(){
- const key=process.env.ACC_UNIFIED_BRIDGE_KEY,unifiedExecution=process.env.ACC_UNIFIED_EXECUTION==='1',claudeWorkspace=process.env.ACC_CLAUDE_WORKSPACE;
+ const key=process.env.ACC_UNIFIED_BRIDGE_KEY,unifiedExecution=process.env.ACC_UNIFIED_EXECUTION==='1',claudeWorkspace=process.env.ACC_CLAUDE_WORKSPACE,globalMode=process.env.ACC_GLOBAL_MODE==='1';
+ delete process.env.ACC_GLOBAL_MODE;
  delete process.env.ACC_CLAUDE_WORKSPACE;
  delete process.env.ACC_UNIFIED_BRIDGE_KEY;delete process.env.ACC_UNIFIED_EXECUTION;
  if(unifiedExecution&&!key)throw Error('Unified execution requires bridge key');
- const {mcp,admin}=createLab({unifiedLink:key?createUnifiedLinkClient(key):undefined,unifiedExecution,claudeWorkspace,claudeBridgeKey:key}),ports=readMcpPorts();
+ const {mcp,admin}=createLab({unifiedLink:key?createUnifiedLinkClient(key):undefined,unifiedExecution,claudeWorkspace,claudeBridgeKey:key,globalMode}),ports=readMcpPorts();
  mcp.listen(ports.mcp,LOOPBACK,()=>console.log('MCP http://127.0.0.1:'+localPort(mcp)+'/mcp'));
  admin.listen(ports.admin,LOOPBACK,()=>console.log('Local emitter http://127.0.0.1:'+localPort(admin)));
 }

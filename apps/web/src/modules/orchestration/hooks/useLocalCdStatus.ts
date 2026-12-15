@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 import {localCdEnabled} from '../../../config/unified-preview';
 import {getLocalCdStatus,type LocalCdStatus} from '../services/local-cd.service';
-export function useLocalCdStatus(repository?:string){
+export function useLocalCdStatus(repository?:string,required=localCdEnabled){
  const [status,setStatus]=useState<LocalCdStatus|null>(null);
  useEffect(()=>{
   if(!localCdEnabled)return;
@@ -11,5 +11,5 @@ export function useLocalCdStatus(repository?:string){
   return()=>{live=false;clearInterval(timer)};
  },[]);
  const connected=!!status?.connected&&!!repository&&status.repository===repository;
- return {enabled:localCdEnabled,connected,ready:!localCdEnabled||connected&&!status?.busy,repository:status?.repository??null};
+ return {enabled:required,connected,ready:!required||connected&&!status?.busy,repository:status?.repository??null};
 }

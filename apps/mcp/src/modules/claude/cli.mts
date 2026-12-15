@@ -10,7 +10,7 @@ export function claudeArguments(paths:string[],planning:boolean){
  // Only the operator's explicitly approved activity paths are pre-authorized.
  // The host retains normal permission checks. No Bash, Git, subagent or unsafe mode.
  const allow=['Read','Glob','Grep','mcp__acc_pstack__get_pstack_catalog_v83','mcp__acc_pstack__get_pstack_document_v83',...paths.flatMap(p=>['Edit(./'+p+')','Write(./'+p+')'])];
- const config={mcpServers:{acc_pstack:{type:'http',url:'http://127.0.0.1:8787/mcp'}}};
+ const config={mcpServers:{acc_pstack:{type:'http',url:'http://127.0.0.1:8787/pstack'}}};
  const settings={permissions:{deny:['Bash','PowerShell','Read(./.env)','Read(./.env.*)','Read(./**/.env)','Read(./**/.env.*)','Read(./**/.git/**)','Read(./**/secrets/**)','Read(./**/credentials/**)']}};
  return ['--print','--output-format','json','--permission-mode','default','--max-turns','24','--tools',tools.join(','),'--allowedTools',allow.join(','),'--strict-mcp-config','--mcp-config',JSON.stringify(config),'--setting-sources','user','--settings',JSON.stringify(settings),...(planning?['--json-schema',JSON.stringify(proposalSchema)]:[])];
 }

@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import type {UnifiedLaunchStatus} from '@agent/contracts';
+import type {UnifiedLaunchStatus,UnifiedLaunchRequest} from '@agent/contracts';
 import {getUnifiedLaunch,issueUnifiedLaunch,stopUnifiedLaunch} from '../services/unified-launch.service';
 export function useUnifiedLaunch(projectId:string){
  const [status,setStatus]=useState<UnifiedLaunchStatus|null>(null),[prompt,setPrompt]=useState(''),[busy,setBusy]=useState(false),[ready,setReady]=useState(false),[error,setError]=useState('');
@@ -11,10 +11,10 @@ export function useUnifiedLaunch(projectId:string){
   catch{failed()}finally{lock.current=false}
  }
  useEffect(()=>{alive.current=true;void refresh();const timer=setInterval(()=>{void refresh()},3000);return()=>{alive.current=false;clearInterval(timer)}},[projectId]);
- async function issue(){
+ async function issue(selection?:UnifiedLaunchRequest){
   if(lock.current||!ready||status)return false;
   lock.current=true;setBusy(true);setError('');
-  try{const r=await issueUnifiedLaunch(projectId);if(!alive.current)return false;setStatus(r.status);setPrompt(r.prompt);return true}
+  try{const r=await issueUnifiedLaunch(projectId,selection);if(!alive.current)return false;setStatus(r.status);setPrompt(r.prompt);return true}
   catch{failed();return false}finally{lock.current=false;if(alive.current)setBusy(false)}
  }
  async function stop(){

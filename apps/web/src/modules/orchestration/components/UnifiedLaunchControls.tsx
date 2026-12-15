@@ -11,7 +11,7 @@ const compactRunnerLabels:Partial<Record<RunnerState['phase'],string>>={HUMAN_RE
 export function UnifiedLaunchControls({projectId,projectName,eligible,blockedReason,recovering=false,repository,runnerPhase,launch,profile}:{projectId:string;projectName:string;eligible:boolean;blockedReason?:string;recovering?:boolean;repository?:string;runnerPhase?:RunnerState['phase'];launch:ReturnType<typeof useUnifiedLaunch>;profile:ExecutionProfile}){
  const [open,setOpen]=useState(false);
  const isClaude=globalModeEnabled?profile.agent==='CLAUDE':claudeCodeEnabled;
- const cd=useLocalCdStatus(repository,globalModeEnabled?profile.localCd:undefined);
+ const cd=useLocalCdStatus(repository,globalModeEnabled?(isClaude||profile.localCd):undefined,isClaude?'CLAUDE':'DESKTOP');
  useEffect(()=>{if(launch.status&&launch.status.phase!=='WAITING_LINK')setOpen(false)},[launch.status?.phase]);
  async function start(){
   if(!isClaude)setOpen(true);
@@ -20,8 +20,8 @@ export function UnifiedLaunchControls({projectId,projectName,eligible,blockedRea
  async function stop(){if(window.confirm('¿Detener esta sesión v8.1? Se revocan nuevas actividades; un commit ya iniciado puede terminar.')){if(await launch.stop())setOpen(false)}}
  const phaseLabel=launch.status?(isClaude&&launch.status.phase==='WAITING_LINK'?'Iniciando Claude':labels[launch.status.phase]):runnerPhase?(compactRunnerLabels[runnerPhase]||runnerLabels[runnerPhase]):launch.ready&&eligible&&cd.ready?'Listo para iniciar':'Pendiente';
  const cdRelevant=cd.enabled&&(eligible||!!launch.status);
- const cdHint=cdRelevant&&!cd.connected?'Conecta VS Code':cdRelevant&&!launch.status&&!cd.ready?'CD local ocupado':'';
- const playHint=!launch.status?(blockedReason||(!eligible?'Revisa las integraciones y requisitos del proyecto.':cdHint==='Conecta VS Code'?'Vincula ACC Connector al repositorio de este proyecto.':cdHint)):undefined;
+ const cdHint=cdRelevant&&!cd.connected?(isClaude?'Conecta Claude en VS Code':'Conecta VS Code'):cdRelevant&&!launch.status&&!cd.ready?'CD local ocupado':'';
+ const playHint=!launch.status?(blockedReason||(!eligible?'Revisa las integraciones y requisitos del proyecto.':(cdHint==='Conecta VS Code'||cdHint==='Conecta Claude en VS Code')?'Vincula ACC Connector al repositorio de este proyecto.':cdHint)):undefined;
  const playTitle=playHint||(unifiedExecutionEnabled?'Autorizar planificación y ejecución de actividades AGENT en rama aislada con CI, sin merge ni despliegue.':'Autorizar planificación con EDT, GitHub y Pstack configurados. Esta vista previa no modifica repositorios.');
  return <>
   <span className="project-launch-actions" role="group" aria-label="Control de ejecución" title={playHint||undefined}>

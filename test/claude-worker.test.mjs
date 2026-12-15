@@ -36,3 +36,5 @@ test('Local execution environments do not inherit ACC keys or database credentia
  assert.equal(result.stdout,'actual stdin');assert.equal(result.code,0);
  controller.abort();await assert.rejects(runCommand(process.execPath,['-e',''],{cwd:process.cwd(),env:process.env,signal:controller.signal,timeout:5000}));
 });
+
+test('Claude worker uses the linked developer working tree, no managed clone or destructive cleanup',async()=>{const {readFile}=await import('node:fs/promises');const code=await readFile('apps/mcp/src/modules/claude/worker.mts','utf8');assert.match(code,/const root=await realpath\(folder\),directory=root/);assert.match(code,/Local workspace contains uncommitted changes/);assert.match(code,/Local HEAD does not match authorized SHA/);assert.match(code,/\['switch','-c',branch,sha\]/);assert.doesNotMatch(code,/\['clone'|\['worktree'|\['reset'|\['stash'|\['clean'/);assert.ok(code.indexOf('publishEvidence({')<code.indexOf("await git(['push'"));});

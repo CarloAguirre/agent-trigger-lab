@@ -29,6 +29,7 @@ function activate(context){
   if(polling||!binding||disposed)return;polling=true;
   const current=binding;
   try{
+   if(current.claude&&vscode.workspace.textDocuments.some(d=>d.isDirty)){await disconnect();output.appendLine('Unsaved editor changes: Claude connection revoked.');return;}
    const reply=await request('poll',current.key,{});
    if(binding!==current)return;
    if(!reply||!Object.hasOwn(reply,'activeJobId')||!Object.hasOwn(reply,'job'))throw Error('Invalid connector reply');
@@ -79,7 +80,7 @@ function activate(context){
    const reply=await request('pair',code,{repository:workspace.repository,...(claude?{mode:'CLAUDE',workspace:folder}:{})});
    if(typeof reply?.key!=='string'||!/^[a-f0-9]{64}$/.test(reply.key)||reply.repository!==workspace.repository)throw Error('Pairing not confirmed');
    if(disposed){await request('disconnect',reply.key,{}).catch(()=>{});return}
-   binding={key:reply.key,config:{...workspace,storage,tools}};
+   binding={key:reply.key,claude,config:{...workspace,storage,tools}};
    show(claude?'$(check) ACC: Claude connected':'$(check) ACC: connected');output.appendLine('Connected to '+workspace.repository+'; waiting for ACC-authorized local work.');
    timer=setInterval(()=>void poll(),2500);void poll();
   }catch(e){vscode.window.showErrorMessage('ACC connection failed: '+(e instanceof Error?e.message:'Unknown error'))}

@@ -32,3 +32,5 @@ export * from './dtos/local-cd.mjs';
 export * from './dtos/claude-local.mjs';
 
 export * from './dtos/integration-pr.mjs';
+
+export * from './dtos/claude-usage.mjs';

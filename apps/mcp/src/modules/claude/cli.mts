@@ -1,4 +1,4 @@
-import {validPaths} from '@agent/contracts';
+import {validPaths,claudeUsageFromResult,encodeClaudeUsage,type ClaudeUsagePhase} from '@agent/contracts';
 import {record} from '../../shared/security/tickets.mjs';
 import {pstackSource} from '../methodology/pstack-snapshot.mjs';
 import {pstackInstruction,createPstackTools} from '../methodology/pstack.mjs';
@@ -30,16 +30,24 @@ export function parseClaudeOutput(stdout:string,planning:boolean):unknown{
 export const claudeHostPolicy='En Claude Code, ACC es el ejecutor autorizado de Git, instalación, build, test, evidencia local y publicación. Tú planificas o editas archivos del alcance; ACC ejecuta los comandos de validación tras tus cambios y antes de avanzar. No solicites permiso rutinario para Bash ni acceso a GitHub Actions: no necesitas ejecutarlos tú. Una comprobación aún no ejecutada se describe en validation/acceptance, no en blockers. Registra blockers solo para impedimentos concretos verificados que ACC y el agente no pueden resolver dentro del alcance; no inventes ni suprimas impedimentos reales. El plan no declara pruebas realizadas. Usa los documentos Pstack completos incluidos a continuación; consulta el catálogo MCP para referencias adicionales.';
 export function createClaudeCli(file:string,command:Command=runCommand){
  const methodology=createPstackTools();
- return async function run({cwd,paths,planning=false,prompt,signal,deadline,emit=()=>{}}:{cwd:string;paths:string[];planning?:boolean;prompt:string;signal:AbortSignal;deadline:number;emit?:ProgressSink}){
+ return async function run({cwd,paths,planning=false,phase,prompt,signal,deadline,emit=()=>{}}:{cwd:string;paths:string[];planning?:boolean;phase?:ClaudeUsagePhase;prompt:string;signal:AbortSignal;deadline:number;emit?:ProgressSink}){
   const time=Math.min(240000,deadline-Date.now());if(time<=0||signal.aborted)throw Error('Claude authorization expired');
   const stream=createClaudeStream(emit,paths);let streamed=false;
   emit('[Pstack] Versión fijada: '+pstackSource.commit);
   const core=await methodology.coreContext(path=>emit('[Pstack] Documento verificado e incluido en contexto: '+path));
   emit('[Pstack] Contexto metodológico verificado; iniciando Claude Code');
+  let final:unknown,outcome:'ok'|'failed'='failed';
+  try{
   const r=await command(file,claudeArguments(paths,planning),{cwd,env:userEnvironment(),signal,timeout:time,input:pstackInstruction+'\n\n'+claudeHostPolicy+'\n\n'+core+'\n\n'+claudeHostPolicy+'\n\n'+prompt,maxBytes:8*1024*1024,onStdout:chunk=>{streamed=true;stream.write(chunk)}});
-  if(r.code!==0)throw Error('Claude Code returned a nonzero exit code; check authentication and permissions');
-  if(!streamed)stream.write(Buffer.from(r.stdout));
-  const result=parseClaudeOutput(JSON.stringify(stream.finish()),planning);
-  emit('[Claude] Respuesta final recibida y validada por ACC');return result;
+   if(!streamed)stream.write(Buffer.from(r.stdout));
+   // A terminal error result can still carry billable usage.
+   if(r.code!==0){try{final=stream.finish()}catch{/* metrics unavailable */}throw Error('Claude Code returned a nonzero exit code; check authentication and permissions')}
+   final=stream.finish();
+   const result=parseClaudeOutput(JSON.stringify(final),planning);
+   outcome='ok';emit('[Claude] Respuesta final recibida y validada por ACC');return result;
+  }finally{
+   // Exactly one sample per CLI invocation, including failures. Missing usage is not zero.
+   try{emit(encodeClaudeUsage(claudeUsageFromResult(final,planning?'plan':phase??'implementation',outcome)))}catch{/* observability must never alter execution */}
+  }
  };
 }

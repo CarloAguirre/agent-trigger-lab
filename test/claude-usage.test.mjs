@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {claudeUsageFromResult,encodeClaudeUsage,parseClaudeUsage,summarizeClaudeUsage} from '@agent/contracts';
+test('Usage keeps cache categories distinct and never substitutes zero for unavailable metrics',()=>{
+ const plan=claudeUsageFromResult({type:'result',usage:{input_tokens:10,output_tokens:5,cache_read_input_tokens:70,cache_creation_input_tokens:20},total_cost_usd:0.01},'plan','ok');
+ const work=claudeUsageFromResult({type:'result',usage:{input_tokens:0,output_tokens:8,cache_read_input_tokens:100},total_cost_usd:0.02},'implementation','failed');
+ const missing=claudeUsageFromResult(null,'tdd','failed');
+ const rows=[{activityId:null,message:encodeClaudeUsage(plan)},{activityId:'a',message:encodeClaudeUsage(work)},{activityId:'a',message:encodeClaudeUsage(missing)}];
+ assert.deepEqual(parseClaudeUsage(rows[0].message),plan);
+ assert.equal(parseClaudeUsage(rows[0].message+' extra'),null);
+ assert.equal(parseClaudeUsage(rows[0].message.replace('entrada=10','entrada=9999999999999')),null);
+ const report=summarizeClaudeUsage([...rows,{activityId:'b',message:rows[0].message},{activityId:'a',message:'[Claude] '+rows[1].message}]);
+ assert.equal(report.total.calls,3);assert.equal(report.total.failed,2);
+ assert.deepEqual(report.total.input,{total:10,reported:2});
+ assert.deepEqual(report.total.cacheRead,{total:170,reported:2});
+ assert.deepEqual(report.total.cacheWrite,{total:20,reported:1});
+ assert.deepEqual(report.groups[1].totals.output,{total:8,reported:1});
+ assert.equal(report.total.costUsd.total,0.03);
+ assert.equal(report.groups.length,2);
+});

@@ -153,6 +153,12 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  const logs=createActivityLogRepository(db),entry={seq:1,at:Date.now(),activityId,message:'[Pstack] Principio previsto: prove-it-works'};
  await logs.append(eid,other,[entry]);await logs.append(eid,other,[entry]);
  const history=await logs.read(other,activityId,0);assert.equal(history.events.length,1);assert.equal(history.events[0].message,entry.message);assert.equal((await logs.read(other,activityId,history.cursor)).events.length,0);assert.equal((await logs.read(id,activityId,0)).events.length,0);
+ const {encodeClaudeUsage}=await import('@agent/contracts');
+ const planUsage=encodeClaudeUsage({phase:'plan',outcome:'ok',input:10,output:5,cacheRead:0,cacheWrite:12,costUsd:0.01});
+ const taskUsage=encodeClaudeUsage({phase:'implementation',outcome:'failed',input:8,output:4,cacheRead:100,cacheWrite:0,costUsd:0.02});
+ const samples=[{...entry,seq:2,activityId:null,message:planUsage},{...entry,seq:3,message:taskUsage}];
+ await logs.append(eid,other,samples);await logs.append(eid,other,samples);
+ const usage=await logs.usage(other);assert.equal(usage.total.calls,2);assert.equal(usage.total.failed,1);assert.deepEqual(usage.total.input,{total:18,reported:2});assert.equal((await logs.usage(id)).total.calls,0);
  await assert.rejects(()=>logs.append(eid,id,[entry]));await assert.rejects(()=>logs.append(eid,other,[{...entry,message:'[ACC] altered'}]));
  await assert.rejects(()=>db.undoLastMigration(),/evidence cannot be rolled back/);
 });

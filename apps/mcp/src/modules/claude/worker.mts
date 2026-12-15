@@ -122,7 +122,7 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
    if(tests.length&&source.length){
     await authorize();
     emit('[TDD] Preparando pruebas antes de implementar');
-    await c.claude({cwd:c.directory,paths:tests,signal,deadline,emit,prompt:'FASE TDD: añade primero las pruebas de comportamiento de esta actividad, únicamente en '+JSON.stringify(tests)+'. No cambies código productivo. No declares resultados de pruebas: ACC las ejecutará. Si no resulta pertinente, deja la razón y no hagas pruebas artificiales.\n'+JSON.stringify(input.activity)});
+    await c.claude({cwd:c.directory,paths:tests,signal,deadline,emit,phase:'tdd',prompt:'FASE TDD: añade primero las pruebas de comportamiento de esta actividad, únicamente en '+JSON.stringify(tests)+'. No cambies código productivo. No declares resultados de pruebas: ACC las ejecutará. Si no resulta pertinente, deja la razón y no hagas pruebas artificiales.\n'+JSON.stringify(input.activity)});
     if((await inspect(tests)).length){
      const red=await checks();tdd=red.ok?'test-first-green':'test-first-red';feedback=red.ok?'Las pruebas añadidas ya pasan con la línea base; revisa si cubren realmente el requisito.':red.feedback;
     }else tdd='no-test-first-change';

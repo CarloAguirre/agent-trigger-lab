@@ -41,3 +41,16 @@ test('Local execution environments do not inherit ACC keys or database credentia
 test('Claude worker uses the linked developer working tree, no managed clone or destructive cleanup',async()=>{const {readFile}=await import('node:fs/promises');const code=await readFile('apps/mcp/src/modules/claude/worker.mts','utf8');assert.match(code,/const root=await realpath\(folder\),directory=root/);assert.match(code,/Local workspace contains uncommitted changes/);assert.match(code,/Local HEAD does not match authorized SHA/);assert.match(code,/\['switch','-c',branch,sha\]/);assert.doesNotMatch(code,/\['clone'|\['worktree'|\['reset'|\['stash'|\['clean'/);assert.ok(code.indexOf('publishEvidence({')<code.indexOf("await git(['push'"));});
 
 test('Local npm validation supports existing repositories without a lockfile without writing one',()=>{assert.deepEqual(npmInstallArgs(npmValidationProfile(true)),['ci','--ignore-scripts','--no-audit','--no-fund']);assert.deepEqual(npmInstallArgs(npmValidationProfile(false)),['install','--package-lock=false','--ignore-scripts','--no-audit','--no-fund']);assert.notEqual(npmValidationProfile(true),npmValidationProfile(false));});
+
+test('Claude CLI accounts once for completed and failed invocations without changing execution policy',async()=>{
+ const {parseClaudeUsage}=await import('@agent/contracts');
+ for(const code of [0,1]){
+  const messages=[],run=createClaudeCli('/fake/claude',async()=>({code,stdout:JSON.stringify({type:'result',subtype:code?'error_during_execution':'success',is_error:!!code,result:'done',usage:{input_tokens:20,output_tokens:7,cache_read_input_tokens:100,cache_creation_input_tokens:30},total_cost_usd:0.0123}),stderr:''}));
+  const promise=run({cwd:process.cwd(),paths:['src/a.ts'],phase:'tdd',prompt:'fixture',signal:new AbortController().signal,deadline:Date.now()+30000,emit:m=>messages.push(m)});
+  if(code)await assert.rejects(promise,/nonzero exit/);else assert.equal(await promise,'done');
+  assert.deepEqual(messages.map(parseClaudeUsage).filter(Boolean),[{phase:'tdd',outcome:code?'failed':'ok',input:20,output:7,cacheRead:100,cacheWrite:30,costUsd:0.0123}]);
+ }
+ const messages=[],run=createClaudeCli('/fake/claude',async()=>{throw Error('cancelled')});
+ await assert.rejects(run({cwd:process.cwd(),paths:['src/a.ts'],prompt:'fixture',signal:new AbortController().signal,deadline:Date.now()+30000,emit:m=>messages.push(m)}),/cancelled/);
+ assert.deepEqual(messages.map(parseClaudeUsage).filter(Boolean),[{phase:'implementation',outcome:'failed',input:null,output:null,cacheRead:null,cacheWrite:null,costUsd:null}]);
+});

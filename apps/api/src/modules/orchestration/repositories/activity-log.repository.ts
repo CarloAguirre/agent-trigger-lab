@@ -1,5 +1,5 @@
 import type {DataSource} from 'typeorm';
-import {unifiedId} from '@agent/contracts';
+import {unifiedId,claudeUsagePrefix,parseClaudeUsage,summarizeClaudeUsage} from '@agent/contracts';
 export interface ActivityLogEvent {seq:number;at:number;message:string;activityId:string|null}
 export interface ActivityLogBatch {events:ActivityLogEvent[];cursor:number}
 export interface ActivityLogRow extends ActivityLogEvent {id:number;launchId:string}
@@ -11,6 +11,7 @@ export function parseActivityLogBatch(value:unknown,after:number):ActivityLogBat
  let cursor=after;
  const events=v.events.map(raw=>{const e=record(raw);
   if(Object.keys(e).length!==4||!integer(e.seq,1)||e.seq<=cursor||typeof e.at!=='number'||!Number.isSafeInteger(e.at)||e.at<0||e.at>Date.now()+60000||typeof e.message!=='string'||e.message.length>400||!/^\[(?:ACC|Claude|Pstack|CI local|TDD|Git)\] /.test(e.message)||/[\x00-\x1f\x7f]/.test(e.message)||!(e.activityId===null||typeof e.activityId==='string'&&e.activityId.length>0&&e.activityId.length<=300&&!/[\x00-\x1f]/.test(e.activityId)))throw Error('Invalid activity log event');
+  if(e.message.startsWith(claudeUsagePrefix)){const sample=parseClaudeUsage(e.message);if(!sample||(sample.phase==='plan')!==(e.activityId===null))throw Error('Invalid Claude usage event')}
   cursor=e.seq;return {seq:e.seq,at:e.at,message:e.message,activityId:e.activityId};
  });
  if(cursor!==v.cursor)throw Error('Invalid activity log cursor');
@@ -36,7 +37,12 @@ export function createActivityLogRepository(db:DataSource){
   const events=rows.map(r=>({...r,at:r.at.getTime()}));
   return {events,cursor:events.at(-1)?.id??after};
  }
- return {append,read};
+ async function usage(projectId:string){
+  if(!unifiedId(projectId))throw Error('Invalid log scope');
+  const rows=await db.query('SELECT activity_id AS "activityId",message FROM '+s+'.acc_activity_log WHERE project_id=$1 AND message LIKE $2 ORDER BY id LIMIT 10001',[projectId,claudeUsagePrefix+'%']) as {activityId:string|null;message:string}[];
+  return summarizeClaudeUsage(rows.slice(0,10000),rows.length>10000);
+ }
+ return {append,read,usage};
 }
 // The API collects independently of either UI. Telemetry never grants or
 // advances work. Serialize drains and retain cursor only after durable insert.

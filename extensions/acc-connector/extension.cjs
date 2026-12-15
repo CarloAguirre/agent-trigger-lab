@@ -68,16 +68,19 @@ function activate(context){
    if(vscode.env.remoteName||!vscode.workspace.isTrusted||vscode.workspace.workspaceFolders?.length!==1||vscode.workspace.workspaceFolders[0].uri.scheme!=='file')throw Error('Open one trusted local repository folder.');
    const folder=vscode.workspace.workspaceFolders[0].uri.fsPath;
    const tools=await resolveTools(),workspace=await inspectWorkspace(folder,tools);
-   const consent=await vscode.window.showWarningMessage('Allow ACC to fetch CI-approved commits from '+workspace.repository+' into separate local worktrees and run npm install/build/test scripts as your local user? This is not a security sandbox. Use only a trusted repository.',{modal:true},'Authorize local CD');
-   if(consent!=='Authorize local CD'||disposed)return;
+   const mode=await vscode.window.showQuickPick(['Claude Code','ChatGPT Desktop · CD local'],{title:'ACC: choose execution environment',ignoreFocusOut:true});if(!mode||disposed)return;
+   const claude=mode==='Claude Code';
+   const consent=await vscode.window.showWarningMessage(claude?'Allow ACC to run Claude Code in this exact open repository '+workspace.repository+', switch to an isolated integration branch, edit approved files, run npm scripts and push verified commits? Save all files, preserve uncommitted work first. This is not a security sandbox.':'Allow ACC to fetch CI-approved commits from '+workspace.repository+' into separate local worktrees and run npm install/build/test scripts as your local user? This is not a security sandbox. Use only a trusted repository.',{modal:true},'Authorize local work');
+   if(consent!=='Authorize local work'||disposed)return;
    const code=await vscode.window.showInputBox({title:'ACC local session code',password:true,ignoreFocusOut:true,prompt:'Use the session code from ACC terminal; do not paste it into chat.',validateInput:v=>/^[a-f0-9]{64}$/.test(v)?undefined:'Expected the local session code'});
    if(!code||disposed)return;
    const storage=context.globalStorageUri.fsPath;await fs.mkdir(storage,{recursive:true});
-   const reply=await request('pair',code,{repository:workspace.repository});
+   if(claude&&vscode.workspace.textDocuments.some(d=>d.isDirty))throw Error('Save all open files before connecting');
+   const reply=await request('pair',code,{repository:workspace.repository,...(claude?{mode:'CLAUDE',workspace:folder}:{})});
    if(typeof reply?.key!=='string'||!/^[a-f0-9]{64}$/.test(reply.key)||reply.repository!==workspace.repository)throw Error('Pairing not confirmed');
    if(disposed){await request('disconnect',reply.key,{}).catch(()=>{});return}
    binding={key:reply.key,config:{...workspace,storage,tools}};
-   show('$(check) ACC: connected');output.appendLine('Connected to '+workspace.repository+'; waiting for ACC-authorized local work.');
+   show(claude?'$(check) ACC: Claude connected':'$(check) ACC: connected');output.appendLine('Connected to '+workspace.repository+'; waiting for ACC-authorized local work.');
    timer=setInterval(()=>void poll(),2500);void poll();
   }catch(e){vscode.window.showErrorMessage('ACC connection failed: '+(e instanceof Error?e.message:'Unknown error'))}
   finally{connecting=false}

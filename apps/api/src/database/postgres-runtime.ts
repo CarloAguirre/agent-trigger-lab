@@ -80,13 +80,18 @@ export async function createPostgresRuntime(options:Options){
   const legacy=createRunner(options.stateRoot,{...runnerOptions,storage:pilotStore,loadContext:id=>pilotStore.loadContext(id),sequence:true});
   const lifecycle=createUnifiedLaunchLifecycle(unifiedLaunches);
   const execution=options.unifiedExecution&&options.unifiedBridgeKey?createUnifiedExecutionService({lifecycle,read:id=>unifiedLaunches.read(id),readPlanning:(id,rev)=>unifiedLaunches.readPlanning(id,rev),promote:(id,v,h,now)=>unifiedLaunches.promoteForExecution(id,v,h,now),project:id=>projects.get(id),current:id=>current.get(id),runner:general,assertOwned:()=>owned.assertOwned()}):undefined;
-  const unifiedLink={...lifecycle,...(execution?{start:execution.start,panelStatus:async(id:string,session:string)=>{await lifecycle.panelStatus(id,session);return execution.observe(id)},stopLinked:async(id:string,session:string)=>{await lifecycle.panelStatus(id,session);return execution.stop(id)}}:{})};
+  let claudeLease:{launchId:string;repository:string;leaseId:string}|undefined;
+  function verifyClaudeLease(id:string){if(claudeLease?.launchId===id&&localCd?.claudeBinding(claudeLease.repository).leaseId!==claudeLease.leaseId)throw Error('Claude workspace disconnected');}
+  const unifiedLink={...lifecycle,...(execution?{start:execution.start,panelStatus:async(id:string,session:string)=>{await lifecycle.panelStatus(id,session);verifyClaudeLease(id);return execution.observe(id)},stopLinked:async(id:string,session:string)=>{await lifecycle.panelStatus(id,session);return execution.stop(id)}}:{})};
   const dispatchClaude=(options.claudeCode||options.globalMode)?async(launchId:string,bootstrap:string)=>{
    if(!options.unifiedBridgeKey||!execution)throw Error('Claude execution unavailable');
-   owned.assertOwned();const r=await fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+options.unifiedBridgeKey},body:JSON.stringify({launchId,bootstrap}),redirect:'error',signal:AbortSignal.timeout(5000)});
+   owned.assertOwned();const status=await lifecycle.get(launchId);const repository=(await current.get(status.projectId)).integrations.github?.repository;const binding=options.globalMode?localCd?.claudeBinding(repository):undefined;
+   if(options.globalMode){if(!binding||!repository)throw Error('Claude workspace not connected');claudeLease={launchId,repository,leaseId:binding.leaseId};}
+   const r=await fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+options.unifiedBridgeKey},body:JSON.stringify({launchId,bootstrap,...(binding?{workspace:binding.workspace}:{})}),redirect:'error',signal:AbortSignal.timeout(5000)});
    if(!r.ok||(await r.json())?.accepted!==true)throw Error('Claude dispatch unconfirmed');
   }:undefined;
   const unifiedLocal=createUnifiedLocalService({lifecycle,execution,dispatchClaude,globalMode:options.globalMode,recoverySource:(id,revision)=>unifiedLaunches.recoverySource(id,revision),runner:id=>general.get(id),active:()=>unifiedLaunches.active(),project:id=>projects.get(id),current:id=>current.get(id),prepare:(project,config)=>preparePlannerState(project,config,{...options.integrationOptions,generic:true}),assertOwned:()=>owned.assertOwned(),assertIdle:async (id,profile)=>{
+   if(options.globalMode&&profile?.agent==='CLAUDE')localCd?.claudeBinding((await current.get(id)).integrations.github?.repository);
    if(localCd&&(options.globalMode?profile?.localCd:true))localCd.assertReady((await current.get(id)).integrations.github?.repository);
    const prior=await general.get(id);if(!options.globalMode&&prior&&(prior.claudeLocalRequired===true)!==!!claudeLocal)throw Error('El proyecto fue iniciado en otro modo de ejecución');
    if(!options.globalMode&&prior&&(prior.integrationPrRequired===true)!==!!options.integrationPr)throw Error('Conserva el modo de integración autorizado al iniciar el proyecto');

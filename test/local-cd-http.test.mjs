@@ -23,3 +23,5 @@ test('Connector HTTP uses loopback, dashboard pairing and separate scoped author
  assert.equal((await post('disconnect',key)).status,200);
  assert.equal((await post('poll',key)).status,409);
 });
+
+test('Claude connector binds the open workspace privately and separates Desktop CD',async()=>{let time=100;const service=createLocalCd(()=>time),folder=process.platform==='win32'?'C:/repo':'/tmp/repo';const {key}=service.pair('Example/sandbox',folder);assert.equal(service.claudeBinding('Example/sandbox').workspace,folder);assert.throws(()=>service.assertReady('Example/sandbox'));assert.equal(service.status().mode,'CLAUDE');assert.ok(!JSON.stringify(service.status()).includes(folder));assert.throws(()=>service.claudeBinding('Other/repo'));service.poll(key);time+=31000;assert.throws(()=>service.claudeBinding('Example/sandbox'));service.disconnect(key);assert.throws(()=>service.claudeBinding('Example/sandbox'));});

@@ -37,43 +37,45 @@ export interface ClaudeWorker {
  plan(input:UnifiedPlanningContext,signal:AbortSignal,deadline:number):Promise<unknown>;
  develop(input:ClaudeActivity,signal:AbortSignal,authorize:()=>Promise<void>,publishEvidence:(proof:ClaudeLocalEvidence)=>void):Promise<{commit:string;attempts:number;tdd:string}>;
 }
-export function createClaudeWorker(folder?:string,command:Command=runCommand):ClaudeWorker{
+export function createClaudeWorker(folder:string,command:Command=runCommand):ClaudeWorker{
  async function tools(){const git=await executable('git'),node=await executable('node'),claude=await executable('claude');return {git,node,claude,npm:await npmCli(node)}}
- async function candidate(repository:string,branch:string,sha:string,deadline:number,signal:AbortSignal,operation:(c:{directory:string;home:string;git:(args:string[],cwd?:string)=>Promise<string>;npm:(args:string[])=>Promise<CommandResult>;claude:ReturnType<typeof createClaudeCli>})=>Promise<unknown>){
+ async function candidate(repository:string,branch:string,sha:string,deadline:number,signal:AbortSignal,write:boolean,operation:(c:{directory:string;home:string;git:(args:string[],cwd?:string)=>Promise<string>;npm:(args:string[])=>Promise<CommandResult>;claude:ReturnType<typeof createClaudeCli>})=>Promise<unknown>){
   if(!isRepository(repository)||!isBranch(branch)||!isSha(sha))throw Error('Invalid repository binding');
-  const t=await tools(),home=await mkdtemp(join(tmpdir(),'acc-claude-')),directory=join(home,'candidate'),hooks=join(home,'empty-hooks'),buildHome=join(home,'build-home');
-  const root=folder?await realpath(folder):join(home,'repository');
-  await mkdir(hooks);await mkdir(buildHome);
-  const gitEnv={...userEnvironment(),GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never'};
-  const flags=['-c','core.hooksPath='+hooks,'-c','core.fsmonitor=false','-c','submodule.recurse=false','-c','protocol.file.allow=never','-c','protocol.ext.allow=never'];
-  const git=async(args:string[],cwd=root)=>{const r=await command(t.git,[...flags,...args],{cwd,env:gitEnv,signal,timeout:remaining(deadline,signal)});requireSuccess(r,'Git');return args.includes('-z')?r.stdout:r.stdout.trim()};
-  const npm=(args:string[])=>command(t.node,[t.npm,...args],{cwd:directory,env:validationEnvironment(buildHome),signal,timeout:remaining(deadline,signal),maxBytes:2*1024*1024});
-  let attached=false;
+  const root=await realpath(folder),directory=root,t=await tools(),home=await mkdtemp(join(tmpdir(),'acc-claude-')),hooks=join(home,'empty-hooks'),buildHome=join(home,'build-home');
   try{
-   if(!folder){
-    // Only ACC's verified GitHub repository is used, never a model/user path.
-    await git(['clone','--no-checkout','--no-tags','--single-branch','--branch',branch,'--','https://github.com/'+repository+'.git',root],home);
-   }
-   if(resolve(await git(['rev-parse','--show-toplevel']))!==resolve(root))throw Error('Select the repository root');
+   await mkdir(hooks);await mkdir(buildHome);
+   const gitEnv={...userEnvironment(),GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never'};
+   const flags=['-c','core.hooksPath='+hooks,'-c','core.fsmonitor=false','-c','submodule.recurse=false','-c','protocol.file.allow=never','-c','protocol.ext.allow=never'];
+   const git=async(args:string[],cwd=root)=>{const r=await command(t.git,[...flags,...args],{cwd,env:gitEnv,signal,timeout:remaining(deadline,signal)});requireSuccess(r,'Git');return args.includes('-z')?r.stdout:r.stdout.trim()};
+   const npm=(args:string[])=>command(t.node,[t.npm,...args],{cwd:directory,env:validationEnvironment(buildHome),signal,timeout:remaining(deadline,signal),maxBytes:2*1024*1024});
+   if(resolve(await git(['rev-parse','--show-toplevel']))!==resolve(root))throw Error('Open the repository root');
    if(repositoryFromOrigin(await git(['remote','get-url','origin']))!==repository||repositoryFromOrigin(await git(['remote','get-url','--push','origin']))!==repository)throw Error('GitHub origin differs from ACC');
+   if(await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Local workspace contains uncommitted changes; preserve them before Play');
+   if(await git(['rev-parse','HEAD'])!==sha)throw Error('Local HEAD does not match authorized SHA; synchronize before Play');
+   if(write&&!/^experiment\/project-[a-f0-9-]{36}$/.test(branch))throw Error('Only the authorized isolated branch may be edited');
+   // Fetch verifies remote identity; it does not import changes into the working tree.
    await git(['fetch','--no-tags','--no-recurse-submodules','origin','refs/heads/'+branch]);
    if(await git(['rev-parse','--verify','FETCH_HEAD'])!==sha)throw Error('Authorized SHA changed');
-   await git(['worktree','add','--detach',directory,sha]);attached=true;
-   if(await git(['rev-parse','HEAD'],directory)!==sha||await git(['status','--porcelain=v1','--untracked-files=all'],directory))throw Error('Candidate not clean');
+   if(write){
+    const localBranches=await git(['for-each-ref','--format=%(objectname)','refs/heads/'+branch]);
+    if(localBranches&&localBranches!==sha)throw Error('Local integration branch has diverged; preserve local commits');
+    if(await git(['branch','--show-current'])!==branch){
+     if(localBranches)await git(['switch','--no-guess',branch]);
+     else await git(['switch','-c',branch,sha]);
+    }
+    if(await git(['branch','--show-current'])!==branch)throw Error('Integration branch not active');
+   }
+   if(await git(['rev-parse','HEAD'])!==sha||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Workspace not clean');
    return await operation({directory,home,git,npm,claude:createClaudeCli(t.claude,command)});
   }finally{
-   // Cleanup only our detached candidate. Never reset the operator's checkout.
-   const cleanup=new AbortController();
-   if(attached){
-    try{const r=await command(t.git,[...flags,'worktree','remove','--force',directory],{cwd:root,env:gitEnv,signal:cleanup.signal,timeout:20000});if(r.code!==0)returnCleanupFailure()}catch{returnCleanupFailure()}
-   }
-   if(!folder||!attached||!existsSync(directory))await rm(home,{recursive:true,force:true});
+   // Never clean, reset, stash, delete, or replace the developer's repository.
+   // Preserve any failed implementation in place for inspection.
+   await rm(home,{recursive:true,force:true});
   }
  }
- function returnCleanupFailure(){/* retain candidate for local inspection if Git could not remove it */}
  async function plan(input:UnifiedPlanningContext,signal:AbortSignal,deadline:number){
   const r=input.context.repository;
-  return candidate(r.name,r.branch,r.sha,deadline,signal,async c=>{
+  return candidate(r.name,r.branch,r.sha,deadline,signal,false,async c=>{
    const proposal=await c.claude({cwd:c.directory,paths:[],planning:true,signal,deadline,prompt:'Planifica todas las actividades originales de la EDT. Solo AGENT declara rutas exactas dentro de scope; EXTERNAL conserva aceptación humana. Incluye archivos de pruebas pertinentes en la misma actividad, no nuevas tareas de testing. Usa los IDs de principios auditados existentes. Analiza el repositorio local sin escribir. Devuelve exclusivamente la propuesta JSON requerida.\n'+JSON.stringify(input)});
    if(await c.git(['rev-parse','HEAD'],c.directory)!==r.sha||await c.git(['status','--porcelain=v1','--untracked-files=all'],c.directory))throw Error('Planning changed repository');
    const checked=validatePlan(input.context,proposal);
@@ -85,12 +87,12 @@ export function createClaudeWorker(folder?:string,command:Command=runCommand):Cl
  async function develop(input:ClaudeActivity,signal:AbortSignal,authorize:()=>Promise<void>,publishEvidence:(proof:ClaudeLocalEvidence)=>void){
   if(!validClaudeActivity(input))throw Error('Invalid activity');
   const deadline=input.expiresAt;
-  return await candidate(input.repository,input.branch,input.base,deadline,signal,async c=>{
+  return await candidate(input.repository,input.branch,input.base,deadline,signal,true,async c=>{
    const git=(args:string[])=>c.git(args,c.directory);
    // Use NUL-delimited status without trim: git status paths are not parsed by
    // shell. The wrapper trims stdout only, which never strips NUL separators.
    async function inspect(allowed=input.paths){
-    if(await git(['rev-parse','HEAD'])!==input.base)throw Error('Agent changed HEAD');
+    if(await git(['branch','--show-current'])!==input.branch||await git(['rev-parse','HEAD'])!==input.base)throw Error('Agent changed HEAD');
     const status=await git(['status','--porcelain=v1','-z','--untracked-files=all','--no-renames']);
     const paths=status?changedPaths(status,allowed):[];
     for(const path of paths){
@@ -137,7 +139,7 @@ export function createClaudeWorker(folder?:string,command:Command=runCommand):Cl
     const commit=await git(['rev-parse','HEAD']);
     if(!isSha(commit)||await git(['show','-s','--format=%P',commit])!==input.base||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Commit not verified');
     const steps:ClaudeLocalEvidence['steps']=[];
-    for(const name of ['install','build','test'] as const){await authorize();const started=Date.now();requireSuccess(await c.npm(name==='install'?['ci','--ignore-scripts','--no-audit','--no-fund']:name==='build'?['--ignore-scripts','run','build']:['--ignore-scripts','test']),name+' on committed SHA');if(await git(['rev-parse','HEAD'])!==commit||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Committed candidate changed during validation');steps.push({name,exitCode:0,durationMs:Math.max(0,Date.now()-started)})}
+    for(const name of ['install','build','test'] as const){await authorize();const started=Date.now();requireSuccess(await c.npm(name==='install'?['ci','--ignore-scripts','--no-audit','--no-fund']:name==='build'?['--ignore-scripts','run','build']:['--ignore-scripts','test']),name+' on committed SHA');if(await git(['branch','--show-current'])!==input.branch||await git(['rev-parse','HEAD'])!==commit||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Committed candidate changed during validation');steps.push({name,exitCode:0,durationMs:Math.max(0,Date.now()-started)})}
     await authorize();publishEvidence({source:'CLAUDE_LOCAL',profile:'npm-build-test',projectId:input.projectId,activityId:input.activityId,proposalHash:input.proposalHash,repository:input.repository,branch:input.branch,base:input.base,commit,completedAt:Date.now(),attempts:attempt,tdd,steps});
     // Normal fast-forward push only; backend checks parent, paths and exact local proof.
     await authorize();
@@ -145,6 +147,7 @@ export function createClaudeWorker(folder?:string,command:Command=runCommand):Cl
     await git(['fetch','--no-tags','--no-recurse-submodules','origin','refs/heads/'+input.branch]);
     if(await git(['rev-parse','--verify','FETCH_HEAD'])!==input.base)throw Error('Remote activity base changed');
     await authorize();
+    if(await git(['branch','--show-current'])!==input.branch||await git(['rev-parse','HEAD'])!==commit||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Workspace changed before push');
     await git(['push','origin',commit+':refs/heads/'+input.branch]);
     return {commit,attempts:attempt,tdd};
    }

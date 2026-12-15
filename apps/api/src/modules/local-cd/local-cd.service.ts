@@ -1,9 +1,10 @@
+import {isAbsolute} from 'node:path';
 import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {isRepository,isSha,validLocalCdReport,type LocalCdCandidate,type LocalCdJob,type LocalCdEvidence,type LocalCdGateResult} from '@agent/contracts';
 const hex=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const digest=(v:string)=>createHash('sha256').update(v).digest();
 const uuid=(v:string)=>/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
-type Binding={repository:string;key:Buffer;lastSeen:number};
+type Binding={repository:string;key:Buffer;lastSeen:number;workspace?:string;leaseId?:string};
 type Work={job:LocalCdJob;claimed:boolean;evidence?:LocalCdEvidence};
 export interface LocalCdGate {check(candidate:LocalCdCandidate):LocalCdGateResult;cancel(projectId:string):void}
 // One local connector, one job. Credentials and leases are runtime-only.
@@ -15,16 +16,18 @@ export function createLocalCd(now=Date.now){
   if(closed||!binding||!hex(key)||!timingSafeEqual(digest(key),binding.key))throw Error('Connector unavailable');
   return binding;
  }
- function pair(repository:unknown){
+ function pair(repository:unknown,workspace?:unknown){
   if(closed||typeof repository!=='string'||!isRepository(repository)||work)throw Error('Connector unavailable');
+  if(workspace!==undefined&&(typeof workspace!=='string'||!isAbsolute(workspace)||workspace.length>1000||/[\x00-\x1f]/.test(workspace)))throw Error('Invalid local workspace');
   const key=randomBytes(32).toString('hex');
-  binding={repository,key:digest(key),lastSeen:now()};return {key,repository};
+  binding={repository,key:digest(key),lastSeen:now(),...(typeof workspace==='string'?{workspace,leaseId:randomUUID()}:{})};return {key,repository};
  }
  function assertReady(repository:unknown){
-  if(closed||!binding||!connected()||binding.repository!==repository||work)throw Error('Conecta ACC Connector a este repositorio antes de Play.');
+  if(closed||!binding||!connected()||binding.repository!==repository||binding.workspace!==undefined||work)throw Error('Conecta ACC Connector a este repositorio antes de Play.');
  }
+ function claudeBinding(repository:unknown){if(closed||!binding||!connected()||binding.repository!==repository||!binding.workspace||!binding.leaseId||work)throw Error('Conecta el proyecto local en ACC Connector (Claude Code) antes de Play');return {workspace:binding.workspace,leaseId:binding.leaseId};}
  function check(c:LocalCdCandidate):LocalCdGateResult{
-  if(closed||!binding||binding.repository!==c.repository||!connected()||now()>=c.expiresAt)return {phase:'UNAVAILABLE'};
+  if(closed||!binding||binding.repository!==c.repository||binding.workspace!==undefined||!connected()||now()>=c.expiresAt)return {phase:'UNAVAILABLE'};
   if(!isRepository(c.repository)||!uuid(c.projectId)||!uuid(c.executionId)||!hex(c.proposalHash)||!c.activityId||c.branch!=='experiment/project-'+c.projectId||!isSha(c.commit)||!/^\d+$/.test(c.runId))return {phase:'UNAVAILABLE'};
   if(!work){work={job:{...c,jobId:randomUUID(),profile:'npm-build-test'},claimed:false};}
   const j=work.job;
@@ -46,7 +49,7 @@ export function createLocalCd(now=Date.now){
  }
  function cancel(projectId:string){if(work?.job.projectId===projectId)work=undefined}
  function disconnect(key:unknown){authenticate(key);binding=undefined;work=undefined;return {disconnected:true}}
- function status(){return {connected:!closed&&connected(),repository:binding?.repository??null,busy:!!work&&!work.evidence};}
+ function status(){return {connected:!closed&&connected(),repository:binding?.repository??null,busy:!!work&&!work.evidence,...(binding?.workspace?{mode:'CLAUDE' as const}:{})};}
  function close(){closed=true;binding=undefined;work=undefined}
- return {pair,assertReady,check,poll,report,cancel,disconnect,status,close};
+ return {pair,assertReady,claudeBinding,check,poll,report,cancel,disconnect,status,close};
 }

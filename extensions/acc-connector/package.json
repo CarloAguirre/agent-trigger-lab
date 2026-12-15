@@ -1,8 +1,8 @@
 {
   "name": "acc-connector",
   "displayName": "ACC Connector",
-  "description": "Connect a trusted local GitHub workspace to Agent Control Center for verified local CD.",
-  "version": "0.1.0",
+  "description": "Connect the open trusted workspace for Claude Code development or verified Desktop local CD.",
+  "version": "0.2.0",
   "publisher": "carloaguirre",
   "engines": {
     "vscode": "^1.96.0"

@@ -29,7 +29,7 @@ export function createLocalCdHandler(security:LocalSecurityPolicy,service:Servic
   void(async()=>{try{
    const data=await body(req);if(res.destroyed)return;assertOwned();
    let result:unknown;
-   if(match[1]==='pair'){if(!exact(data,['repository']))throw Error('Invalid request');result=service.pair(data.repository)}
+   if(match[1]==='pair'){if(exact(data,['repository']))result=service.pair(data.repository);else if(exact(data,['repository','workspace','mode'])&&data.mode==='CLAUDE'&&typeof data.workspace==='string')result=service.pair(data.repository,data.workspace);else throw Error('Invalid request')}
    else if(match[1]==='report')result=service.report(token,data);
    else{if(!exact(data,[]))throw Error('Invalid request');result=match[1]==='poll'?service.poll(token):service.disconnect(token)}
    send(res,200,result);

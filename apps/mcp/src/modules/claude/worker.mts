@@ -2,7 +2,7 @@ import {mkdtemp,mkdir,realpath,lstat,readFile,rm} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {join,dirname,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
-import {isRepository,isSha,isBranch,validPaths,unifiedId,unifiedSecret,withinUnifiedScope,type UnifiedPlanningContext} from '@agent/contracts';
+import {isRepository,isSha,isBranch,validPaths,unifiedId,unifiedSecret,withinUnifiedScope,type UnifiedPlanningContext,type ClaudeLocalEvidence,type ClaudeTdd} from '@agent/contracts';
 import {validatePlan} from '@agent/contracts/planning';
 import {record} from '../../shared/security/tickets.mjs';
 import {createClaudeCli} from './cli.mjs';
@@ -35,7 +35,7 @@ async function npmCli(node:string){
 }
 export interface ClaudeWorker {
  plan(input:UnifiedPlanningContext,signal:AbortSignal,deadline:number):Promise<unknown>;
- develop(input:ClaudeActivity,signal:AbortSignal,authorize:()=>Promise<void>):Promise<{commit:string;attempts:number;tdd:string}>;
+ develop(input:ClaudeActivity,signal:AbortSignal,authorize:()=>Promise<void>,publishEvidence:(proof:ClaudeLocalEvidence)=>void):Promise<{commit:string;attempts:number;tdd:string}>;
 }
 export function createClaudeWorker(folder:string,command:Command=runCommand):ClaudeWorker{
  async function tools(){const git=await executable('git'),node=await executable('node'),claude=await executable('claude');return {git,node,claude,npm:await npmCli(node)}}
@@ -70,14 +70,14 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
   const r=input.context.repository;
   return candidate(r.name,r.branch,r.sha,deadline,signal,async c=>{
    const proposal=await c.claude({cwd:c.directory,paths:[],planning:true,signal,deadline,prompt:'Planifica todas las actividades originales de la EDT. Solo AGENT declara rutas exactas dentro de scope; EXTERNAL conserva aceptación humana. Incluye archivos de pruebas pertinentes en la misma actividad, no nuevas tareas de testing. Usa los IDs de principios auditados existentes. Analiza el repositorio local sin escribir. Devuelve exclusivamente la propuesta JSON requerida.\n'+JSON.stringify(input)});
-   if(await c.git(['status','--porcelain=v1','--untracked-files=all'],c.directory))throw Error('Planning changed repository');
+   if(await c.git(['rev-parse','HEAD'],c.directory)!==r.sha||await c.git(['status','--porcelain=v1','--untracked-files=all'],c.directory))throw Error('Planning changed repository');
    const checked=validatePlan(input.context,proposal);
    const agents=checked.activities.filter(a=>a.mode==='AGENT');
    if(agents.length>input.scope.maxAgentActivities||agents.some(a=>!('paths' in a)||!a.paths.every(p=>withinUnifiedScope(input.scope,p))))throw Error('Claude plan outside ACC scope');
    return proposal;
   });
  }
- async function develop(input:ClaudeActivity,signal:AbortSignal,authorize:()=>Promise<void>){
+ async function develop(input:ClaudeActivity,signal:AbortSignal,authorize:()=>Promise<void>,publishEvidence:(proof:ClaudeLocalEvidence)=>void){
   if(!validClaudeActivity(input))throw Error('Invalid activity');
   const deadline=input.expiresAt;
   return await candidate(input.repository,input.branch,input.base,deadline,signal,async c=>{
@@ -95,7 +95,7 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
    }
    const packageJson=record(JSON.parse(await readFile(join(c.directory,'package.json'),'utf8'))),scripts=record(packageJson.scripts);
    if(!existsSync(join(c.directory,'package-lock.json'))||typeof scripts.build!=='string'||typeof scripts.test!=='string')throw Error('Claude local validation requires locked npm build/test profile');
-   await authorize();requireSuccess(await c.npm(['ci','--ignore-scripts','--no-audit','--no-fund']),'Install');
+   await authorize();const installStarted=Date.now();requireSuccess(await c.npm(['ci','--ignore-scripts','--no-audit','--no-fund']),'Install');const installDuration=Math.max(0,Date.now()-installStarted);
    async function checks(){
     for(const args of [['--ignore-scripts','run','build'],['--ignore-scripts','test']]){
      const result=await c.npm(args);if(result.code!==0)return {ok:false,feedback:diagnostic(result.stdout+'\n'+result.stderr)};
@@ -105,7 +105,7 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
    const baseline=await checks();if(!baseline.ok)throw Error('Baseline build or tests are failing; no unverified repair');
    if((await inspect()).length)throw Error('Baseline generated tracked changes');
    const tests=input.paths.filter(testPath),source=input.paths.filter(p=>!testPath(p));
-   let tdd='not-applicable',feedback='';
+   let tdd:ClaudeTdd='not-applicable',feedback='';
    if(tests.length&&source.length){
     await authorize();
     await c.claude({cwd:c.directory,paths:tests,signal,deadline,prompt:'FASE TDD: añade primero las pruebas de comportamiento de esta actividad, únicamente en '+JSON.stringify(tests)+'. No cambies código productivo. No declares resultados de pruebas: ACC las ejecutará. Si no resulta pertinente, deja la razón y no hagas pruebas artificiales.\n'+JSON.stringify(input.activity)});
@@ -131,8 +131,10 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
     await git(['commit','-m','feat(acc): implement approved activity']);
     const commit=await git(['rev-parse','HEAD']);
     if(!isSha(commit)||await git(['show','-s','--format=%P',commit])!==input.base||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Commit not verified');
-    // Normal fast-forward push only; the backend independently checks parent,
-    // exact changed files and remote CI. Never force, merge, or push to main.
+    const steps:ClaudeLocalEvidence['steps']=[{name:'install',exitCode:0,durationMs:installDuration}];
+    for(const name of ['build','test'] as const){await authorize();const started=Date.now();requireSuccess(await c.npm(name==='build'?['--ignore-scripts','run','build']:['--ignore-scripts','test']),name+' on committed SHA');if(await git(['rev-parse','HEAD'])!==commit||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Committed candidate changed during validation');steps.push({name,exitCode:0,durationMs:Math.max(0,Date.now()-started)})}
+    await authorize();publishEvidence({source:'CLAUDE_LOCAL',profile:'npm-build-test',projectId:input.projectId,activityId:input.activityId,proposalHash:input.proposalHash,repository:input.repository,branch:input.branch,base:input.base,commit,completedAt:Date.now(),attempts:attempt,tdd,steps});
+    // Normal fast-forward push only; backend checks parent, paths and exact local proof.
     await authorize();
     if(repositoryFromOrigin(await git(['remote','get-url','--push','origin']))!==input.repository)throw Error('Origin changed');
     await git(['fetch','--no-tags','--no-recurse-submodules','origin','refs/heads/'+input.branch]);

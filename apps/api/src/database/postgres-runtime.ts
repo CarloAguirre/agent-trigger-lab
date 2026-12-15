@@ -1,3 +1,4 @@
+import {matchesClaudeLocalEvidence,type ClaudeLocalScope} from '@agent/contracts';
 import {NestFactory} from '@nestjs/core';
 import {DataSource} from 'typeorm';
 import {DatabaseModule} from './database.module.js';
@@ -74,7 +75,8 @@ export async function createPostgresRuntime(options:Options){
   const generalStore=context.get(PostgresRunnerStore),pilotStore=context.get(PostgresPilotRunnerStore);
   const runnerOptions={...options.integrationOptions,...options.runnerOptions,planner,projects,integrations,bridge:activityBridge};
   const localCd=options.localCd&&options.unifiedExecution?createLocalCd():undefined;
-  const general=createProjectRunner(options.stateRoot,{...runnerOptions,localCd,storage:generalStore,loadContext:id=>generalStore.loadContext(id)});
+  const claudeLocal=options.claudeCode?{check:async(scope:ClaudeLocalScope)=>{owned.assertOwned();const r=await fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+options.unifiedBridgeKey},body:JSON.stringify({action:'evidence',scope}),redirect:'error',signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('Local evidence relay unavailable');const v=(await r.json()).evidence;if(v===null)return null;if(!matchesClaudeLocalEvidence(v,scope))throw Error('Invalid local evidence relay');return v}}:undefined;
+  const general=createProjectRunner(options.stateRoot,{...runnerOptions,localCd,claudeLocal,storage:generalStore,loadContext:id=>generalStore.loadContext(id)});
   const legacy=createRunner(options.stateRoot,{...runnerOptions,storage:pilotStore,loadContext:id=>pilotStore.loadContext(id),sequence:true});
   const lifecycle=createUnifiedLaunchLifecycle(unifiedLaunches);
   const execution=options.unifiedExecution&&options.unifiedBridgeKey?createUnifiedExecutionService({lifecycle,read:id=>unifiedLaunches.read(id),readPlanning:(id,rev)=>unifiedLaunches.readPlanning(id,rev),promote:(id,v,h,now)=>unifiedLaunches.promoteForExecution(id,v,h,now),project:id=>projects.get(id),current:id=>current.get(id),runner:general,assertOwned:()=>owned.assertOwned()}):undefined;
@@ -86,7 +88,8 @@ export async function createPostgresRuntime(options:Options){
   }:undefined;
   const unifiedLocal=createUnifiedLocalService({lifecycle,execution,dispatchClaude,recoverySource:(id,revision)=>unifiedLaunches.recoverySource(id,revision),runner:id=>general.get(id),active:()=>unifiedLaunches.active(),project:id=>projects.get(id),current:id=>current.get(id),prepare:(project,config)=>preparePlannerState(project,config,{...options.integrationOptions,generic:true}),assertOwned:()=>owned.assertOwned(),assertIdle:async id=>{
    if(localCd)localCd.assertReady((await current.get(id)).integrations.github?.repository);
-   if((await general.get(id))?.localCdRequired===true&&!localCd)throw Error('Esta ejecución requiere CD local; inicia ACC con --local-cd.');
+   const prior=await general.get(id);if(prior&&(prior.claudeLocalRequired===true)!==!!claudeLocal)throw Error('El proyecto fue iniciado en otro modo de ejecución');
+   if(prior?.localCdRequired===true&&!localCd)throw Error('Esta ejecución requiere CD local; inicia ACC con --local-cd.');
    const session=await general.getSession(id);
    const phase=typeof session==='string'?session:session.phase;
    if((typeof session==='object'&&(session.busy||session.authorizationPending))||!['NONE','STOPPED','EXPIRED'].includes(phase))throw Error('Sesión MCP no disponible');

@@ -1,3 +1,4 @@
+import {matchesClaudeLocalEvidence} from '@agent/contracts';
 import {Injectable} from '@nestjs/common';
 import {InjectDataSource} from '@nestjs/typeorm';
 import {createHash} from 'node:crypto';
@@ -42,7 +43,7 @@ function noCredentialKeys(value:unknown):void{
 }
 function projectState(s:RunnerState,plan:PlannerState){
  noCredentialKeys(s);
- object(s,'schema projectId executionId repository baseBranch base branch workflowId workflowPath proposalHash phase history resolutions audit lastCommit activityId wbs title paths activityBase commit runId conclusion expiresAt next message reconcileOnly contextObservation repairBase repairEvidence repairAttempts contractVerified resolvedBlockers dependencyReview localCdRequired localCd');
+ object(s,'schema projectId executionId repository baseBranch base branch workflowId workflowPath proposalHash phase history resolutions audit lastCommit activityId wbs title paths activityBase commit runId conclusion expiresAt next message reconcileOnly contextObservation repairBase repairEvidence repairAttempts contractVerified resolvedBlockers dependencyReview localCdRequired localCd claudeLocalRequired claudeLocal');
  if(!uuid(s.projectId)||!uuid(s.executionId)||!hash(s.proposalHash)||!sha(s.base)||!phase(s.phase)||!Number.isSafeInteger(s.workflowId)||Number(s.workflowId)<=0||!(s.schema===undefined||s.schema===2))throw Error('Invalid runner snapshot');
  const engine=s.schema===2?2:1,c=plan.context;
  if(!plan.plan||plan.plan.proposalHash!==s.proposalHash||c.projectId!==s.projectId||c.schema!==engine||
@@ -56,20 +57,24 @@ function projectState(s:RunnerState,plan:PlannerState){
  function verify(v:Dict,position:number,origin:Verification['origin']){
   const id=activity(v.activityId);
   if(!sha(v.commit)||!(v.runId==null||typeof v.runId==='string'&&/^\d+$/.test(v.runId))||!(v.conclusion==null||text(v.conclusion)))throw Error('Invalid CI evidence');
-  if(origin!=='current'&&(!v.runId||!v.conclusion))throw Error('Incomplete recorded CI evidence');
+  const local=origin==='history'&&s.claudeLocalRequired===true&&v.runId===null&&v.conclusion==='success'&&matchesClaudeLocalEvidence(v.claudeLocal,{projectId:s.projectId,activityId:id,proposalHash:s.proposalHash,repository:s.repository,branch:s.branch,base:String(v.base),commit:String(v.commit)});
+  if(origin!=='current'&&(!v.runId||!v.conclusion)&&!local)throw Error('Incomplete recorded CI evidence');
+  if(origin==='history'&&(s.claudeLocalRequired===true?!local:v.claudeLocal!==undefined))throw Error('Invalid Claude local history evidence');
   verification.push({position,origin,activityId:id,commit:v.commit,runId:(v.runId??null) as string|null,conclusion:(v.conclusion??null) as string|null,at:v.at===undefined?null:date(v.at)});
  }
  function checkpoint(v:Dict,position:number,kind:Human['kind'],evidence:unknown,at:unknown){
   if(!text(evidence)||!evidence.trim())throw Error('Missing human evidence');
   human.push({position,kind,activityId:activity(v.activityId),evidence,at:date(at)});
  }
- rows(s.history,'activityId wbs title base commit runId conclusion contractVerified scopeVerified repairOf evidence at localCd').forEach((v,i)=>{
+ rows(s.history,'activityId wbs title base commit runId conclusion contractVerified scopeVerified repairOf evidence at localCd claudeLocal').forEach((v,i)=>{
   if(v.conclusion==='human_accepted')checkpoint(v,i,'acceptance',v.evidence,v.at);
   else verify(v,i,'history');
   if(v.repairOf!==undefined)object(v.repairOf,'activityId commit runId conclusion at');
   if(v.localCd!==undefined&&(!validLocalCdEvidence(v.localCd)||v.localCd.status!=='PASS'||v.localCd.commit!==v.commit||v.localCd.runId!==v.runId||v.conclusion!=='success'))throw Error('Invalid local CD history evidence');
  });
  rows(s.repairAttempts,'activityId commit runId conclusion at').forEach((v,i)=>verify(v,i,'repair'));
+ if(s.claudeLocalRequired!==undefined&&(s.claudeLocalRequired!==true||s.schema!==2||s.localCdRequired!==undefined))throw Error('Invalid Claude local policy');
+ if(s.claudeLocal!=null&&(s.claudeLocalRequired!==true||!matchesClaudeLocalEvidence(s.claudeLocal,{projectId:s.projectId,activityId:String(s.activityId),proposalHash:s.proposalHash,repository:s.repository,branch:s.branch,base:String(s.activityBase),commit:String(s.commit)})||s.runId!==null))throw Error('Invalid current Claude evidence');
  if(s.localCdRequired!==undefined&&(s.localCdRequired!==true||s.schema!==2))throw Error('Invalid local CD policy');
  if(s.localCd!=null&&(!validLocalCdEvidence(s.localCd)||s.localCd.commit!==s.commit||s.localCd.runId!==s.runId||s.schema!==2))throw Error('Invalid local CD current evidence');
  if(s.commit!=null)verify({activityId:s.activityId,commit:s.commit,runId:s.runId,conclusion:s.conclusion},0,'current');

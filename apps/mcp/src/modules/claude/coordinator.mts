@@ -1,5 +1,5 @@
 import {setTimeout as delay} from 'node:timers/promises';
-import {unifiedId,unifiedSecret,validUnifiedStatus,validUnifiedPlanningContext,type UnifiedLaunchStatus} from '@agent/contracts';
+import {unifiedId,unifiedSecret,validUnifiedStatus,validUnifiedPlanningContext,type UnifiedLaunchStatus,type ClaudeLocalEvidence,validClaudeLocalScope,matchesClaudeLocalEvidence} from '@agent/contracts';
 import {validatePlan,hash} from '@agent/contracts/planning';
 import type {UnifiedLinkClient} from '../workspace/unified-link-client.mjs';
 import type {createActivityBridge} from '../execution/activity-bridge.mjs';
@@ -14,6 +14,8 @@ type Log=(message:string)=>void;
 // tickets as Desktop. No second scheduler, no model-visible relay secrets.
 export function createClaudeCoordinator(client:UnifiedLinkClient,activity:Bridge,worker:ClaudeWorker,{log=console.log,pollMs=3000}:{log?:Log;pollMs?:number}={}){
  if(!client.start||!client.stop)throw Error('Claude requires execution-authorized ACC runtime');
+ const proofs=new Map<string,ClaudeLocalEvidence>();
+ function evidence(scope:unknown){if(!validClaudeLocalScope(scope))throw Error('Invalid local evidence scope');const p=proofs.get(scope.projectId+':'+scope.commit);return matchesClaudeLocalEvidence(p,scope)?structuredClone(p):null}
  let active:{controller:AbortController;completion:Promise<void>}|null=null;
  async function run(launchId:string,bootstrap:string,controller:AbortController){
   const signal=controller.signal;let session:string|undefined,token:string|undefined,monitor:ReturnType<typeof setInterval>|undefined,checking=false,finished=false,normal=false;
@@ -72,7 +74,7 @@ export function createClaudeCoordinator(client:UnifiedLinkClient,activity:Bridge
     if(!validClaudeActivity(context)||context.projectId!==binding.projectId||context.proposalHash!==binding.proposalHash||context.repository!==snapshot.context.repository.name||context.activityId!==reply.activityId)throw Error('Activity does not match reviewed plan');
     seen.add(context.activityId);
     log('Claude Code: implementing one authorized activity; local checks before publication.');
-    const outcome=await worker.develop(context,signal,async()=>{await verify(true)});
+    const outcome=await worker.develop(context,signal,async()=>{await verify(true)},proof=>{assertLive();const scope={projectId:context.projectId,activityId:context.activityId,proposalHash:context.proposalHash,repository:context.repository,branch:context.branch,base:context.base,commit:proof.commit};if(!matchesClaudeLocalEvidence(proof,scope)||proof.completedAt>context.expiresAt||proof.completedAt>Date.now())throw Error('Invalid local validation proof');if(proofs.size>=100)proofs.delete(proofs.keys().next().value!);proofs.set(scope.projectId+':'+scope.commit,structuredClone(proof))});
     if(!/^[a-f0-9]{40}$/.test(outcome.commit))throw Error('Worker returned no verified commit');
     log('Claude Code: published scoped commit '+outcome.commit.slice(0,7)+'; waiting for ACC verification.');
     // Only the general runner can authorize another activity after CI.
@@ -93,5 +95,5 @@ export function createClaudeCoordinator(client:UnifiedLinkClient,activity:Bridge
   return {accepted:true};
  }
  async function stop(){const job=active;if(job){job.controller.abort();await job.completion}}
- return {start,stop,busy:()=>active!==null};
+ return {start,stop,evidence,busy:()=>active!==null};
 }

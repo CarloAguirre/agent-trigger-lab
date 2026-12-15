@@ -15,7 +15,7 @@ export function createAdminServer(activity:ReturnType<typeof createActivityBridg
   if(path==='/claude-v83'){
    const provided=req.headers.authorization;
    if(!claude||req.method!=='POST'||req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!=='127.0.0.1:'+localPort(admin)||req.headers.origin!==undefined||req.headers['content-type']!=='application/json'||typeof provided!=='string'||!provided.startsWith('Bearer ')||!matchesTicket(provided.slice(7),claudeDigest))return json(res,403,{error:'Local Claude control unavailable'});
-   try{const data=await readJson(req);if(exact(data,['action'])&&data.action==='stop'){await claude.coordinator.stop();return json(res,200,{stopped:true})}return json(res,200,claude.coordinator.start(data))}catch{return json(res,409,{error:'Local Claude launch unavailable'})}
+   try{const data=await readJson(req);if(exact(data,['action'])&&data.action==='stop'){await claude.coordinator.stop();return json(res,200,{stopped:true})}if(exact(data,['action','scope'])&&data.action==='evidence')return json(res,200,{evidence:claude.coordinator.evidence(data.scope)});return json(res,200,claude.coordinator.start(data))}catch{return json(res,409,{error:'Local Claude launch unavailable'})}
   }
   if(req.method!=='POST'||!path||!['/emit','/ci-report-v5','/planner-v67','/activity-v68','/workspace-details'].includes(path))return json(res,404,{error:'not found'});
   if(!String(req.headers['content-type']).startsWith('application/json')||req.headers.origin)return json(res,403,{error:'Local CLI only'});

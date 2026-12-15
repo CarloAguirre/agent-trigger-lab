@@ -25,7 +25,7 @@ test('v7 arbitrary repo/branch/WBS, exact scopes and generic planning exchange',
  const context=await buildContext(project,config,{generic:true,gh:async a=>a[1].includes('/git/trees/')?{tree:[{type:'blob',path:'src/a.ts'},{type:'blob',path:'.env'}]}:{sha:a[1].includes('pstack')?methodology.commit:base,commit:{tree:{sha:base}}}});
  assert.equal(context.schema,2);assert.deepEqual(context.repository.paths,['src/a.ts']);
 });
-function harness(t,settings=config){
+function harness(t,settings=config,extra={}){
  const root=mkdtempSync(join(tmpdir(),'general-v7-')),b=createActivityBridge(),calls=[];let remote=base,second='c'.repeat(40),failed=false,invalid=false;const repairHead='f'.repeat(40);
  const gh=async a=>{calls.push(a);const p=a[1];assert.ok(p.startsWith('repos/'+repo+'/'));
  if(p.endsWith('/branches/'+baseBranch))return {commit:{sha:base}};
@@ -39,7 +39,7 @@ function harness(t,settings=config){
  if(p.includes('/runs?'))return {workflow_runs:[{id:remote===head?100:remote===repairHead?102:101,head_sha:remote,head_branch:branch,workflow_id:53,event:'push',run_attempt:1,status:'completed',conclusion:failed&&remote===head?'failure':'success'}]};
  if(p.includes('/jobs?'))return {total_count:1,jobs:[{name:'custom-check',head_sha:remote,conclusion:'success'}]};
  throw Error('Unexpected '+p)};
- const r=createProjectRunner(root,{planner:{get:()=>state},projects:{get:()=>project},integrations:{get:()=>settings},gh,bridge:async d=>b.admin(d),interval:5});
+ const r=createProjectRunner(root,{planner:{get:()=>state},projects:{get:()=>project},integrations:{get:()=>settings},gh,bridge:async d=>b.admin(d),interval:5,...extra});
  t.after(async()=>{await r.close();rmSync(root,{recursive:true,force:true})});
  async function until(fn){for(let i=0;i<200;i++){const x=await r.get(id);if(fn(x))return x;if(x?.phase==='BLOCKED')throw Error(x.message);await new Promise(r=>setTimeout(r,5))}throw Error('Timeout')}
  function activate(ticket){assert.throws(()=>b.sessionCall({action:'arm',code:ticket}));const {token}=b.sessionCall({action:'arm',code:ticket},2);const v=b.sessionCall({action:'poll',code:token},2);assert.equal(v.phase,'READY');assert.equal(b.claim(v.ticket,2).repository,repo);return token}
@@ -189,4 +189,20 @@ test('general shutdown drains a late MCP start response and revokes its ticket b
  assert.ok(['STOPPED','INTERRUPTED'].includes((await runner.get(id)).phase));
  assert.equal(calls.filter(x=>x==='start').length,1);
  assert.equal(calls.at(-1),'cancel');
+});
+
+test('Claude local verified SHA advances without querying GitHub Actions runs; human QA remains separate',async t=>{
+ const h=harness(t,config,{claudeLocal:{check:async scope=>({...scope,source:'CLAUDE_LOCAL',profile:'npm-build-test',completedAt:Date.now(),attempts:1,tdd:'test-first-red',steps:['install','build','test'].map(name=>({name,exitCode:0,durationMs:5}))})}});
+ const start=await h.r.start(project,config),token=h.activate(start.ticket);h.setHead(head);
+ const next=await h.until(s=>s?.phase==='WAITING_COMMIT'&&s.activityId==='beta');
+ assert.equal(next.history[0].runId,null);assert.equal(next.history[0].claudeLocal.commit,head);assert.equal(next.claudeLocalRequired,true);
+ const offer=h.b.sessionCall({action:'poll',code:token},2);h.b.claim(offer.ticket,2);h.setHead(h.second);
+ const paused=await h.until(s=>s?.phase==='HUMAN_REQUIRED');assert.equal(paused.history.length,2);assert.equal(paused.history[1].claudeLocal.commit,h.second);
+ assert.equal(h.calls.filter(a=>a[1].includes('/runs?')||a[1].includes('/jobs?')).length,0);
+});
+test('Claude local mismatched proof blocks rather than accepting remote CI',async t=>{
+ const h=harness(t,config,{claudeLocal:{check:async scope=>({...scope,commit:'f'.repeat(40),source:'CLAUDE_LOCAL',profile:'npm-build-test',completedAt:Date.now(),attempts:1,tdd:'test-first-red',steps:['install','build','test'].map(name=>({name,exitCode:0,durationMs:5}))})}});
+ const start=await h.r.start(project,config);h.activate(start.ticket);h.setHead(head);
+ await assert.rejects(()=>h.until(s=>s?.phase==='HUMAN_REQUIRED'),/Evidencia Claude local/);
+ assert.equal((await h.r.get(id)).history.length,0);
 });

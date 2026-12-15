@@ -20,6 +20,7 @@ const claudeCode=process.argv.includes('--claude-code'),workspaceIndex=process.a
 const claudeWorkspace=workspaceIndex>=0&&process.argv[workspaceIndex+1]&&!process.argv[workspaceIndex+1].startsWith('--')?resolve(process.argv[workspaceIndex+1]):undefined;
 if(claudeCode&&(!unifiedExecution||!skipNgrok||!claudeWorkspace))throw Error('--claude-code requiere --unified-execute --no-ngrok --claude-workspace <raíz del repositorio>');
 if(!claudeCode&&workspaceIndex>=0)throw Error('--claude-workspace requiere --claude-code');
+if(claudeCode&&localCd)throw Error('Claude Code valida localmente; no combina --local-cd de Desktop');
 if(localCd&&!unifiedExecution)throw Error('--local-cd requiere --unified-execute');
 if(unifiedExecution&&process.argv.includes('--unified-preview'))throw Error('Selecciona un solo modo v8.1');
 const unifiedPreview=process.argv.includes('--unified-preview')||unifiedExecution;
@@ -108,7 +109,7 @@ log('DEV','Iniciando servicios locales...');
 if(unifiedExecution)log('DEV','v8.1: ejecución unificada autorizada por Play; rama aislada y CI obligatorio.');
 else if(unifiedPreview)log('DEV','v8.1: vista previa de vinculación y planificación; sin ejecución automática.');
 if(localCd)log('DEV','CD local obligatorio: conecta ACC Connector antes de Play.');
-if(claudeCode)log('DEV','Claude Code local: Play inicia planificación y desarrollo sin prompt Desktop; CI GitHub se conserva como gate adicional.');
+if(claudeCode)log('DEV','Claude Code local: Play inicia planificación y desarrollo sin prompt Desktop; CI de actividades local, push verificado a rama aislada.');
 launch('MCP',process.execPath,[join(root,'apps/mcp/dist/main.mjs')],root);
 launch('WEB',process.execPath,[vite,'--clearScreen','false'],web);
 if(!skipNgrok&&!existing){

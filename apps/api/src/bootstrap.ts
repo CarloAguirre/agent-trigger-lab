@@ -33,6 +33,7 @@ type ExpressInstance={disable(name:string):void;set(name:string,value:unknown):v
 export async function createNestControl(options:Options={}){
  if(options.unifiedExecution&&(!options.unifiedBridgeKey||!options.database))throw Error('Unified execution requires PostgreSQL and bridge authorization');
  if(options.claudeCode&&(!options.unifiedExecution||!options.unifiedBridgeKey))throw Error('Claude requires unified execution');
+ if(options.claudeCode&&options.localCd)throw Error('Claude and Desktop local CD cannot be combined');
  if(options.localCd&&!options.unifiedExecution)throw Error('Local CD requires unified execution');
  const port=options.port??PORTS.api;
  const webOrigin=options.webOrigin===undefined?WEB_ORIGIN:options.webOrigin;

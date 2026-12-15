@@ -6,12 +6,13 @@ import {userEnvironment,validationEnvironment,runCommand} from '../apps/mcp/dist
 test('Claude local invocation uses standard permissions, scoped write tools and Pstack-only MCP configuration',async()=>{
  const args=claudeArguments(['src/a.ts','test/a.test.ts'],false),plan=claudeArguments([],true);
  assert.ok(!args.join(' ').includes('bypassPermissions'));assert.ok(!args.join(' ').includes('dangerously-skip'));
+ assert.equal(args[args.indexOf('--output-format')+1],'stream-json');assert.ok(args.includes('--verbose'));
  assert.equal(args[args.indexOf('--tools')+1],'Read,Glob,Grep,Edit,Write');
  assert.equal(plan[plan.indexOf('--tools')+1],'Read,Glob,Grep');assert.ok(plan.includes('--json-schema'));
  assert.match(args[args.indexOf('--allowedTools')+1],/Edit\(\/?\.\/src\/a\.ts\)/);
  assert.throws(()=>claudeArguments(['../secret'],false));
  const config=JSON.parse(args[args.indexOf('--mcp-config')+1]);assert.deepEqual(Object.keys(config.mcpServers),['acc_pstack']);
- const run=createClaudeCli('/fake/claude',async(file,argv,o)=>{assert.equal(file,'/fake/claude');assert.ok(!argv.includes('activity payload'));assert.match(o.input,/activity payload/);assert.match(o.input,/Pstack Full/);assert.match(o.input,/Run the new test before fixing/);assert.match(o.input,/ACC es el ejecutor autorizado/);assert.match(o.input,/no en blockers/);return {code:0,stdout:JSON.stringify({type:'result',subtype:'success',is_error:false,result:'done'}),stderr:''}});
+ const run=createClaudeCli('/fake/claude',async(file,argv,o)=>{assert.equal(file,'/fake/claude');assert.ok(!argv.includes('activity payload'));assert.match(o.input,/activity payload/);assert.match(o.input,/Pstack Full/);assert.match(o.input,/Run the new test before fixing/);assert.match(o.input,/ACC es el ejecutor autorizado/);assert.match(o.input,/no en blockers/);const stdout=JSON.stringify({type:'system',subtype:'init'})+'\n'+JSON.stringify({type:'result',subtype:'success',is_error:false,result:'done'})+'\n';o.onStdout(Buffer.from(stdout.slice(0,20)));o.onStdout(Buffer.from(stdout.slice(20)));return {code:0,stdout,stderr:''}});
  assert.equal(await run({cwd:process.cwd(),paths:['src/a.ts'],prompt:'activity payload',signal:new AbortController().signal,deadline:Date.now()+30000}),'done');
 });
 test('Claude result parser rejects denied tools, failures, and unstructured planning output',()=>{

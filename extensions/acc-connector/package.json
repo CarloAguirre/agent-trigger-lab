@@ -2,7 +2,7 @@
   "name": "acc-connector",
   "displayName": "ACC Connector",
   "description": "Connect the open trusted workspace for Claude Code development or verified Desktop local CD.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "carloaguirre",
   "engines": {
     "vscode": "^1.96.0"
@@ -39,7 +39,7 @@
       },
       {
         "command": "acc.showOutput",
-        "title": "ACC: Show local CD output"
+        "title": "ACC: Show local execution output"
       }
     ]
   }

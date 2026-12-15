@@ -4,7 +4,7 @@ import {realpath} from 'node:fs/promises';
 import {isAbsolute,join,delimiter} from 'node:path';
 
 export interface CommandResult {code:number;stdout:string;stderr:string}
-export interface CommandOptions {cwd:string;env:NodeJS.ProcessEnv;signal:AbortSignal;timeout:number;input?:string;maxBytes?:number}
+export interface CommandOptions {cwd:string;env:NodeJS.ProcessEnv;signal:AbortSignal;timeout:number;input?:string;maxBytes?:number;onStdout?:(chunk:Buffer)=>void}
 export type Command=(file:string,args:string[],options:CommandOptions)=>Promise<CommandResult>;
 
 // Native executables only; never route model-supplied strings through a shell.
@@ -37,7 +37,7 @@ export const runCommand:Command=(file,args,o)=>new Promise((resolve,reject)=>{
  o.signal.addEventListener('abort',stop,{once:true});
  if(o.signal.aborted)stop();
  const append=(chunks:Buffer[],chunk:Buffer)=>{bytes+=chunk.length;if(bytes>(o.maxBytes??1024*1024)){stop();return}chunks.push(chunk)};
- child.stdout.on('data',b=>append(stdout,b));child.stderr.on('data',b=>append(stderr,b));
+ child.stdout.on('data',b=>{append(stdout,b);if(!stopped)try{o.onStdout?.(b)}catch{/* observation only */}});child.stderr.on('data',b=>append(stderr,b));
  child.stdin.on('error',()=>{/* early child exit; close reports result */});
  child.once('error',()=>{if(!done){done=true;cleanup();reject(Error('Native executable failed to start'))}});
  child.once('close',code=>{if(done)return;done=true;cleanup();if(stopped||!Number.isInteger(code))return reject(Error('Command cancelled, expired or exceeded output limit'));resolve({code:code!,stdout:Buffer.concat(stdout).toString('utf8'),stderr:Buffer.concat(stderr).toString('utf8')})});

@@ -9,7 +9,8 @@ type Work={job:LocalCdJob;claimed:boolean;evidence?:LocalCdEvidence};
 export interface LocalCdGate {check(candidate:LocalCdCandidate):LocalCdGateResult;cancel(projectId:string):void}
 // One local connector, one job. Credentials and leases are runtime-only.
 // Durable result evidence belongs to the general runner's existing snapshot.
-export function createLocalCd(now=Date.now){
+type ProgressBatch={events:{seq:number;at:number;message:string}[];cursor:number};
+export function createLocalCd(now=Date.now,readProgress?:(leaseId:string,repository:string,after:number)=>Promise<ProgressBatch>){
  let binding:Binding|undefined,work:Work|undefined,closed=false;
  function connected(){return !!binding&&now()-binding.lastSeen<=30000}
  function authenticate(key:unknown){
@@ -41,6 +42,13 @@ export function createLocalCd(now=Date.now){
   if(work.claimed)return {activeJobId:work.job.jobId,job:null};
   work.claimed=true;return {activeJobId:work.job.jobId,job:structuredClone(work.job)};
  }
+ async function progress(key:unknown,after:unknown):Promise<ProgressBatch>{
+  const b=authenticate(key);if(!b.workspace||!b.leaseId||!connected()||typeof after!=='number'||!Number.isSafeInteger(after)||after<0)throw Error('Claude progress unavailable');
+  const batch=readProgress?await readProgress(b.leaseId,b.repository,after):{events:[],cursor:after};
+  if(authenticate(key)!==b||!connected())throw Error('Claude progress revoked');
+  if(!batch||!Array.isArray(batch.events)||batch.events.length>100||!Number.isSafeInteger(batch.cursor)||batch.cursor<after||batch.events.some((e,i)=>!e||!Number.isSafeInteger(e.seq)||e.seq<=(i?batch.events[i-1].seq:after)||!Number.isSafeInteger(e.at)||typeof e.message!=='string'||e.message.length>400||/[\x00-\x1f\x7f]/.test(e.message))||batch.cursor!==(batch.events.at(-1)?.seq??after))throw Error('Invalid progress batch');
+  return batch;
+ }
  function report(key:unknown,value:unknown){
   const b=authenticate(key);
   if(!work||!work.claimed||work.evidence||now()>=work.job.expiresAt||work.job.repository!==b.repository||!validLocalCdReport(value)||value.jobId!==work.job.jobId||value.commit!==work.job.commit)throw Error('Result unavailable');
@@ -51,5 +59,5 @@ export function createLocalCd(now=Date.now){
  function disconnect(key:unknown){authenticate(key);binding=undefined;work=undefined;return {disconnected:true}}
  function status(){return {connected:!closed&&connected(),repository:binding?.repository??null,busy:!!work&&!work.evidence,...(binding?.workspace?{mode:'CLAUDE' as const}:{})};}
  function close(){closed=true;binding=undefined;work=undefined}
- return {pair,assertReady,claudeBinding,check,poll,report,cancel,disconnect,status,close};
+ return {pair,assertReady,claudeBinding,check,poll,progress,report,cancel,disconnect,status,close};
 }

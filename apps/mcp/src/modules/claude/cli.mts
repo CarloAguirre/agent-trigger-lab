@@ -1,6 +1,7 @@
 import {validPaths} from '@agent/contracts';
 import {record} from '../../shared/security/tickets.mjs';
 import {pstackInstruction,createPstackTools} from '../methodology/pstack.mjs';
+import {createClaudeStream,type ProgressSink} from './progress.mjs';
 import {runCommand,userEnvironment,type Command} from './process.mjs';
 
 export const proposalSchema={type:'object',properties:{contextHash:{type:'string'},activities:{type:'array',items:{type:'object',properties:{id:{type:'string'},mode:{type:'string',enum:['AGENT','HUMAN','MIXED','EXTERNAL']},objective:{type:'string'},dependencies:{type:'array',items:{type:'string'}},acceptance:{type:'array',items:{type:'string'}},validation:{type:'string'},blockers:{type:'array',items:{type:'string'}},principles:{type:'array',items:{type:'string'}},paths:{type:'array',items:{type:'string'}}},required:['id','mode','objective','dependencies','acceptance','validation','blockers','principles','paths'],additionalProperties:false}}},required:['contextHash','activities'],additionalProperties:false};
@@ -12,7 +13,7 @@ export function claudeArguments(paths:string[],planning:boolean){
  const allow=['Read','Glob','Grep','mcp__acc_pstack__get_pstack_catalog_v83','mcp__acc_pstack__get_pstack_document_v83',...paths.flatMap(p=>['Edit(./'+p+')','Write(./'+p+')'])];
  const config={mcpServers:{acc_pstack:{type:'http',url:'http://127.0.0.1:8787/pstack'}}};
  const settings={permissions:{deny:['Bash','PowerShell','Read(./.env)','Read(./.env.*)','Read(./**/.env)','Read(./**/.env.*)','Read(./**/.git/**)','Read(./**/secrets/**)','Read(./**/credentials/**)']}};
- return ['--print','--output-format','json','--permission-mode','default','--max-turns','24','--tools',tools.join(','),'--allowedTools',allow.join(','),'--strict-mcp-config','--mcp-config',JSON.stringify(config),'--setting-sources','user','--settings',JSON.stringify(settings),...(planning?['--json-schema',JSON.stringify(proposalSchema)]:[])];
+ return ['--print','--output-format','stream-json','--verbose','--permission-mode','default','--max-turns','24','--tools',tools.join(','),'--allowedTools',allow.join(','),'--strict-mcp-config','--mcp-config',JSON.stringify(config),'--setting-sources','user','--settings',JSON.stringify(settings),...(planning?['--json-schema',JSON.stringify(proposalSchema)]:[])];
 }
 export function parseClaudeOutput(stdout:string,planning:boolean):unknown{
  const data=record(JSON.parse(stdout));
@@ -28,10 +29,14 @@ export function parseClaudeOutput(stdout:string,planning:boolean):unknown{
 export const claudeHostPolicy='En Claude Code, ACC es el ejecutor autorizado de Git, instalación, build, test, evidencia local y publicación. Tú planificas o editas archivos del alcance; ACC ejecuta los comandos de validación tras tus cambios y antes de avanzar. No solicites permiso rutinario para Bash ni acceso a GitHub Actions: no necesitas ejecutarlos tú. Una comprobación aún no ejecutada se describe en validation/acceptance, no en blockers. Registra blockers solo para impedimentos concretos verificados que ACC y el agente no pueden resolver dentro del alcance; no inventes ni suprimas impedimentos reales. El plan no declara pruebas realizadas. Usa los documentos Pstack completos incluidos a continuación; consulta el catálogo MCP para referencias adicionales.';
 export function createClaudeCli(file:string,command:Command=runCommand){
  const methodology=createPstackTools();
- return async function run({cwd,paths,planning=false,prompt,signal,deadline}:{cwd:string;paths:string[];planning?:boolean;prompt:string;signal:AbortSignal;deadline:number}){
+ return async function run({cwd,paths,planning=false,prompt,signal,deadline,emit=()=>{}}:{cwd:string;paths:string[];planning?:boolean;prompt:string;signal:AbortSignal;deadline:number;emit?:ProgressSink}){
   const time=Math.min(240000,deadline-Date.now());if(time<=0||signal.aborted)throw Error('Claude authorization expired');
-  const r=await command(file,claudeArguments(paths,planning),{cwd,env:userEnvironment(),signal,timeout:time,input:pstackInstruction+'\n\n'+claudeHostPolicy+'\n\n'+await methodology.coreContext()+'\n\n'+claudeHostPolicy+'\n\n'+prompt,maxBytes:1500000});
+  const stream=createClaudeStream(emit,paths);let streamed=false;
+  emit('[Pstack] Contexto metodológico verificado; iniciando Claude Code');
+  const r=await command(file,claudeArguments(paths,planning),{cwd,env:userEnvironment(),signal,timeout:time,input:pstackInstruction+'\n\n'+claudeHostPolicy+'\n\n'+await methodology.coreContext()+'\n\n'+claudeHostPolicy+'\n\n'+prompt,maxBytes:8*1024*1024,onStdout:chunk=>{streamed=true;stream.write(chunk)}});
   if(r.code!==0)throw Error('Claude Code returned a nonzero exit code; check authentication and permissions');
-  return parseClaudeOutput(r.stdout,planning);
+  if(!streamed)stream.write(Buffer.from(r.stdout));
+  const result=parseClaudeOutput(JSON.stringify(stream.finish()),planning);
+  emit('[Claude] Respuesta final recibida y validada por ACC');return result;
  };
 }

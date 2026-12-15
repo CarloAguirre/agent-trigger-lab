@@ -74,13 +74,16 @@ export async function createPostgresRuntime(options:Options){
   const channel=createPlanningChannel(planner,planningBridge,{generic:true});
   const generalStore=context.get(PostgresRunnerStore),pilotStore=context.get(PostgresPilotRunnerStore);
   const runnerOptions={...options.integrationOptions,...options.runnerOptions,planner,projects,integrations,bridge:activityBridge};
-  const localCd=(options.localCd||options.globalMode)&&options.unifiedExecution?createLocalCd():undefined;
+  let claudeLease:{launchId:string;repository:string;leaseId:string}|undefined;
+  const localCd=(options.localCd||options.globalMode)&&options.unifiedExecution?createLocalCd(Date.now,async(leaseId,repository,after)=>{
+   const lease=claudeLease;if(!lease||lease.leaseId!==leaseId||lease.repository!==repository)return {events:[],cursor:after};
+   owned.assertOwned();const r=await fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+options.unifiedBridgeKey},body:JSON.stringify({action:'progress',launchId:lease.launchId,after}),redirect:'error',signal:AbortSignal.timeout(3000)});if(!r.ok)throw Error('Claude progress unavailable');const batch=await r.json();if(claudeLease!==lease)return {events:[],cursor:after};return batch;
+  }):undefined;
   const claudeLocal=(options.claudeCode||options.globalMode)?{check:async(scope:ClaudeLocalScope)=>{owned.assertOwned();const r=await fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+options.unifiedBridgeKey},body:JSON.stringify({action:'evidence',scope}),redirect:'error',signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('Local evidence relay unavailable');const v=(await r.json()).evidence;if(v===null)return null;if(!matchesClaudeLocalEvidence(v,scope))throw Error('Invalid local evidence relay');return v}}:undefined;
   const general=createProjectRunner(options.stateRoot,{...runnerOptions,localCd,claudeLocal,integrationPr:options.integrationPr||options.globalMode,projectProfiles:options.globalMode,storage:generalStore,loadContext:id=>generalStore.loadContext(id)});
   const legacy=createRunner(options.stateRoot,{...runnerOptions,storage:pilotStore,loadContext:id=>pilotStore.loadContext(id),sequence:true});
   const lifecycle=createUnifiedLaunchLifecycle(unifiedLaunches);
   const execution=options.unifiedExecution&&options.unifiedBridgeKey?createUnifiedExecutionService({lifecycle,read:id=>unifiedLaunches.read(id),readPlanning:(id,rev)=>unifiedLaunches.readPlanning(id,rev),promote:(id,v,h,now)=>unifiedLaunches.promoteForExecution(id,v,h,now),project:id=>projects.get(id),current:id=>current.get(id),runner:general,assertOwned:()=>owned.assertOwned()}):undefined;
-  let claudeLease:{launchId:string;repository:string;leaseId:string}|undefined;
   function verifyClaudeLease(id:string){if(claudeLease?.launchId===id&&localCd?.claudeBinding(claudeLease.repository).leaseId!==claudeLease.leaseId)throw Error('Claude workspace disconnected');}
   const unifiedLink={...lifecycle,...(execution?{start:execution.start,panelStatus:async(id:string,session:string)=>{await lifecycle.panelStatus(id,session);verifyClaudeLease(id);return execution.observe(id)},stopLinked:async(id:string,session:string)=>{await lifecycle.panelStatus(id,session);return execution.stop(id)}}:{})};
   const dispatchClaude=(options.claudeCode||options.globalMode)?async(launchId:string,bootstrap:string)=>{

@@ -5,3 +5,6 @@ The extension never pulls into your current branch, pushes, merges or deploys. I
 
 ## Claude Code in the open local project (v0.2.0)
 Open the existing Git repository in VS Code, save all files and preserve uncommitted changes. Run ACC: Connect local repository, choose Claude Code, authorize local work and enter the local ACC session code. This pairs the open folder without a path field in ACC. Select Claude Code in the project's Integrations card, then Play. ACC verifies the origin and exact SHA, switches only to the isolated project branch, invokes the authenticated native Claude CLI in the actual folder, runs local build/test and pushes only verified commits. Disconnect revokes the lease; no clone, reset, stash or cleanup of developer changes. Failed activity changes remain for review. Desktop CD remains available as the other connection mode.
+
+## Live Claude Code output (0.3.0)
+When paired in Claude mode, open Output → ACC · Claude Code (or ACC: Show local execution output). The channel follows observed tool calls, controller validation steps and commit publication, refreshed by the existing local connector polling. No raw prompts, thinking blocks, tool payloads or stdout/stderr are relayed. This is a read-only activity feed, not an interactive Claude terminal. Desktop CD retains its original channel.

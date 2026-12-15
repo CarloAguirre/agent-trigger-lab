@@ -11,9 +11,10 @@ async function request(action,key,body){
 }
 function activate(context){
  const output=vscode.window.createOutputChannel('ACC Local CD');
+ const claudeOutput=vscode.window.createOutputChannel('ACC · Claude Code');
  const status=vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left,60);
  status.command='acc.connect';status.text='$(plug) ACC: disconnected';status.show();
- context.subscriptions.push(output,status);
+ context.subscriptions.push(output,claudeOutput,status);
  let binding=null,active=null,polling=false,timer=null,connecting=false,latest=null,disposed=false;
  function show(text){status.text=text;status.command=binding?'acc.showOutput':'acc.connect';}
  function clearBinding(reason){
@@ -32,6 +33,12 @@ function activate(context){
    if(current.claude&&vscode.workspace.textDocuments.some(d=>d.isDirty)){await disconnect();output.appendLine('Unsaved editor changes: Claude connection revoked.');return;}
    const reply=await request('poll',current.key,{});
    if(binding!==current)return;
+   if(current.claude){
+    try{const batch=await request('progress',current.key,{after:current.cursor});if(binding!==current)return;if(!Array.isArray(batch?.events)||!Number.isSafeInteger(batch.cursor)||batch.cursor<current.cursor)throw Error('Invalid progress');
+     for(const event of batch.events){if(!Number.isSafeInteger(event.seq)||event.seq<=current.cursor||!Number.isSafeInteger(event.at)||typeof event.message!=='string'||event.message.length>400||/[\x00-\x1f\x7f]/.test(event.message))continue;if(current.cursor&&event.seq>current.cursor+1)claudeOutput.appendLine('[ACC] Algunos eventos anteriores ya no están disponibles.');claudeOutput.appendLine(new Date(event.at).toLocaleTimeString()+' '+event.message);current.cursor=event.seq;}
+     if(batch.events.length&&!current.opened){current.opened=true;claudeOutput.show(true)}current.progressError=false;
+    }catch{if(binding===current&&!current.progressError){current.progressError=true;claudeOutput.appendLine('[ACC] Seguimiento temporalmente no disponible; no modifica la ejecución.')}}
+   }
    if(!reply||!Object.hasOwn(reply,'activeJobId')||!Object.hasOwn(reply,'job'))throw Error('Invalid connector reply');
    if(active&&reply.activeJobId!==active.job.jobId){
     if(!active.reporting){active.controller.abort();output.appendLine('Job revoked or expired.');}
@@ -80,8 +87,9 @@ function activate(context){
    const reply=await request('pair',code,{repository:workspace.repository,...(claude?{mode:'CLAUDE',workspace:folder}:{})});
    if(typeof reply?.key!=='string'||!/^[a-f0-9]{64}$/.test(reply.key)||reply.repository!==workspace.repository)throw Error('Pairing not confirmed');
    if(disposed){await request('disconnect',reply.key,{}).catch(()=>{});return}
-   binding={key:reply.key,claude,config:{...workspace,storage,tools}};
+   binding={key:reply.key,claude,cursor:0,opened:false,progressError:false,config:{...workspace,storage,tools}};
    show(claude?'$(check) ACC: Claude connected':'$(check) ACC: connected');output.appendLine('Connected to '+workspace.repository+'; waiting for ACC-authorized local work.');
+   if(claude){claudeOutput.clear();claudeOutput.appendLine('[ACC] Proyecto vinculado. Esperando Play.');claudeOutput.show(true);}
    timer=setInterval(()=>void poll(),2500);void poll();
   }catch(e){vscode.window.showErrorMessage('ACC connection failed: '+(e instanceof Error?e.message:'Unknown error'))}
   finally{connecting=false}
@@ -89,7 +97,7 @@ function activate(context){
  context.subscriptions.push(
   vscode.commands.registerCommand('acc.connect',connect),
   vscode.commands.registerCommand('acc.disconnect',disconnect),
-  vscode.commands.registerCommand('acc.showOutput',()=>output.show(true)),
+  vscode.commands.registerCommand('acc.showOutput',()=>binding?.claude?claudeOutput.show(true):output.show(true)),
   vscode.commands.registerCommand('acc.openCandidate',async()=>{
    if(!latest){vscode.window.showInformationMessage('No locally verified candidate in this session.');return}
    await vscode.commands.executeCommand('vscode.openFolder',vscode.Uri.file(latest.directory),true);

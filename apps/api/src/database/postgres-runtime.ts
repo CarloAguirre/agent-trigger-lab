@@ -74,22 +74,22 @@ export async function createPostgresRuntime(options:Options){
   const channel=createPlanningChannel(planner,planningBridge,{generic:true});
   const generalStore=context.get(PostgresRunnerStore),pilotStore=context.get(PostgresPilotRunnerStore);
   const runnerOptions={...options.integrationOptions,...options.runnerOptions,planner,projects,integrations,bridge:activityBridge};
-  const localCd=options.localCd&&options.unifiedExecution?createLocalCd():undefined;
-  const claudeLocal=options.claudeCode?{check:async(scope:ClaudeLocalScope)=>{owned.assertOwned();const r=await fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+options.unifiedBridgeKey},body:JSON.stringify({action:'evidence',scope}),redirect:'error',signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('Local evidence relay unavailable');const v=(await r.json()).evidence;if(v===null)return null;if(!matchesClaudeLocalEvidence(v,scope))throw Error('Invalid local evidence relay');return v}}:undefined;
-  const general=createProjectRunner(options.stateRoot,{...runnerOptions,localCd,claudeLocal,integrationPr:options.integrationPr,storage:generalStore,loadContext:id=>generalStore.loadContext(id)});
+  const localCd=(options.localCd||options.globalMode)&&options.unifiedExecution?createLocalCd():undefined;
+  const claudeLocal=(options.claudeCode||options.globalMode)?{check:async(scope:ClaudeLocalScope)=>{owned.assertOwned();const r=await fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+options.unifiedBridgeKey},body:JSON.stringify({action:'evidence',scope}),redirect:'error',signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('Local evidence relay unavailable');const v=(await r.json()).evidence;if(v===null)return null;if(!matchesClaudeLocalEvidence(v,scope))throw Error('Invalid local evidence relay');return v}}:undefined;
+  const general=createProjectRunner(options.stateRoot,{...runnerOptions,localCd,claudeLocal,integrationPr:options.integrationPr||options.globalMode,projectProfiles:options.globalMode,storage:generalStore,loadContext:id=>generalStore.loadContext(id)});
   const legacy=createRunner(options.stateRoot,{...runnerOptions,storage:pilotStore,loadContext:id=>pilotStore.loadContext(id),sequence:true});
   const lifecycle=createUnifiedLaunchLifecycle(unifiedLaunches);
   const execution=options.unifiedExecution&&options.unifiedBridgeKey?createUnifiedExecutionService({lifecycle,read:id=>unifiedLaunches.read(id),readPlanning:(id,rev)=>unifiedLaunches.readPlanning(id,rev),promote:(id,v,h,now)=>unifiedLaunches.promoteForExecution(id,v,h,now),project:id=>projects.get(id),current:id=>current.get(id),runner:general,assertOwned:()=>owned.assertOwned()}):undefined;
   const unifiedLink={...lifecycle,...(execution?{start:execution.start,panelStatus:async(id:string,session:string)=>{await lifecycle.panelStatus(id,session);return execution.observe(id)},stopLinked:async(id:string,session:string)=>{await lifecycle.panelStatus(id,session);return execution.stop(id)}}:{})};
-  const dispatchClaude=options.claudeCode?async(launchId:string,bootstrap:string)=>{
+  const dispatchClaude=(options.claudeCode||options.globalMode)?async(launchId:string,bootstrap:string,workspace?:string)=>{
    if(!options.unifiedBridgeKey||!execution)throw Error('Claude execution unavailable');
-   owned.assertOwned();const r=await fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+options.unifiedBridgeKey},body:JSON.stringify({launchId,bootstrap}),redirect:'error',signal:AbortSignal.timeout(5000)});
+   owned.assertOwned();const r=await fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+options.unifiedBridgeKey},body:JSON.stringify({launchId,bootstrap,...(workspace?{workspace}:{})}),redirect:'error',signal:AbortSignal.timeout(5000)});
    if(!r.ok||(await r.json())?.accepted!==true)throw Error('Claude dispatch unconfirmed');
   }:undefined;
-  const unifiedLocal=createUnifiedLocalService({lifecycle,execution,dispatchClaude,recoverySource:(id,revision)=>unifiedLaunches.recoverySource(id,revision),runner:id=>general.get(id),active:()=>unifiedLaunches.active(),project:id=>projects.get(id),current:id=>current.get(id),prepare:(project,config)=>preparePlannerState(project,config,{...options.integrationOptions,generic:true}),assertOwned:()=>owned.assertOwned(),assertIdle:async id=>{
-   if(localCd)localCd.assertReady((await current.get(id)).integrations.github?.repository);
-   const prior=await general.get(id);if(prior&&(prior.claudeLocalRequired===true)!==!!claudeLocal)throw Error('El proyecto fue iniciado en otro modo de ejecución');
-   if(prior&&(prior.integrationPrRequired===true)!==!!options.integrationPr)throw Error('Conserva el modo de integración autorizado al iniciar el proyecto');
+  const unifiedLocal=createUnifiedLocalService({lifecycle,execution,dispatchClaude,globalMode:options.globalMode,recoverySource:(id,revision)=>unifiedLaunches.recoverySource(id,revision),runner:id=>general.get(id),active:()=>unifiedLaunches.active(),project:id=>projects.get(id),current:id=>current.get(id),prepare:(project,config)=>preparePlannerState(project,config,{...options.integrationOptions,generic:true}),assertOwned:()=>owned.assertOwned(),assertIdle:async (id,profile)=>{
+   if(localCd&&(options.globalMode?profile?.localCd:true))localCd.assertReady((await current.get(id)).integrations.github?.repository);
+   const prior=await general.get(id);if(!options.globalMode&&prior&&(prior.claudeLocalRequired===true)!==!!claudeLocal)throw Error('El proyecto fue iniciado en otro modo de ejecución');
+   if(!options.globalMode&&prior&&(prior.integrationPrRequired===true)!==!!options.integrationPr)throw Error('Conserva el modo de integración autorizado al iniciar el proyecto');
    if(prior?.localCdRequired===true&&!localCd)throw Error('Esta ejecución requiere CD local; inicia ACC con --local-cd.');
    const session=await general.getSession(id);
    const phase=typeof session==='string'?session:session.phase;

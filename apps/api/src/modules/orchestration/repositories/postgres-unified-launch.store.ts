@@ -3,7 +3,7 @@ import {InjectDataSource} from '@nestjs/typeorm';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {DataSource,EntityManager,In} from 'typeorm';
-import {canResumeUnifiedRunner,unifiedId,type UnifiedLaunchPhase,type PlannerState} from '@agent/contracts';
+import {canResumeUnifiedRunner,unifiedId,validExecutionProfile,type UnifiedLaunchPhase,type PlannerState} from '@agent/contracts';
 import {CurrentExecutionStateRepository} from './current-execution-state.repository.js';
 import {exact,hash} from '@agent/contracts/planning';
 import {CurrentProjectStateRepository} from '../../projects/repositories/current-project-state.repository.js';
@@ -21,12 +21,13 @@ const transitions:Record<UnifiedLaunchPhase,readonly UnifiedLaunchPhase[]>={
  PAUSED:['PLAN_VALIDATED','STOPPED','EXPIRED'],STOPPED:[],EXPIRED:[]
 };
 function validate(s:UnifiedLaunchRecord){
- if(!exact(s,['grant','version','phase','bootstrapDigest','bootstrapExpiresAt','sessionDigest','decision','projectVersion','contextRevisionHash','planRevisionHash',...(s.executionAuthorized!==undefined?['executionAuthorized']:[]),...(s.promotedRevisionHash!==undefined?['promotedRevisionHash']:[]),...(s.recoveryFrom!==undefined?['recoveryFrom']:[])])||
+ if(!exact(s,['grant','version','phase','bootstrapDigest','bootstrapExpiresAt','sessionDigest','decision','projectVersion','contextRevisionHash','planRevisionHash',...(s.executionAuthorized!==undefined?['executionAuthorized']:[]),...(s.promotedRevisionHash!==undefined?['promotedRevisionHash']:[]),...(s.recoveryFrom!==undefined?['recoveryFrom']:[]),...(s.profile!==undefined?['profile']:[])])||
  !Object.hasOwn(transitions,s.phase)||!Number.isSafeInteger(s.version)||s.version<0||
  !exact(s.grant,['schema','id','projectId','contextHash','edtSha','repository','baseBranch','baseSha','developmentBranch','workflowId','workflowPath','methodologyCommit','scope','issuedAt','expiresAt'])||
  s.grant.schema!==1||!Number.isSafeInteger(s.grant.issuedAt)||!Number.isSafeInteger(s.grant.expiresAt)||!Number.isSafeInteger(s.bootstrapExpiresAt)||s.bootstrapExpiresAt<=s.grant.issuedAt||s.bootstrapExpiresAt>s.grant.expiresAt)throw Error('Invalid unified launch record');
  if(s.executionAuthorized!==undefined&&s.executionAuthorized!==true||s.promotedRevisionHash!==undefined&&(!s.executionAuthorized||!hex(s.promotedRevisionHash)||!s.decision))throw Error('Invalid execution authorization');
  if(s.recoveryFrom!==undefined&&(!unifiedId(s.recoveryFrom)||s.recoveryFrom===s.grant.id||!s.executionAuthorized||!s.promotedRevisionHash||!s.decision||!s.planRevisionHash))throw Error('Invalid recovery reference');
+ if(s.profile!==undefined&&(!s.executionAuthorized||!validExecutionProfile(s.profile)))throw Error('Invalid execution profile');
  validateUnifiedScope(s.grant.scope);
  if(!Number.isSafeInteger(s.projectVersion)||s.projectVersion<0)throw Error('Invalid launch project version');
  if(!hex(s.contextRevisionHash)||(s.decision===null?s.planRevisionHash!==null:!hex(s.planRevisionHash)))throw Error('Invalid launch plan reference');
@@ -68,7 +69,7 @@ export class PostgresUnifiedLaunchStore implements UnifiedLaunchStore{
   await this.current.assertRecoveryLaunchInTransaction(m,s.grant.projectId,s.projectVersion+1,s.promotedRevisionHash);
   const prior=decode(await m.findOneByOrFail(UnifiedLaunchEntity,{id:s.recoveryFrom}));
   const identity=(g:UnifiedLaunchRecord['grant'])=>{const {id,issuedAt,expiresAt,...rest}=g;return rest};
-  if(!terminal(prior.phase)||prior.executionAuthorized!==true||prior.projectVersion!==s.projectVersion||prior.promotedRevisionHash!==s.promotedRevisionHash||prior.contextRevisionHash!==s.contextRevisionHash||prior.planRevisionHash!==s.planRevisionHash||!isDeepStrictEqual(prior.decision,s.decision)||!isDeepStrictEqual(identity(prior.grant),identity(s.grant)))throw Error('Recovery authorization mismatch');
+  if(!terminal(prior.phase)||prior.executionAuthorized!==true||prior.projectVersion!==s.projectVersion||prior.promotedRevisionHash!==s.promotedRevisionHash||prior.contextRevisionHash!==s.contextRevisionHash||prior.planRevisionHash!==s.planRevisionHash||!isDeepStrictEqual(prior.profile,s.profile)||!isDeepStrictEqual(prior.decision,s.decision)||!isDeepStrictEqual(identity(prior.grant),identity(s.grant)))throw Error('Recovery authorization mismatch');
   const execution=await this.executions.readForRecoveryInTransaction(m,s.grant.projectId),run=execution?.state;
   if(!execution||execution.revisionHash!==s.promotedRevisionHash||!run||run.schema!==2||!canResumeUnifiedRunner(run.phase)||run.projectId!==s.grant.projectId||run.proposalHash!==s.decision.proposalHash||run.repository!==s.grant.repository||run.branch!==s.grant.developmentBranch||run.base!==s.grant.baseSha)throw Error('Runner not recoverable');
  }
@@ -137,7 +138,7 @@ export class PostgresUnifiedLaunchStore implements UnifiedLaunchStore{
    const row=await m.findOneBy(UnifiedLaunchEntity,{id});
    if(!row||row.version!==version)return false;
    const old=decode(row);
-   if(!isDeepStrictEqual(old.grant,next.grant)||old.bootstrapExpiresAt!==next.bootstrapExpiresAt||old.contextRevisionHash!==next.contextRevisionHash||old.projectVersion!==next.projectVersion||old.executionAuthorized!==next.executionAuthorized||old.promotedRevisionHash!==next.promotedRevisionHash||old.recoveryFrom!==next.recoveryFrom||
+   if(!isDeepStrictEqual(old.grant,next.grant)||old.bootstrapExpiresAt!==next.bootstrapExpiresAt||old.contextRevisionHash!==next.contextRevisionHash||old.projectVersion!==next.projectVersion||old.executionAuthorized!==next.executionAuthorized||!isDeepStrictEqual(old.profile,next.profile)||old.promotedRevisionHash!==next.promotedRevisionHash||old.recoveryFrom!==next.recoveryFrom||
     !transitions[old.phase].includes(next.phase)||(old.phase==='WAITING_LINK'&&!terminal(next.phase)&&next.phase!==(old.recoveryFrom?'PLAN_VALIDATED':'LINKED'))||
     old.decision!==null&&!isDeepStrictEqual(old.decision,next.decision)||
     !(old.phase==='LINKED'&&next.phase==='PLAN_VALIDATED')&&!isDeepStrictEqual(old.decision,next.decision)||

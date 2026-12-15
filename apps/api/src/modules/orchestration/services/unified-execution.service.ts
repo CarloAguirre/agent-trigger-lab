@@ -49,7 +49,7 @@ export function createUnifiedExecutionService(d:Dependencies){
    const after=await d.current(projectId),live=await d.lifecycle.panelStatus(id,session);
    if(after.planRevisionHash!==revision||after.version!==record.projectVersion+1||live.phase!=='PLAN_VALIDATED'||live.proposalHash!==record.decision.proposalHash)return unavailable();
    check();runnerInvoked=true;
-   const started=await (record.recoveryFrom&&previousPhase!=='NEXT_READY'?d.runner.resume(project,after.integrations):d.runner.start(project,after.integrations));
+   const started=await (record.recoveryFrom&&previousPhase!=='NEXT_READY'?d.runner.resume(project,after.integrations):d.runner.start(project,after.integrations,record.profile));
    check();const runner=started.runner;
    if(!runner||runner.schema!==2||runner.projectId!==projectId||runner.proposalHash!==record.decision.proposalHash||runner.branch!==record.grant.developmentBranch)return unavailable();
    const ticket=started.ticket??null;

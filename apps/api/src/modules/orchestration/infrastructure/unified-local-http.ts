@@ -1,3 +1,4 @@
+import {validLaunchSelection} from '@agent/contracts';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {LocalSecurityPolicy} from '../../../security/local-security.policy.js';
 import {sendLocalJson} from '../../../security/local-http.filter.js';
@@ -24,7 +25,7 @@ export function createUnifiedLocalHandler(security:LocalSecurityPolicy,service:U
     else{
      const data=await read(req);if(res.destroyed)return;
      if(launchId){if(!exact(data,[])){sendLocalJson(res,400,'Invalid request');return}body={status:await service.stop(projectId,launchId)}}
-     else{if(!exact(data,[])){sendLocalJson(res,400,'Invalid request');return}body=await service.issue(projectId)}
+     else{if(!validLaunchSelection(data)){sendLocalJson(res,400,'Invalid request');return}body=await service.issue(projectId,data)}
     }
     if(!res.destroyed){res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(body))}
    }catch{sendLocalJson(res,409,'Solicitud no disponible. Revisa el alcance, integraciones y estado actual en ACC.')}

@@ -28,7 +28,9 @@ export interface UnifiedLaunchDecision {
 }
 
 export type UnifiedLaunchPhase='WAITING_LINK'|'LINKED'|'PLAN_VALIDATED'|'RUNNING'|'PAUSED'|'STOPPED'|'EXPIRED';
+export interface ExecutionProfile {agent:'DESKTOP'|'CLAUDE';localCd:boolean;integrationPr:boolean}
 export interface UnifiedLaunchStatus {
+ profile?:ExecutionProfile;
  launchId:string;
  projectId:string;
  phase:UnifiedLaunchPhase;
@@ -37,6 +39,6 @@ export interface UnifiedLaunchStatus {
  proposalHash:string|null;
 }
 
-export type UnifiedLaunchRequest=Record<string,never>;
+export type UnifiedLaunchRequest=Record<string,never>|{profile:ExecutionProfile;workspace?:string};
 export interface UnifiedLaunchResponse {status:UnifiedLaunchStatus;prompt:string}
 export interface UnifiedLaunchStatusResponse {status:UnifiedLaunchStatus|null}

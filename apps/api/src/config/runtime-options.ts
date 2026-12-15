@@ -10,6 +10,7 @@ export interface RuntimeOptions {
  unifiedExecution?:boolean;
  localCd?:boolean;
  claudeCode?:boolean;
+ globalMode?:boolean;
  integrationPr?:boolean;
  integrationOptions?:IntegrationOptions;
  planningBridge?:PlanningBridge;

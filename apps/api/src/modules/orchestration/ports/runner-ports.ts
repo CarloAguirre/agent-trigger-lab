@@ -23,7 +23,8 @@ export interface RunnerEngine {
  getSession(id:string):Promise<`${RunnerSessionPhase}`|RunnerSessionInfo>;
  close():void;
 }
-export interface GeneralRunnerEngine extends Omit<RunnerEngine,'get'|'getTicket'|'close'> {
+export interface GeneralRunnerEngine extends Omit<RunnerEngine,'get'|'getTicket'|'close'|'start'> {
+ start(project:ProjectDetail,config:Integrations,profile?:import('@agent/contracts').ExecutionProfile):Promise<RunnerActionResponse>;
  get(id:string):Promise<RunnerState|null>;
  getTicket(id:string):Promise<string|undefined>;
  close():Promise<void>;
@@ -47,6 +48,7 @@ export interface GeneralRunnerOptions extends Omit<RunnerOptions,'planner'|'proj
  projects:{get(id:string):ProjectDetail|Promise<ProjectDetail>};
  integrations:{get(id:string):Integrations|Promise<Integrations>};
  storage?:AsyncRunnerStore;
+ projectProfiles?:boolean;
  integrationPr?:boolean;
  claudeLocal?:{check(scope:import('@agent/contracts').ClaudeLocalScope):Promise<import('@agent/contracts').ClaudeLocalEvidence|null>};
  localCd?:import('../../local-cd/local-cd.service.js').LocalCdGate;

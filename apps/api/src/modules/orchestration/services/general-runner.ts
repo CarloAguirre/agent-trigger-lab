@@ -6,7 +6,7 @@ import {createFileRunnerStore} from '../repositories/file-runner.store.js';
 import {randomUUID} from 'node:crypto';
 import {createVerifiedDraftPr} from '../domain/integration-pr.js';
 import {verifyRefs,verifyInitialRefs,verifyScopedCommit,selectCiRun,verifyCiJobs,verifyRepairRun} from '../domain/general-verification.js';
-import {isRepository,isSha,validPaths,matchesClaudeLocalEvidence} from '@agent/contracts';
+import {isRepository,isSha,validPaths,matchesClaudeLocalEvidence,validExecutionProfile,executionProfileOf,type ExecutionProfile} from '@agent/contracts';
 import {verifyReviewedPlan,assertLocalCdPolicy,initialGeneralState,transitionGeneral,chooseGeneralActivity,nextGeneralInfo as nextInfo,humanResolutionPatch} from '../domain/general-state.js';
 import {workspaceView} from '@agent/contracts/workspace-view';
 import {workspaceDetails,validWorkspaceDetails} from '@agent/contracts/workspace-details';
@@ -46,7 +46,7 @@ function shutdownObservation(v:unknown){
 }
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 const bridgeDefault=createActivityBridge(fetch,'Canal MCP no disponible');
-export function createProjectRunner(root:string,{planner,projects,integrations,storage=createFileRunnerStore(root),loadContext,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000,localCd,claudeLocal,integrationPr}:GeneralRunnerOptions):GeneralRunnerEngine{
+export function createProjectRunner(root:string,{planner,projects,integrations,storage=createFileRunnerStore(root),loadContext,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000,localCd,claudeLocal,integrationPr,projectProfiles=false}:GeneralRunnerOptions):GeneralRunnerEngine{
  const live=new Map<string,string>(),timers=new Map<string,ReturnType<typeof setTimeout>>(),tickets=new Map<string,string>(),locks=new Set<string>(),ticks=new Set<string>(),stopping=new Set<string>();
  const drain=createDrain();let closed=false,closing:Promise<void>|undefined;
  const {operation,generation,invalidate,allowed,requireAllowed,serialize,queuedIds}=createRunnerConcurrency(()=>closed);
@@ -87,8 +87,10 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
  }
  async function check(project:ProjectDetail,config:Integrations,s:GeneralRunnerState|null){
   assertLocalCdPolicy(s,!!localCd);
-  if(s&&(s.integrationPrRequired===true)!==!!integrationPr)fail('La autorización de PR borrador debe mantenerse durante la recuperación');
-  if(s&&(s.claudeLocalRequired===true)!==!!claudeLocal)fail('El modo de ejecución de este proyecto no puede cambiar durante la recuperación');
+  if(s&&s.claudeLocalRequired===true&&!claudeLocal)fail('Claude local no disponible');
+  if(s&&s.integrationPrRequired===true&&!integrationPr)fail('Integración PR no disponible');
+  if(!projectProfiles&&s&&(s.integrationPrRequired===true)!==!!integrationPr)fail('La autorización de PR borrador debe mantenerse durante la recuperación');
+  if(!projectProfiles&&s&&(s.claudeLocalRequired===true)!==!!claudeLocal)fail('El modo de ejecución de este proyecto no puede cambiar durante la recuperación');
   const loaded:Awaited<ReturnType<NonNullable<GeneralRunnerOptions['loadContext']>>>=loadContext?await loadContext(project.id):{project:await projects.get(project.id),config:await integrations.get(project.id),plan:await planner.get(project.id)};
   requireAllowed(project.id);
   if(!isDeepStrictEqual(loaded.config,config)||loaded.project.id!==project.id||loaded.project.source.sha256!==project.source.sha256)fail('Configuración o proyecto cambió');
@@ -123,7 +125,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
   const stored=await read(s.projectId);if(closed||!stored||stored.phase!==s.phase||stored.executionId!==s.executionId)fail('Estado cambió antes de preparar');
   const p=await checked(s);if(n.phase!=='NEXT_READY'||!n.task)fail('No hay actividad ejecutable');
   const a=n.task,base=s.repairBase||s.lastCommit||s.base;
-  const prepared=await move(s,'PREPARING',{executionId:randomUUID(),activityId:a.id,wbs:a.wbs,title:a.title,paths:a.paths,activityBase:base,commit:null,runId:null,conclusion:null,...(claudeLocal?{claudeLocal:null}:{}),...(localCd?{localCdRequired:true as const,localCd:null}:s.localCd!==undefined?{localCd:null}:{}),expiresAt:now()+ttl,next:null,message:null,reconcileOnly:reconcile});
+  const prepared=await move(s,'PREPARING',{executionId:randomUUID(),activityId:a.id,wbs:a.wbs,title:a.title,paths:a.paths,activityBase:base,commit:null,runId:null,conclusion:null,...(s.claudeLocalRequired?{claudeLocal:null}:{}),...(s.localCdRequired?{localCdRequired:true as const,localCd:null}:s.localCd!==undefined?{localCd:null}:{}),expiresAt:now()+ttl,next:null,message:null,reconcileOnly:reconcile});
   requireAllowed(s.projectId);live.set(s.projectId,prepared.executionId);
   try{await checkRefs(prepared,reconcile?null:base);if(!await current(prepared))fail('Operación detenida');await checked(prepared);if(reconcile){const x=await move(prepared,'WAITING_COMMIT',{message:'Reconciliando commit existente; no se emite otro turno.'});schedule(s.projectId);return {runner:x}}return await arm(prepared,a,p)}
   catch(e){try{const latest=await read(s.projectId);if(latest&&await current(latest))await finish(latest,'BLOCKED',{message:errorText(e).slice(0,250)})}finally{detach(s.projectId);await revoke(s.projectId)}throw e}
@@ -131,7 +133,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
  async function advance(s:GeneralRunnerState):Promise<RunnerActionResponse>{
   const p=await checked(s),n=await choose(s,p);
   const agents=p.plan.activities.filter(a=>a.mode==='AGENT');
-  if(integrationPr&&!s.integrationPr&&agents.length>0&&agents.every(a=>s.history.some(h=>h.activityId===a.id&&h.conclusion==='success'))){
+  if(s.integrationPrRequired&&!s.integrationPr&&agents.length>0&&agents.every(a=>s.history.some(h=>h.activityId===a.id&&h.conclusion==='success'))){
    if(!s.lastCommit||s.lastCommit===s.base)fail('No hay SHA final verificado para integración');
    const assertCurrent=async()=>{requireAllowed(s.projectId);const currentState=await read(s.projectId);if(!currentState||currentState.phase!=='COMPLETED'||currentState.executionId!==s.executionId||currentState.lastCommit!==s.lastCommit)fail('Integración detenida o estado cambió');await checked(s);await checkRefs(s,s.lastCommit);requireAllowed(s.projectId)};
    const proof=await createVerifiedDraftPr(gh,{repository:s.repository,baseBranch:s.baseBranch,branch:s.branch,base:s.base,head:s.lastCommit,proposalHash:s.proposalHash,projectId:s.projectId},assertCurrent,now);
@@ -161,7 +163,8 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
    verifyScopedCommit(s,head,c);
    tickets.delete(id);const waiting=s.commit?s:await move(s,'WAITING_CI',{commit:head,message:'Commit localizado; verificando CI.'});
    await publishView(waiting,p);if(!await current(s))return;
-   if(claudeLocal){
+   if(s.claudeLocalRequired){
+    if(!claudeLocal)fail('Claude local no disponible');
     const scope={projectId:id,activityId:s.activityId,proposalHash:s.proposalHash,repository:s.repository,branch:s.branch,base:s.activityBase,commit:head};
     const proof=await claudeLocal.check(scope);if(!await current(s))return;
     if(!proof){if(now()>=s.expiresAt||s.reconcileOnly){await finish(waiting,'BLOCKED',{message:'Commit conservado; evidencia local exacta no disponible. Revisión requerida.'});return}schedule(id);return}
@@ -182,7 +185,8 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
    verifyCiJobs(head,j);
    await checkRefs(s,head);if(!await current(s))return;await checked(s);
    let localEvidence:import('@agent/contracts').LocalCdEvidence|undefined;
-   if(localCd){
+   if(s.localCdRequired){
+    if(!localCd)fail('CD local no disponible');
     const result=localCd.check({projectId:id,executionId:s.executionId,proposalHash:s.proposalHash,activityId:s.activityId,repository:s.repository,branch:s.branch,commit:head,runId,expiresAt:s.expiresAt});
     if(result.phase==='UNAVAILABLE'){await finish(observed,'BLOCKED',{conclusion:'success',message:'CD local no disponible o vencido; no se habilita otra actividad.'});return}
     if(result.phase==='PENDING'){
@@ -198,9 +202,13 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
    detach(id);await publishView(done,p);await revoke(id,false);if((await read(id))?.phase!=='COMPLETED'||!allowed(id))return;await advance(done);
   }catch(e){try{const latest=await read(id);if(latest&&await current(latest))await finish(latest,'BLOCKED',{message:errorText(e).slice(0,250)});else if(latest?.phase==='COMPLETED'&&allowed(id)){await move(latest,'BLOCKED',{message:errorText(e).slice(0,250)},{unguarded:true});await revoke(id)}}finally{detach(id);await revoke(id)}}
  }
- async function start(project:ProjectDetail,config:Integrations):Promise<RunnerActionResponse>{
+ async function start(project:ProjectDetail,config:Integrations,profile?:ExecutionProfile):Promise<RunnerActionResponse>{
   const id=project.id;return runAction(id,async()=>{
    const old=await actionState(id);if(old&&old.phase!=='NEXT_READY'&&old.phase!=='COMPLETED')fail('Usa reanudación o resolución del estado actual');
+   if(profile&&(!projectProfiles||!validExecutionProfile(profile)||profile.agent==='CLAUDE'&&!claudeLocal||profile.localCd&&!localCd||profile.integrationPr&&!integrationPr))fail('Perfil no disponible');
+   if(projectProfiles&&!old&&!profile)fail('Perfil requerido para nuevo proyecto');
+   if(old&&profile&&!isDeepStrictEqual(executionProfileOf(old),profile))fail('Perfil del proyecto inmutable');
+   const selected=old?executionProfileOf(old):profile??{agent:claudeLocal?'CLAUDE':'DESKTOP',localCd:!!localCd,integrationPr:!!integrationPr};
    const p=await check(project,config,old),g=config.github;if(!g)fail('Configuración GitHub inválida');
    if(old){const session=await sessionStatus(id);if(session.busy)fail('Existe otra sesión MCP activa');if(!await revoke(id))fail('No se confirmó revocación MCP');requireAllowed(id);await bridge({action:'session-reset',projectId:id});const n=await choose(old,p);if(n.phase!=='NEXT_READY')return {runner:await move(old,n.phase,{next:nextInfo(n),message:n.message})};return await prepare(old,n)}
    const status=await sessionStatus(id);if(status.busy||status.phase==='ACTIVE')fail('Existe otra sesión MCP activa');
@@ -208,7 +216,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
    if(g.branch===branch)fail('La rama de trabajo coincide con la base');
    const [base,workflow]=await Promise.all([api(g.repository,'branches/'+encodeURIComponent(g.branch)),api(g.repository,'actions/workflows/'+g.workflow.id)]);
    verifyInitialRefs({base:g.baseSha,workflowPath:g.workflow.path},base,workflow);
-   let s=await save(null,{...initialGeneralState(project,g,p.plan.proposalHash,randomUUID(),now),...(localCd?{localCdRequired:true as const}:{}),...(claudeLocal?{claudeLocalRequired:true as const}:{}),...(integrationPr?{integrationPrRequired:true as const}:{})});
+   let s=await save(null,{...initialGeneralState(project,g,p.plan.proposalHash,randomUUID(),now),...(selected.localCd?{localCdRequired:true as const}:{}),...(selected.agent==='CLAUDE'?{claudeLocalRequired:true as const}:{}),...(selected.integrationPr?{integrationPrRequired:true as const}:{})});
    requireAllowed(id);live.set(id,s.executionId);
    try{
     const r=await gh(['api','repos/'+g.repository+'/git/refs','--method','POST','-f','ref=refs/heads/'+branch,'-f','sha='+g.baseSha]);

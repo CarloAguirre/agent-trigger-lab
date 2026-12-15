@@ -1,5 +1,6 @@
 import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
-import type {UnifiedLaunchGrant,UnifiedLaunchDecision,UnifiedLaunchPhase,UnifiedLaunchStatus,PlannerState} from '@agent/contracts';
+import type {UnifiedLaunchGrant,UnifiedLaunchDecision,UnifiedLaunchPhase,UnifiedLaunchStatus,PlannerState,ExecutionProfile} from '@agent/contracts';
+import {validExecutionProfile} from '@agent/contracts';
 import {hash,exact} from '@agent/contracts/planning';
 import {issueUnifiedGrant,evaluateUnifiedProposal} from '../domain/unified-launch-policy.js';
 
@@ -17,6 +18,7 @@ export interface UnifiedLaunchRecord {
  // Absent on every existing preview grant. Only a new local execution-mode
  // Play may set this immutable flag; never infer authority from validation.
  executionAuthorized?:true;
+ profile?:ExecutionProfile;
  promotedRevisionHash?:string;
  recoveryFrom?:string;
 }
@@ -34,7 +36,7 @@ const secret=()=>randomBytes(32).toString('hex');
 const hex=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 const matches=(value:unknown,stored:string|null)=>hex(value)&&hex(stored)&&timingSafeEqual(Buffer.from(digest(value),'hex'),Buffer.from(stored,'hex'));
 const unavailable=():never=>{throw Error('Sesión no disponible o vencida')};
-const status=(s:UnifiedLaunchRecord):UnifiedLaunchStatus=>({launchId:s.grant.id,projectId:s.grant.projectId,phase:s.phase,version:s.version,expiresAt:s.grant.expiresAt,proposalHash:s.decision?.proposalHash??null});
+const status=(s:UnifiedLaunchRecord):UnifiedLaunchStatus=>({launchId:s.grant.id,projectId:s.grant.projectId,phase:s.phase,version:s.version,expiresAt:s.grant.expiresAt,proposalHash:s.decision?.proposalHash??null,...(s.profile?{profile:s.profile}:{})});
 const terminal=(s:UnifiedLaunchRecord)=>s.phase==='STOPPED'||s.phase==='EXPIRED';
 
 // Internal service only. Callers must authenticate the local operator for
@@ -57,11 +59,12 @@ export function createUnifiedLaunchLifecycle(store:UnifiedLaunchStore,now=Date.n
   if(terminal(s)||now()>=s.grant.expiresAt||now()<s.grant.issuedAt)return unavailable();
   return s;
  }
- async function issue(prepared:PlannerState,scope:unknown,projectVersion:number,executionAuthorized=false){
+ async function issue(prepared:PlannerState,scope:unknown,projectVersion:number,executionAuthorized=false,profile?:ExecutionProfile){
+  if(profile&&(!executionAuthorized||!validExecutionProfile(profile)))throw Error('Perfil de ejecución inválido');
   if(!Number.isSafeInteger(projectVersion)||projectVersion<0)throw Error('Versión de proyecto inválida');
   if(!exact(prepared,['phase','context','pstackRef','createdAt'])||prepared.phase!=='CONTEXT_READY'||typeof prepared.pstackRef!=='string'||!prepared.pstackRef||typeof prepared.createdAt!=='string'||!Number.isFinite(Date.parse(prepared.createdAt))||new Date(prepared.createdAt).toISOString()!==prepared.createdAt)throw Error('Contexto de lanzamiento no preparado');
   const grant=issueUnifiedGrant(prepared.context,scope,now()),bootstrap=secret();
-  const s:UnifiedLaunchRecord={grant,version:0,phase:'WAITING_LINK',bootstrapDigest:digest(bootstrap),bootstrapExpiresAt:Math.min(grant.expiresAt,grant.issuedAt+600000),sessionDigest:null,decision:null,projectVersion,contextRevisionHash:hash(prepared),planRevisionHash:null,...(executionAuthorized===true?{executionAuthorized:true as const}:{})};
+  const s:UnifiedLaunchRecord={grant,version:0,phase:'WAITING_LINK',bootstrapDigest:digest(bootstrap),bootstrapExpiresAt:Math.min(grant.expiresAt,grant.issuedAt+600000),sessionDigest:null,decision:null,projectVersion,contextRevisionHash:hash(prepared),planRevisionHash:null,...(executionAuthorized===true?{executionAuthorized:true as const}:{}),...(profile?{profile:structuredClone(profile)}:{})};
   await store.insert(s,prepared);
   return {status:status(s),bootstrap};
  }

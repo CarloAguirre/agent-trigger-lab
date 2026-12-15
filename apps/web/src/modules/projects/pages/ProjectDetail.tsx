@@ -6,7 +6,7 @@ import {Integrations} from '../../integrations';
 import {Planner,useProjectPlanner,usePlanningChannel,PlanningNotice} from '../../planning';
 import {unifiedPreviewEnabled,unifiedExecutionEnabled,globalModeEnabled} from '../../../config/unified-preview';
 import {useRunner,RunnerNotice,runnerLabels,ProjectLaunchModal,UnifiedLaunchControls,UnifiedRunnerNotice} from '../../orchestration';
-import {useUnifiedLaunch} from '../../orchestration/hooks/useUnifiedLaunch';
+import {useUnifiedLaunch} from '../../orchestration';
 import {Roadmap} from '../components/Roadmap';
 export function ProjectDetail({project:p,onBack}:{project:ProjectModel;onBack:()=>void}){
  const [tab,setTab]=useState<'roadmap'|'assumptions'|'weekly'|'connections'>('roadmap'),[diagnostic,setDiagnostic]=useState(false);const planner=useProjectPlanner(p,unifiedPreviewEnabled);const channel=usePlanningChannel(p,planner,!unifiedPreviewEnabled);const runner=useRunner(p,planner,channel.eligible,unifiedPreviewEnabled);const dev=p.activities.filter(a=>a.scope==='DEVELOPMENT'),weeks=Math.max(0,...p.stages.map(s=>s.end||0));

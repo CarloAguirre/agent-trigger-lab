@@ -7,3 +7,6 @@ export * from './domain/runner-view';
 export {UnifiedLaunchControls} from './components/UnifiedLaunchControls';
 
 export {UnifiedRunnerNotice} from './components/UnifiedRunnerNotice';
+
+export {useUnifiedLaunch} from './hooks/useUnifiedLaunch';
+export {useLocalCdStatus} from './hooks/useLocalCdStatus';

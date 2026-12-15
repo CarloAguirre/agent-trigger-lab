@@ -1,5 +1,5 @@
 import React from 'react';
-import {useLocalCdStatus} from '../../orchestration/hooks/useLocalCdStatus';
+import {useLocalCdStatus} from '../../orchestration';
 import {Field,KV} from '../../../shared/components';
 import type {ExecutionSettings} from '../types';
 import {Connection} from './Connection';

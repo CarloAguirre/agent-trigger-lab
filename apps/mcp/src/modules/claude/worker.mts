@@ -3,7 +3,7 @@ import {existsSync} from 'node:fs';
 import {join,dirname,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {isRepository,isSha,isBranch,validPaths,unifiedId,unifiedSecret,withinUnifiedScope,type UnifiedPlanningContext,type ClaudeLocalEvidence,type ClaudeTdd} from '@agent/contracts';
-import {validatePlan} from '@agent/contracts/planning';
+import {validatePlan,planningSourceAuthority} from '@agent/contracts/planning';
 import {record} from '../../shared/security/tickets.mjs';
 import {createClaudeCli} from './cli.mjs';
 import {runCommand,executable,userEnvironment,validationEnvironment,diagnostic,type Command,type CommandResult} from './process.mjs';
@@ -26,6 +26,8 @@ export function changedPaths(status:string,allowed:string[]){
  }
  return paths;
 }
+export function npmValidationProfile(locked:boolean):ClaudeLocalEvidence['profile']{return locked?'npm-build-test':'npm-build-test-unlocked'}
+export function npmInstallArgs(profile:ClaudeLocalEvidence['profile']):string[]{return profile==='npm-build-test'?['ci','--ignore-scripts','--no-audit','--no-fund']:['install','--package-lock=false','--ignore-scripts','--no-audit','--no-fund']}
 const testPath=(p:string)=>/(?:^|\/)(?:tests?|__tests__)(?:\/|$)|\.(?:spec|test)\.[cm]?[jt]sx?$/.test(p);
 function requireSuccess(r:CommandResult,label:string){if(r.code!==0)throw Error(label+' failed');return r.stdout.trim()}
 function remaining(deadline:number,signal:AbortSignal){if(signal.aborted||Date.now()>=deadline)throw Error('Authorization expired or stopped');return Math.min(180000,deadline-Date.now())}
@@ -76,7 +78,7 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
  async function plan(input:UnifiedPlanningContext,signal:AbortSignal,deadline:number){
   const r=input.context.repository;
   return candidate(r.name,r.branch,r.sha,deadline,signal,false,async c=>{
-   const proposal=await c.claude({cwd:c.directory,paths:[],planning:true,signal,deadline,prompt:'Planifica todas las actividades originales de la EDT. Solo AGENT declara rutas exactas dentro de scope; EXTERNAL conserva aceptación humana. Incluye archivos de pruebas pertinentes en la misma actividad, no nuevas tareas de testing. Usa los IDs de principios auditados existentes. Analiza el repositorio local sin escribir. Devuelve exclusivamente la propuesta JSON requerida.\n'+JSON.stringify(input)});
+   const proposal=await c.claude({cwd:c.directory,paths:[],planning:true,signal,deadline,prompt:'Planifica todas las actividades originales de la EDT. Solo AGENT declara rutas exactas dentro de scope; EXTERNAL conserva aceptación humana. Incluye archivos de pruebas pertinentes en la misma actividad, no nuevas tareas de testing. Usa los IDs de principios auditados existentes. Analiza el repositorio local sin escribir. Devuelve exclusivamente la propuesta JSON requerida. dependencies contiene IDs de actividades; blockers solo impedimentos concretos no resueltos que necesitan intervención externa; usa [] cuando no existen. Los permisos de build/test, Git y CI del controlador ya forman parte del flujo autorizado, no son blockers hipotéticos. '+planningSourceAuthority+'\n'+JSON.stringify(input)});
    if(await c.git(['rev-parse','HEAD'],c.directory)!==r.sha||await c.git(['status','--porcelain=v1','--untracked-files=all'],c.directory))throw Error('Planning changed repository');
    const checked=validatePlan(input.context,proposal);
    const agents=checked.activities.filter(a=>a.mode==='AGENT');
@@ -101,8 +103,9 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
     return paths;
    }
    const packageJson=record(JSON.parse(await readFile(join(c.directory,'package.json'),'utf8'))),scripts=record(packageJson.scripts);
-   if(!existsSync(join(c.directory,'package-lock.json'))||typeof scripts.build!=='string'||typeof scripts.test!=='string')throw Error('Claude local validation requires locked npm build/test profile');
-   await authorize();requireSuccess(await c.npm(['ci','--ignore-scripts','--no-audit','--no-fund']),'Install');
+   if(typeof scripts.build!=='string'||typeof scripts.test!=='string')throw Error('Claude local validation requires npm build/test scripts');
+   const profile=npmValidationProfile(existsSync(join(c.directory,'package-lock.json')));
+   await authorize();requireSuccess(await c.npm(npmInstallArgs(profile)),'Install');
    async function checks(){
     for(const args of [['--ignore-scripts','run','build'],['--ignore-scripts','test']]){
      const result=await c.npm(args);if(result.code!==0)return {ok:false,feedback:diagnostic(result.stdout+'\n'+result.stderr)};
@@ -139,8 +142,8 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
     const commit=await git(['rev-parse','HEAD']);
     if(!isSha(commit)||await git(['show','-s','--format=%P',commit])!==input.base||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Commit not verified');
     const steps:ClaudeLocalEvidence['steps']=[];
-    for(const name of ['install','build','test'] as const){await authorize();const started=Date.now();requireSuccess(await c.npm(name==='install'?['ci','--ignore-scripts','--no-audit','--no-fund']:name==='build'?['--ignore-scripts','run','build']:['--ignore-scripts','test']),name+' on committed SHA');if(await git(['branch','--show-current'])!==input.branch||await git(['rev-parse','HEAD'])!==commit||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Committed candidate changed during validation');steps.push({name,exitCode:0,durationMs:Math.max(0,Date.now()-started)})}
-    await authorize();publishEvidence({source:'CLAUDE_LOCAL',profile:'npm-build-test',projectId:input.projectId,activityId:input.activityId,proposalHash:input.proposalHash,repository:input.repository,branch:input.branch,base:input.base,commit,completedAt:Date.now(),attempts:attempt,tdd,steps});
+    for(const name of ['install','build','test'] as const){await authorize();const started=Date.now();requireSuccess(await c.npm(name==='install'?npmInstallArgs(profile):name==='build'?['--ignore-scripts','run','build']:['--ignore-scripts','test']),name+' on committed SHA');if(await git(['branch','--show-current'])!==input.branch||await git(['rev-parse','HEAD'])!==commit||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Committed candidate changed during validation');steps.push({name,exitCode:0,durationMs:Math.max(0,Date.now()-started)})}
+    await authorize();publishEvidence({source:'CLAUDE_LOCAL',profile,projectId:input.projectId,activityId:input.activityId,proposalHash:input.proposalHash,repository:input.repository,branch:input.branch,base:input.base,commit,completedAt:Date.now(),attempts:attempt,tdd,steps});
     // Normal fast-forward push only; backend checks parent, paths and exact local proof.
     await authorize();
     if(repositoryFromOrigin(await git(['remote','get-url','--push','origin']))!==input.repository)throw Error('Origin changed');

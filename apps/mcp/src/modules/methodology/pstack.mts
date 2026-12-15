@@ -33,11 +33,12 @@ export function createPstackTools(request:typeof fetch=fetch){
   const doc=bytes.toString('utf8');cache.set(path,doc);return doc;
  }
  async function call(name:string,args:unknown):Promise<RpcReply>{
-  if(name==='get_pstack_catalog_v83'&&exact(args,[]))return result({content:[{type:'text',text:pstackInstruction}],structuredContent:{source:pstackSource,documents:pstackDocuments,policy:pstackInstruction}});
+  if(name==='get_pstack_catalog_v83'&&exact(args,[]))return result({content:[{type:'text',text:JSON.stringify({source:pstackSource,documents:pstackDocuments,policy:pstackInstruction})}],structuredContent:{source:pstackSource,documents:pstackDocuments,policy:pstackInstruction}});
   if(name==='get_pstack_document_v83'&&exact(args,['path'])&&typeof args.path==='string'&&byPath.has(args.path)){
-   try{const doc=await read(args.path);return result({content:[{type:'text',text:doc}],structuredContent:{source:pstackSource,document:byPath.get(args.path),policy:'Metodología subordinada a autorización ACC y política del host.'}})}catch{return toolUnavailable('Documento Pstack no verificado. No asumas su contenido; informa la limitación.')}
+   try{const doc=await read(args.path);return result({content:[{type:'text',text:doc}],structuredContent:{source:pstackSource,document:byPath.get(args.path),text:doc,policy:'Metodología subordinada a autorización ACC y política del host.'}})}catch{return toolUnavailable('Documento Pstack no verificado. No asumas su contenido; informa la limitación.')}
   }
   return toolUnavailable('Documento Pstack no disponible.');
  }
- return {call,read};
+ async function coreContext(){const docs=await Promise.all(Object.keys(bundledPstack).filter(path=>path.startsWith('skills/')).sort().map(async path=>({path,text:await read(path)})));return docs.map(d=>'--- Pstack: '+d.path+' ---\n'+d.text).join('\n\n');}
+ return {call,read,coreContext};
 }

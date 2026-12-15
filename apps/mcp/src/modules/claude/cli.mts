@@ -1,6 +1,6 @@
 import {validPaths} from '@agent/contracts';
 import {record} from '../../shared/security/tickets.mjs';
-import {pstackInstruction} from '../methodology/pstack.mjs';
+import {pstackInstruction,createPstackTools} from '../methodology/pstack.mjs';
 import {runCommand,userEnvironment,type Command} from './process.mjs';
 
 export const proposalSchema={type:'object',properties:{contextHash:{type:'string'},activities:{type:'array',items:{type:'object',properties:{id:{type:'string'},mode:{type:'string',enum:['AGENT','HUMAN','MIXED','EXTERNAL']},objective:{type:'string'},dependencies:{type:'array',items:{type:'string'}},acceptance:{type:'array',items:{type:'string'}},validation:{type:'string'},blockers:{type:'array',items:{type:'string'}},principles:{type:'array',items:{type:'string'}},paths:{type:'array',items:{type:'string'}}},required:['id','mode','objective','dependencies','acceptance','validation','blockers','principles','paths'],additionalProperties:false}}},required:['contextHash','activities'],additionalProperties:false};
@@ -25,10 +25,12 @@ export function parseClaudeOutput(stdout:string,planning:boolean):unknown{
  if(typeof data.result!=='string')throw Error('Claude returned no result');
  return data.result;
 }
+export const claudeHostPolicy='En Claude Code, ACC es el ejecutor autorizado de Git, instalación, build, test, evidencia local y publicación. Tú planificas o editas archivos del alcance; ACC ejecuta los comandos de validación tras tus cambios y antes de avanzar. No solicites permiso rutinario para Bash ni acceso a GitHub Actions: no necesitas ejecutarlos tú. Una comprobación aún no ejecutada se describe en validation/acceptance, no en blockers. Registra blockers solo para impedimentos concretos verificados que ACC y el agente no pueden resolver dentro del alcance; no inventes ni suprimas impedimentos reales. El plan no declara pruebas realizadas. Usa los documentos Pstack completos incluidos a continuación; consulta el catálogo MCP para referencias adicionales.';
 export function createClaudeCli(file:string,command:Command=runCommand){
+ const methodology=createPstackTools();
  return async function run({cwd,paths,planning=false,prompt,signal,deadline}:{cwd:string;paths:string[];planning?:boolean;prompt:string;signal:AbortSignal;deadline:number}){
   const time=Math.min(240000,deadline-Date.now());if(time<=0||signal.aborted)throw Error('Claude authorization expired');
-  const r=await command(file,claudeArguments(paths,planning),{cwd,env:userEnvironment(),signal,timeout:time,input:pstackInstruction+'\n\n'+prompt,maxBytes:1500000});
+  const r=await command(file,claudeArguments(paths,planning),{cwd,env:userEnvironment(),signal,timeout:time,input:pstackInstruction+'\n\n'+claudeHostPolicy+'\n\n'+await methodology.coreContext()+'\n\n'+claudeHostPolicy+'\n\n'+prompt,maxBytes:1500000});
   if(r.code!==0)throw Error('Claude Code returned a nonzero exit code; check authentication and permissions');
   return parseClaudeOutput(r.stdout,planning);
  };

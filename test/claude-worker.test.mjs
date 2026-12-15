@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {claudeArguments,parseClaudeOutput,createClaudeCli} from '../apps/mcp/dist/modules/claude/cli.mjs';
-import {changedPaths,repositoryFromOrigin,validClaudeActivity} from '../apps/mcp/dist/modules/claude/worker.mjs';
+import {changedPaths,repositoryFromOrigin,validClaudeActivity,npmValidationProfile,npmInstallArgs} from '../apps/mcp/dist/modules/claude/worker.mjs';
 import {userEnvironment,validationEnvironment,runCommand} from '../apps/mcp/dist/modules/claude/process.mjs';
 test('Claude local invocation uses standard permissions, scoped write tools and Pstack-only MCP configuration',async()=>{
  const args=claudeArguments(['src/a.ts','test/a.test.ts'],false),plan=claudeArguments([],true);
@@ -11,7 +11,7 @@ test('Claude local invocation uses standard permissions, scoped write tools and 
  assert.match(args[args.indexOf('--allowedTools')+1],/Edit\(\/?\.\/src\/a\.ts\)/);
  assert.throws(()=>claudeArguments(['../secret'],false));
  const config=JSON.parse(args[args.indexOf('--mcp-config')+1]);assert.deepEqual(Object.keys(config.mcpServers),['acc_pstack']);
- const run=createClaudeCli('/fake/claude',async(file,argv,o)=>{assert.equal(file,'/fake/claude');assert.ok(!argv.includes('activity payload'));assert.match(o.input,/activity payload/);assert.match(o.input,/Pstack Full/);return {code:0,stdout:JSON.stringify({type:'result',subtype:'success',is_error:false,result:'done'}),stderr:''}});
+ const run=createClaudeCli('/fake/claude',async(file,argv,o)=>{assert.equal(file,'/fake/claude');assert.ok(!argv.includes('activity payload'));assert.match(o.input,/activity payload/);assert.match(o.input,/Pstack Full/);assert.match(o.input,/Run the new test before fixing/);assert.match(o.input,/ACC es el ejecutor autorizado/);assert.match(o.input,/no en blockers/);return {code:0,stdout:JSON.stringify({type:'result',subtype:'success',is_error:false,result:'done'}),stderr:''}});
  assert.equal(await run({cwd:process.cwd(),paths:['src/a.ts'],prompt:'activity payload',signal:new AbortController().signal,deadline:Date.now()+30000}),'done');
 });
 test('Claude result parser rejects denied tools, failures, and unstructured planning output',()=>{
@@ -38,3 +38,5 @@ test('Local execution environments do not inherit ACC keys or database credentia
 });
 
 test('Claude worker uses the linked developer working tree, no managed clone or destructive cleanup',async()=>{const {readFile}=await import('node:fs/promises');const code=await readFile('apps/mcp/src/modules/claude/worker.mts','utf8');assert.match(code,/const root=await realpath\(folder\),directory=root/);assert.match(code,/Local workspace contains uncommitted changes/);assert.match(code,/Local HEAD does not match authorized SHA/);assert.match(code,/\['switch','-c',branch,sha\]/);assert.doesNotMatch(code,/\['clone'|\['worktree'|\['reset'|\['stash'|\['clean'/);assert.ok(code.indexOf('publishEvidence({')<code.indexOf("await git(['push'"));});
+
+test('Local npm validation supports existing repositories without a lockfile without writing one',()=>{assert.deepEqual(npmInstallArgs(npmValidationProfile(true)),['ci','--ignore-scripts','--no-audit','--no-fund']);assert.deepEqual(npmInstallArgs(npmValidationProfile(false)),['install','--package-lock=false','--ignore-scripts','--no-audit','--no-fund']);assert.notEqual(npmValidationProfile(true),npmValidationProfile(false));});

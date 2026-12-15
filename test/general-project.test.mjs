@@ -37,6 +37,8 @@ function harness(t,settings=config,extra={}){
  if(p.endsWith('/commits/'+repairHead))return {sha:repairHead,parents:[{sha:head}],files:[{filename:'src/alpha.ts',status:'modified'}]};
  if(p.endsWith('/commits/'+second))return {sha:second,parents:[{sha:head}],files:[{filename:'src/beta.ts',status:'modified'}]};
  if(p.includes('/runs?'))return {workflow_runs:[{id:remote===head?100:remote===repairHead?102:101,head_sha:remote,head_branch:branch,workflow_id:53,event:'push',run_attempt:1,status:'completed',conclusion:failed&&remote===head?'failure':'success'}]};
+ if(p.includes('/pulls?'))return [];
+ if(p.endsWith('/pulls'))return {number:42,state:'open',draft:true,head:{ref:branch,sha:remote,repo:{full_name:repo}},base:{ref:baseBranch,sha:base,repo:{full_name:repo}}};
  if(p.includes('/jobs?'))return {total_count:1,jobs:[{name:'custom-check',head_sha:remote,conclusion:'success'}]};
  throw Error('Unexpected '+p)};
  const r=createProjectRunner(root,{planner:{get:()=>state},projects:{get:()=>project},integrations:{get:()=>settings},gh,bridge:async d=>b.admin(d),interval:5,...extra});
@@ -205,4 +207,14 @@ test('Claude local mismatched proof blocks rather than accepting remote CI',asyn
  const start=await h.r.start(project,config);h.activate(start.ticket);h.setHead(head);
  await assert.rejects(()=>h.until(s=>s?.phase==='HUMAN_REQUIRED'),/Evidencia Claude local/);
  assert.equal((await h.r.get(id)).history.length,0);
+});
+
+test('Explicit draft PR integration waits for all verified agent activities and preserves external QA',async t=>{
+ const h=harness(t,config,{integrationPr:true});const start=await h.r.start(project,config),token=h.activate(start.ticket);h.setHead(head);
+ await h.until(s=>s?.phase==='WAITING_COMMIT'&&s.activityId==='beta');
+ assert.equal(h.calls.filter(a=>a[1].includes('/pulls')).length,0);
+ const offer=h.b.sessionCall({action:'poll',code:token},2);h.b.claim(offer.ticket,2);h.setHead(h.second);
+ const paused=await h.until(s=>s?.phase==='HUMAN_REQUIRED');assert.equal(paused.integrationPr.number,42);assert.equal(paused.integrationPr.head,h.second);assert.equal(paused.integrationPr.draft,true);assert.equal(paused.next.id,'qa');
+ assert.equal(h.calls.filter(a=>a[1].endsWith('/pulls')&&a.includes('POST')).length,1);
+ assert.ok(!h.calls.some(a=>a[1].includes('/merge')));
 });

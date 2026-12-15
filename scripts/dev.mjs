@@ -15,7 +15,8 @@ const state={WEB:false,API:false,MCP:false,EMITTER:false,NGROK:false};
 let apiChild=null,apiStarted=false,stopping=false,sessionCode='',summaryShown=false,timer=null;
 const skipNgrok=process.argv.includes('--no-ngrok');
 const unifiedExecution=process.argv.includes('--unified-execute');
-const localCd=process.argv.includes('--local-cd');
+const localCd=process.argv.includes('--local-cd'),integrationPr=process.argv.includes('--integration-pr');
+if(integrationPr&&!unifiedExecution)throw Error('--integration-pr requiere --unified-execute');
 const claudeCode=process.argv.includes('--claude-code'),workspaceIndex=process.argv.indexOf('--claude-workspace');
 const claudeWorkspace=workspaceIndex>=0&&process.argv[workspaceIndex+1]&&!process.argv[workspaceIndex+1].startsWith('--')?resolve(process.argv[workspaceIndex+1]):undefined;
 if(claudeCode&&(!unifiedExecution||!skipNgrok||!claudeWorkspace))throw Error('--claude-code requiere --unified-execute --no-ngrok --claude-workspace <raíz del repositorio>');
@@ -62,7 +63,8 @@ function stop(code=0){
 }
 function launch(name,command,args,cwd){
  const env={...process.env,NO_COLOR:'1',FORCE_COLOR:'0'};
- delete env.ACC_UNIFIED_BRIDGE_KEY;delete env.ACC_UNIFIED_PREVIEW;delete env.ACC_UNIFIED_EXECUTION;delete env.ACC_LOCAL_CD;delete env.ACC_CLAUDE_CODE;delete env.ACC_CLAUDE_WORKSPACE;
+ delete env.ACC_UNIFIED_BRIDGE_KEY;delete env.ACC_UNIFIED_PREVIEW;delete env.ACC_UNIFIED_EXECUTION;delete env.ACC_LOCAL_CD;delete env.ACC_CLAUDE_CODE;delete env.ACC_CLAUDE_WORKSPACE;delete env.ACC_INTEGRATION_PR;
+ if(integrationPr&&name==='API')env.ACC_INTEGRATION_PR='1';
  if(claudeCode&&(name==='API'||name==='WEB'))env.ACC_CLAUDE_CODE='1';
  if(claudeCode&&name==='MCP')env.ACC_CLAUDE_WORKSPACE=claudeWorkspace;
  if(localCd&&(name==='API'||name==='WEB'))env.ACC_LOCAL_CD='1';
@@ -108,6 +110,7 @@ process.on('SIGTERM',()=>stop());
 log('DEV','Iniciando servicios locales...');
 if(unifiedExecution)log('DEV','v8.1: ejecución unificada autorizada por Play; rama aislada y CI obligatorio.');
 else if(unifiedPreview)log('DEV','v8.1: vista previa de vinculación y planificación; sin ejecución automática.');
+if(integrationPr)log('DEV','Integración: Play autoriza PR borrador al completar todas las actividades AGENT verificadas; sin merge automático.');
 if(localCd)log('DEV','CD local obligatorio: conecta ACC Connector antes de Play.');
 if(claudeCode)log('DEV','Claude Code local: Play inicia planificación y desarrollo sin prompt Desktop; CI de actividades local, push verificado a rama aislada.');
 launch('MCP',process.execPath,[join(root,'apps/mcp/dist/main.mjs')],root);

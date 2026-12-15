@@ -4,6 +4,7 @@ import {createDrain} from '../infrastructure/runner-drain.js';
 import {runGithubCli as ghDefault,createActivityBridge} from '../infrastructure/runner-transport.js';
 import {createFileRunnerStore} from '../repositories/file-runner.store.js';
 import {randomUUID} from 'node:crypto';
+import {createVerifiedDraftPr} from '../domain/integration-pr.js';
 import {verifyRefs,verifyInitialRefs,verifyScopedCommit,selectCiRun,verifyCiJobs,verifyRepairRun} from '../domain/general-verification.js';
 import {isRepository,isSha,validPaths,matchesClaudeLocalEvidence} from '@agent/contracts';
 import {verifyReviewedPlan,assertLocalCdPolicy,initialGeneralState,transitionGeneral,chooseGeneralActivity,nextGeneralInfo as nextInfo,humanResolutionPatch} from '../domain/general-state.js';
@@ -45,7 +46,7 @@ function shutdownObservation(v:unknown){
 }
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 const bridgeDefault=createActivityBridge(fetch,'Canal MCP no disponible');
-export function createProjectRunner(root:string,{planner,projects,integrations,storage=createFileRunnerStore(root),loadContext,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000,localCd,claudeLocal}:GeneralRunnerOptions):GeneralRunnerEngine{
+export function createProjectRunner(root:string,{planner,projects,integrations,storage=createFileRunnerStore(root),loadContext,gh=ghDefault,bridge=bridgeDefault,now=Date.now,interval=5000,ttl=600000,localCd,claudeLocal,integrationPr}:GeneralRunnerOptions):GeneralRunnerEngine{
  const live=new Map<string,string>(),timers=new Map<string,ReturnType<typeof setTimeout>>(),tickets=new Map<string,string>(),locks=new Set<string>(),ticks=new Set<string>(),stopping=new Set<string>();
  const drain=createDrain();let closed=false,closing:Promise<void>|undefined;
  const {operation,generation,invalidate,allowed,requireAllowed,serialize,queuedIds}=createRunnerConcurrency(()=>closed);
@@ -86,6 +87,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
  }
  async function check(project:ProjectDetail,config:Integrations,s:GeneralRunnerState|null){
   assertLocalCdPolicy(s,!!localCd);
+  if(s&&(s.integrationPrRequired===true)!==!!integrationPr)fail('La autorización de PR borrador debe mantenerse durante la recuperación');
   if(s&&(s.claudeLocalRequired===true)!==!!claudeLocal)fail('El modo de ejecución de este proyecto no puede cambiar durante la recuperación');
   const loaded:Awaited<ReturnType<NonNullable<GeneralRunnerOptions['loadContext']>>>=loadContext?await loadContext(project.id):{project:await projects.get(project.id),config:await integrations.get(project.id),plan:await planner.get(project.id)};
   requireAllowed(project.id);
@@ -127,7 +129,15 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
   catch(e){try{const latest=await read(s.projectId);if(latest&&await current(latest))await finish(latest,'BLOCKED',{message:errorText(e).slice(0,250)})}finally{detach(s.projectId);await revoke(s.projectId)}throw e}
  }
  async function advance(s:GeneralRunnerState):Promise<RunnerActionResponse>{
-  const p=await checked(s),n=await choose(s,p);const next=await move(s,n.phase,{next:nextInfo(n),message:n.message|| (n.phase==='PROJECT_COMPLETED'?'Todas las actividades registradas; revisa la evidencia funcional.':'Siguiente actividad lista.')});
+  const p=await checked(s),n=await choose(s,p);
+  const agents=p.plan.activities.filter(a=>a.mode==='AGENT');
+  if(integrationPr&&!s.integrationPr&&agents.length>0&&agents.every(a=>s.history.some(h=>h.activityId===a.id&&h.conclusion==='success'))){
+   if(!s.lastCommit||s.lastCommit===s.base)fail('No hay SHA final verificado para integración');
+   const assertCurrent=async()=>{requireAllowed(s.projectId);const currentState=await read(s.projectId);if(!currentState||currentState.phase!=='COMPLETED'||currentState.executionId!==s.executionId||currentState.lastCommit!==s.lastCommit)fail('Integración detenida o estado cambió');await checked(s);await checkRefs(s,s.lastCommit);requireAllowed(s.projectId)};
+   const proof=await createVerifiedDraftPr(gh,{repository:s.repository,baseBranch:s.baseBranch,branch:s.branch,base:s.base,head:s.lastCommit,proposalHash:s.proposalHash,projectId:s.projectId},assertCurrent,now);
+   await assertCurrent();s=await save(s,{...s,integrationPr:proof});
+  }
+  const next=await move(s,n.phase,{next:nextInfo(n),message:n.message|| (n.phase==='PROJECT_COMPLETED'?'Todas las actividades registradas; revisa la evidencia funcional.':'Siguiente actividad lista.')});
   if(n.phase!=='NEXT_READY'){await publishView(next,p);await revoke(s.projectId);return {runner:next}}
   const session=await sessionStatus(s.projectId);
   if(!allowed(s.projectId)||(await read(s.projectId))?.phase!=='NEXT_READY')return {runner:await read(s.projectId)};
@@ -198,7 +208,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
    if(g.branch===branch)fail('La rama de trabajo coincide con la base');
    const [base,workflow]=await Promise.all([api(g.repository,'branches/'+encodeURIComponent(g.branch)),api(g.repository,'actions/workflows/'+g.workflow.id)]);
    verifyInitialRefs({base:g.baseSha,workflowPath:g.workflow.path},base,workflow);
-   let s=await save(null,{...initialGeneralState(project,g,p.plan.proposalHash,randomUUID(),now),...(localCd?{localCdRequired:true as const}:{}),...(claudeLocal?{claudeLocalRequired:true as const}:{})});
+   let s=await save(null,{...initialGeneralState(project,g,p.plan.proposalHash,randomUUID(),now),...(localCd?{localCdRequired:true as const}:{}),...(claudeLocal?{claudeLocalRequired:true as const}:{}),...(integrationPr?{integrationPrRequired:true as const}:{})});
    requireAllowed(id);live.set(id,s.executionId);
    try{
     const r=await gh(['api','repos/'+g.repository+'/git/refs','--method','POST','-f','ref=refs/heads/'+branch,'-f','sha='+g.baseSha]);

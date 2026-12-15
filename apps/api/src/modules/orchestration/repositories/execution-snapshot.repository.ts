@@ -1,4 +1,4 @@
-import {matchesClaudeLocalEvidence} from '@agent/contracts';
+import {matchesClaudeLocalEvidence,validIntegrationPrEvidence} from '@agent/contracts';
 import {Injectable} from '@nestjs/common';
 import {InjectDataSource} from '@nestjs/typeorm';
 import {createHash} from 'node:crypto';
@@ -43,7 +43,7 @@ function noCredentialKeys(value:unknown):void{
 }
 function projectState(s:RunnerState,plan:PlannerState){
  noCredentialKeys(s);
- object(s,'schema projectId executionId repository baseBranch base branch workflowId workflowPath proposalHash phase history resolutions audit lastCommit activityId wbs title paths activityBase commit runId conclusion expiresAt next message reconcileOnly contextObservation repairBase repairEvidence repairAttempts contractVerified resolvedBlockers dependencyReview localCdRequired localCd claudeLocalRequired claudeLocal');
+ object(s,'schema projectId executionId repository baseBranch base branch workflowId workflowPath proposalHash phase history resolutions audit lastCommit activityId wbs title paths activityBase commit runId conclusion expiresAt next message reconcileOnly contextObservation repairBase repairEvidence repairAttempts contractVerified resolvedBlockers dependencyReview localCdRequired localCd claudeLocalRequired claudeLocal integrationPrRequired integrationPr');
  if(!uuid(s.projectId)||!uuid(s.executionId)||!hash(s.proposalHash)||!sha(s.base)||!phase(s.phase)||!Number.isSafeInteger(s.workflowId)||Number(s.workflowId)<=0||!(s.schema===undefined||s.schema===2))throw Error('Invalid runner snapshot');
  const engine=s.schema===2?2:1,c=plan.context;
  if(!plan.plan||plan.plan.proposalHash!==s.proposalHash||c.projectId!==s.projectId||c.schema!==engine||
@@ -73,6 +73,8 @@ function projectState(s:RunnerState,plan:PlannerState){
   if(v.localCd!==undefined&&(!validLocalCdEvidence(v.localCd)||v.localCd.status!=='PASS'||v.localCd.commit!==v.commit||v.localCd.runId!==v.runId||v.conclusion!=='success'))throw Error('Invalid local CD history evidence');
  });
  rows(s.repairAttempts,'activityId commit runId conclusion at').forEach((v,i)=>verify(v,i,'repair'));
+ if(s.integrationPrRequired!==undefined&&(s.integrationPrRequired!==true||s.schema!==2))throw Error('Invalid integration PR policy');
+ if(s.integrationPr!==undefined&&(s.integrationPrRequired!==true||!validIntegrationPrEvidence(s.integrationPr)||s.integrationPr.head!==s.lastCommit||s.integrationPr.base!==s.base))throw Error('Invalid integration PR evidence');
  if(s.claudeLocalRequired!==undefined&&(s.claudeLocalRequired!==true||s.schema!==2||s.localCdRequired!==undefined))throw Error('Invalid Claude local policy');
  if(s.claudeLocal!=null&&(s.claudeLocalRequired!==true||!matchesClaudeLocalEvidence(s.claudeLocal,{projectId:s.projectId,activityId:String(s.activityId),proposalHash:s.proposalHash,repository:s.repository,branch:s.branch,base:String(s.activityBase),commit:String(s.commit)})||s.runId!==null))throw Error('Invalid current Claude evidence');
  if(s.localCdRequired!==undefined&&(s.localCdRequired!==true||s.schema!==2))throw Error('Invalid local CD policy');

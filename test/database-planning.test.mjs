@@ -110,6 +110,14 @@ test('PostgreSQL preserves integration snapshots, historical proposal hashes, ap
   assert.deepEqual(ciRows,[{origin:'current',run_id:'101',conclusion:'success'},{origin:'history',run_id:'101',conclusion:'success'},{origin:'repair',run_id:'100',conclusion:'failure'}]);
   assert.deepEqual(await db.query('SELECT kind,evidence FROM '+s+'.acc_human_checkpoints WHERE snapshot_hash=$1',[key]),[{kind:'acceptance',evidence:'Manual QA reviewed'}]);
   assert.equal((await db.query('SELECT count(*)::int AS count FROM '+s+'.acc_execution_audit_events WHERE snapshot_hash=$1',[key]))[0].count,5);
+  const localProof={source:'CLAUDE_LOCAL',profile:'npm-build-test',projectId:p.id,activityId:first.id,proposalHash:record.proposalHash,repository:repo,branch:record.branch,base:sha,commit:pass.commit,completedAt:Date.now(),attempts:1,tdd:'test-first-red',steps:['install','build','test'].map(name=>({name,exitCode:0,durationMs:5}))};
+  const {repairOf,...localEntry}=pass;
+  const local={...record,executionId:randomUUID(),activityBase:sha,runId:null,repairAttempts:[],claudeLocalRequired:true,claudeLocal:localProof,history:[{...localEntry,base:sha,runId:null,claudeLocal:localProof},human],integrationPrRequired:true,integrationPr:{number:42,head:pass.commit,base:sha,createdAt:Date.now(),draft:true}};
+  const localSaved=await executions.saveSnapshot(saved.revisionHash,local);
+  assert.deepEqual((await executions.get(p.id,localSaved.snapshotHash)).state,local);
+  assert.deepEqual(await db.query('SELECT run_id,conclusion FROM '+s+'.acc_verification_runs WHERE snapshot_hash=$1 ORDER BY origin',[localSaved.snapshotHash]),[{run_id:null,conclusion:'success'},{run_id:null,conclusion:'success'}]);
+  await assert.rejects(()=>executions.saveSnapshot(saved.revisionHash,{...local,history:[{...local.history[0],claudeLocal:{...localProof,commit:'f'.repeat(40)}},human]}),/CI evidence|Claude local history/);
+  await assert.rejects(()=>executions.saveSnapshot(saved.revisionHash,{...local,integrationPr:{...local.integrationPr,head:'f'.repeat(40)}}),/integration PR/);
   // Observed commit is not a successful verification until CI is confirmed.
   const pending={...record,phase:'WAITING_CI',commit:'f'.repeat(40),runId:null,conclusion:null,history:[],repairAttempts:[],audit:[{phase:'WAITING_CI',at}]};
   const observed=await executions.saveSnapshot(saved.revisionHash,pending);

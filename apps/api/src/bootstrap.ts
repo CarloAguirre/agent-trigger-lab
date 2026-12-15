@@ -32,6 +32,7 @@ type ExpressInstance={disable(name:string):void;set(name:string,value:unknown):v
 
 export async function createNestControl(options:Options={}){
  if(options.unifiedExecution&&(!options.unifiedBridgeKey||!options.database))throw Error('Unified execution requires PostgreSQL and bridge authorization');
+ if(options.integrationPr&&!options.unifiedExecution)throw Error('Draft PR requires unified execution');
  if(options.claudeCode&&(!options.unifiedExecution||!options.unifiedBridgeKey))throw Error('Claude requires unified execution');
  if(options.claudeCode&&options.localCd)throw Error('Claude and Desktop local CD cannot be combined');
  if(options.localCd&&!options.unifiedExecution)throw Error('Local CD requires unified execution');
@@ -115,10 +116,11 @@ export async function startNestControl(){
  const {stateRoot,databaseUrl:url}=loadApiConfig();
  if(!readActivation(stateRoot))throw Error('PostgreSQL activation required. Run npm run db:activate offline.');
  const unifiedBridgeKey=process.env.ACC_UNIFIED_BRIDGE_KEY,unifiedExecution=process.env.ACC_UNIFIED_EXECUTION==='1';
- const localCd=process.env.ACC_LOCAL_CD==='1',claudeCode=process.env.ACC_CLAUDE_CODE==='1';
+ const localCd=process.env.ACC_LOCAL_CD==='1',claudeCode=process.env.ACC_CLAUDE_CODE==='1',integrationPr=process.env.ACC_INTEGRATION_PR==='1';
+ delete process.env.ACC_INTEGRATION_PR;
  delete process.env.ACC_CLAUDE_CODE;
  delete process.env.ACC_UNIFIED_BRIDGE_KEY;delete process.env.ACC_UNIFIED_EXECUTION;delete process.env.ACC_LOCAL_CD;
- const {server,token,origin,app}=await createNestControl({stateRoot,database:{url,requireActivation:true},unifiedBridgeKey,unifiedExecution,localCd,claudeCode});
+ const {server,token,origin,app}=await createNestControl({stateRoot,database:{url,requireActivation:true},unifiedBridgeKey,unifiedExecution,localCd,claudeCode,integrationPr});
  try{await app.listen(PORTS.api,'127.0.0.1');}
  catch(error){await app.close().catch(()=>{});throw error;}
  console.log('API local (NestJS / PostgreSQL): '+origin+'\nFrontend: '+WEB_ORIGIN+'\nCódigo de sesión local: '+token+'\nNo compartas este código ni expongas la API.');

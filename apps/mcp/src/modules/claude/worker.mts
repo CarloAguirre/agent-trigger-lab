@@ -95,7 +95,7 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
    }
    const packageJson=record(JSON.parse(await readFile(join(c.directory,'package.json'),'utf8'))),scripts=record(packageJson.scripts);
    if(!existsSync(join(c.directory,'package-lock.json'))||typeof scripts.build!=='string'||typeof scripts.test!=='string')throw Error('Claude local validation requires locked npm build/test profile');
-   await authorize();const installStarted=Date.now();requireSuccess(await c.npm(['ci','--ignore-scripts','--no-audit','--no-fund']),'Install');const installDuration=Math.max(0,Date.now()-installStarted);
+   await authorize();requireSuccess(await c.npm(['ci','--ignore-scripts','--no-audit','--no-fund']),'Install');
    async function checks(){
     for(const args of [['--ignore-scripts','run','build'],['--ignore-scripts','test']]){
      const result=await c.npm(args);if(result.code!==0)return {ok:false,feedback:diagnostic(result.stdout+'\n'+result.stderr)};
@@ -131,8 +131,8 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
     await git(['commit','-m','feat(acc): implement approved activity']);
     const commit=await git(['rev-parse','HEAD']);
     if(!isSha(commit)||await git(['show','-s','--format=%P',commit])!==input.base||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Commit not verified');
-    const steps:ClaudeLocalEvidence['steps']=[{name:'install',exitCode:0,durationMs:installDuration}];
-    for(const name of ['build','test'] as const){await authorize();const started=Date.now();requireSuccess(await c.npm(name==='build'?['--ignore-scripts','run','build']:['--ignore-scripts','test']),name+' on committed SHA');if(await git(['rev-parse','HEAD'])!==commit||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Committed candidate changed during validation');steps.push({name,exitCode:0,durationMs:Math.max(0,Date.now()-started)})}
+    const steps:ClaudeLocalEvidence['steps']=[];
+    for(const name of ['install','build','test'] as const){await authorize();const started=Date.now();requireSuccess(await c.npm(name==='install'?['ci','--ignore-scripts','--no-audit','--no-fund']:name==='build'?['--ignore-scripts','run','build']:['--ignore-scripts','test']),name+' on committed SHA');if(await git(['rev-parse','HEAD'])!==commit||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Committed candidate changed during validation');steps.push({name,exitCode:0,durationMs:Math.max(0,Date.now()-started)})}
     await authorize();publishEvidence({source:'CLAUDE_LOCAL',profile:'npm-build-test',projectId:input.projectId,activityId:input.activityId,proposalHash:input.proposalHash,repository:input.repository,branch:input.branch,base:input.base,commit,completedAt:Date.now(),attempts:attempt,tdd,steps});
     // Normal fast-forward push only; backend checks parent, paths and exact local proof.
     await authorize();

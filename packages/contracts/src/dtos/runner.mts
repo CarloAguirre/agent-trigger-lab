@@ -56,6 +56,8 @@ export interface GeneralRunnerState extends RunnerState {
  repairBase?:string|null;
  repairEvidence?:GeneralRepairEvidence|null;
  repairAttempts?:GeneralRepairEvidence[];
+ integrationPrRequired?:true;
+ integrationPr?:import('./integration-pr.mjs').IntegrationPrEvidence;
  claudeLocalRequired?:true;
  claudeLocal?:import('./claude-local.mjs').ClaudeLocalEvidence|null;
  localCdRequired?:true;

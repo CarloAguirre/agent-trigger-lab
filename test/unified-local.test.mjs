@@ -10,14 +10,14 @@ import {createUnifiedLocalService} from '../apps/api/dist/modules/orchestration/
 import {createUnifiedLocalHandler} from '../apps/api/dist/modules/orchestration/infrastructure/unified-local-http.js';
 import {LocalSecurityPolicy} from '../apps/api/dist/security/local-security.policy.js';
 const id='12345678-1234-1234-1234-123456789abc',other='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',token='a'.repeat(64);
-function fixture(){
+function fixture(extra={}){
  const project={id,name:'Synthetic',source:{sha256:'a'.repeat(64)}},scope={files:[],directories:['src'],maxAgentActivities:1};
  const snapshot={schema:2,projectId:id,projectName:project.name,edtSha:project.source.sha256,repository:{name:'Example/sandbox',branch:'main',sha:'b'.repeat(40),workflow:{id:5,name:'CI',path:'.github/workflows/ci.yml'},paths:['src/a.ts']},methodology,activities:[{id:'a',scope:'DEVELOPMENT'}],assumptions:[],stages:[]};
  const context={...snapshot,contextHash:hash(snapshot)},prepared={phase:'CONTEXT_READY',context,pstackRef:methodology.commit,createdAt:new Date().toISOString()};
  const records=new Map(),snapshots=new Map(),store={async insert(s,p){records.set(s.grant.id,structuredClone(s));snapshots.set(s.contextRevisionHash,structuredClone(p))},async read(id){return structuredClone(records.get(id)??null)},async readPlanning(id,rev){return structuredClone(snapshots.get(rev)??null)},async compareAndSet(id,version,next,plan){if(records.get(id)?.version!==version)return false;records.set(id,structuredClone(next));if(plan)snapshots.set(next.planRevisionHash,structuredClone(plan));return true}};
  const lifecycle=createUnifiedLaunchLifecycle(store);
  let calls=0,idle=true,prior=null;
- const service=createUnifiedLocalService({lifecycle,active:async()=>[...records.values()].find(r=>!['STOPPED','EXPIRED'].includes(r.phase))??null,project:async()=>project,current:async()=>({version:7,integrations:{},planner:prior}),prepare:async()=>{calls++;return prepared},assertIdle:async()=>{if(!idle)throw Error('Busy')},assertOwned:()=>{}});
+ const service=createUnifiedLocalService({lifecycle,active:async()=>[...records.values()].find(r=>!['STOPPED','EXPIRED'].includes(r.phase))??null,project:async()=>project,current:async()=>({version:7,integrations:{},planner:prior}),prepare:async()=>{calls++;return prepared},assertIdle:async()=>{if(!idle)throw Error('Busy')},assertOwned:()=>{},...extra});
  return {service,lifecycle,scope,records,prepared,calls:()=>calls,busy:()=>idle=false,setPrior:s=>{prior=s}};
 }
 test('Local Play builds one prompt from server context, retains exact project revision and cannot replace active launch',async()=>{
@@ -100,3 +100,7 @@ test('One Play accepts an abandoned legacy context but never replaces an existin
  for(const phase of ['AWAITING_REVIEW','PLAN_REVIEWED']){f.setPrior({...f.prepared,phase});await assert.rejects(()=>f.service.issue(id),/ya tiene un plan/)}
  assert.equal(f.calls(),1);
 });
+
+test('Global Play routes selected provider, persists immutable profile and never gives Claude a Desktop prompt',async()=>{const dispatched=[];const f=fixture({globalMode:true,execution:{stop:async()=>{throw Error('unused')},expire:async()=>{throw Error('unused')}},dispatchClaude:async(...a)=>dispatched.push(a)});await assert.rejects(()=>f.service.issue(id));await assert.rejects(()=>f.service.issue(id,{profile:{agent:'CLAUDE',localCd:true,integrationPr:false},workspace:'C:/repo'}));const profile={agent:'CLAUDE',localCd:false,integrationPr:true};const r=await f.service.issue(id,{profile,workspace:'C:/repo'});assert.equal(r.prompt,'');assert.deepEqual(r.status.profile,profile);assert.deepEqual(f.records.get(r.status.launchId).profile,profile);assert.equal(dispatched.length,1);assert.equal(dispatched[0][2],'C:/repo');assert.ok(!JSON.stringify(f.records.get(r.status.launchId)).includes('C:/repo'));});
+
+test('Global Desktop Play does not dispatch to Claude and retains one prompt',async()=>{const f=fixture({globalMode:true,execution:{stop:async()=>{throw Error('unused')},expire:async()=>{throw Error('unused')}},dispatchClaude:async()=>{throw Error('wrong agent')}});const profile={agent:'DESKTOP',localCd:true,integrationPr:false};const r=await f.service.issue(id,{profile});assert.match(r.prompt,/open_project_workspace_v81/);assert.deepEqual(r.status.profile,profile);});

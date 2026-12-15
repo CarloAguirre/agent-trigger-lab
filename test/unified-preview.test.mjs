@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
-test('Unified planning preview is explicit and the private process key is not forwarded to Vite or ngrok',()=>{
+test('Global startup enables unified execution and the private process key is not forwarded to Vite or ngrok',()=>{
  const dev=read('scripts/dev.mjs');
- assert.match(dev,/process\.argv\.includes\('--unified-preview'\)/);
+ assert.match(dev,/unifiedExecution=true,unifiedPreview=true,localCd=true,globalMode=true/);
  assert.match(dev,/unifiedPreview\?randomBytes\(32\)\.toString\('hex'\):undefined/);
  assert.match(dev,/delete env\.ACC_UNIFIED_BRIDGE_KEY;delete env\.ACC_UNIFIED_PREVIEW/);
  assert.match(dev,/unifiedKey&&\(name==='API'\|\|name==='MCP'\)/);
  assert.match(dev,/unifiedPreview&&name==='WEB'/);
- assert.match(dev,/process\.argv\.includes\('--unified-execute'\)/);
+ assert.doesNotMatch(dev,/process\.argv\.includes\('--unified-execute'\)/);
  assert.match(dev,/unifiedExecution&&\['API','MCP','WEB'\]\.includes\(name\)/);
  for(const path of ['apps/api/src/bootstrap.ts','apps/mcp/src/main.mts'])assert.match(read(path),/delete process\.env\.ACC_UNIFIED_BRIDGE_KEY/);
  assert.doesNotMatch(read('apps/web/vite.config.mjs'),/ACC_UNIFIED_BRIDGE_KEY/);
@@ -28,9 +28,11 @@ test('Unified planning preview is explicit and the private process key is not fo
  const component=read('apps/web/src/modules/orchestration/components/UnifiedLaunchControls.tsx');
  assert.match(component,/await launch\.issue\(\)/);
  assert.match(component,/onClick=\{\(\)=>\{void start\(\)\}\}/);
- assert.doesNotMatch(component,/Directorios permitidos|Archivos exactos|Máximo de actividades|Generar prompt|type="checkbox"/);
+ assert.doesNotMatch(component,/Directorios permitidos|Archivos exactos|Máximo de actividades|Generar prompt/);
  assert.match(component,/Esta vista previa no modifica repositorios/);
- assert.match(read('apps/web/src/modules/orchestration/services/unified-launch.service.ts'),/path\(id\),\{\}\)/);
+ assert.match(read('apps/web/src/modules/orchestration/services/unified-launch.service.ts'),/path\(id\),selection\)/);
  assert.match(read('apps/api/src/modules/orchestration/services/unified-local.service.ts'),/deriveUnifiedScope\(prepared\.context\)/);
  assert.doesNotMatch(read('apps/web/src/modules/orchestration/hooks/useUnifiedLaunch.ts'),/localStorage|sessionStorage/);
 });
+
+test('Global startup exposes both agents and project-level choices without forwarding the private bridge key',()=>{const dev=read('scripts/dev.mjs');assert.match(dev,/ACC_GLOBAL_MODE='1'/);assert.match(dev,/\/pstack/);assert.match(dev,/verifyUnifiedRuntime\(rpc\)/);const ui=read('apps/web/src/modules/orchestration/components/UnifiedLaunchControls.tsx');for(const s of ['ChatGPT Desktop','Claude Code','CD local','PR borrador','Repositorio local'])assert.ok(ui.includes(s));assert.match(ui,/launch\.issue\(\{profile/)});

@@ -218,3 +218,5 @@ test('Explicit draft PR integration waits for all verified agent activities and 
  assert.equal(h.calls.filter(a=>a[1].endsWith('/pulls')&&a.includes('POST')).length,1);
  assert.ok(!h.calls.some(a=>a[1].includes('/merge')));
 });
+
+test('Global runner selects verification policy from Play without enabling all gates indiscriminately',async t=>{const h=harness(t,config,{projectProfiles:true,integrationPr:true,claudeLocal:{check:async()=>{throw Error('Claude must not be called for Desktop')}},localCd:{cancel(){},check(){throw Error('CD not selected')}}});await assert.rejects(()=>h.r.start(project,config),/Perfil requerido/);const start=await h.r.start(project,config,{agent:'DESKTOP',localCd:false,integrationPr:false});h.activate(start.ticket);h.setHead(head);const next=await h.until(s=>s?.phase==='WAITING_COMMIT'&&s.activityId==='beta');assert.equal(next.history[0].runId,'100');assert.equal(next.claudeLocalRequired,undefined);assert.equal(next.localCdRequired,undefined);assert.equal(next.integrationPrRequired,undefined);});

@@ -1,11 +1,12 @@
 import {StringDecoder} from 'node:string_decoder';
+import {pstackDocuments} from '../methodology/pstack-snapshot.mjs';
 import {record} from '../../shared/security/tickets.mjs';
-export type ProgressSink=(message:string)=>void;
-export interface ProgressEntry {seq:number;at:number;message:string}
+export type ProgressSink=(message:string,activityId?:string)=>void;
+export interface ProgressEntry {seq:number;at:number;message:string;activityId:string|null}
 export function createClaudeProgress(now=Date.now){
  let launch:string|undefined,seq=0,entries:ProgressEntry[]=[];
  return {
-  begin(id:string){launch=id;entries=[];return (message:string)=>{if(launch!==id||typeof message!=='string'||!message||message.length>400||/[\x00-\x1f\x7f]/.test(message))return;entries.push({seq:++seq,at:now(),message});if(entries.length>300)entries.shift()}},
+  begin(id:string){launch=id;entries=[];return (message:string,activityId?:string)=>{if(launch!==id||typeof message!=='string'||!message||message.length>400||/[\x00-\x1f\x7f]/.test(message))return;entries.push({seq:++seq,at:now(),message,activityId:activityId??null});if(entries.length>300)entries.shift()}},
   read(id:string,after:number){if(launch!==id)return {events:[],cursor:after};const events=entries.filter(e=>e.seq>after).slice(0,100).map(e=>({...e}));return {events,cursor:events.at(-1)?.seq??after}}
  };
 }
@@ -28,7 +29,8 @@ export function createClaudeStream(emit:ProgressSink,paths:readonly string[]=[])
   for(const rawBlock of content){
    const b=record(rawBlock);
    if(data.type==='assistant'&&b.type==='tool_use'&&typeof b.name==='string'&&Object.hasOwn(names,b.name)){
-    const label=names[b.name],arg=record(b.input);
+    const arg=record(b.input),doc=b.name==='mcp__acc_pstack__get_pstack_document_v83'&&typeof arg.path==='string'?pstackDocuments.find(d=>d.path===arg.path):undefined;
+    const label=names[b.name]+(doc?' · '+doc.path:'');
     const path=typeof arg.file_path==='string'?arg.file_path.replace(/\\/g,'/'):undefined;
     const exactPath=path&&paths.find(p=>p===path||path.endsWith('/'+p));
     // Only reveal already-authorized relative filenames, never arbitrary input.

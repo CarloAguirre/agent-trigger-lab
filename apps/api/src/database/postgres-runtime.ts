@@ -19,6 +19,7 @@ import {preparePlannerState} from '../modules/planning/services/planner-state.js
 import {createRunner} from '../modules/orchestration/services/pilot-runner.js';
 import {createProjectRunner} from '../modules/orchestration/services/general-runner.js';
 import {createPlanningChannel,callBridge} from '../modules/planning/services/planning-channel.js';
+import {createActivityLogRepository,createActivityLogCollector} from '../modules/orchestration/repositories/activity-log.repository.js';
 import {createLocalCd} from '../modules/local-cd/local-cd.service.js';
 import type {RuntimeOptions} from '../config/runtime-options.js';
 
@@ -74,6 +75,10 @@ export async function createPostgresRuntime(options:Options){
   const channel=createPlanningChannel(planner,planningBridge,{generic:true});
   const generalStore=context.get(PostgresRunnerStore),pilotStore=context.get(PostgresPilotRunnerStore);
   const runnerOptions={...options.integrationOptions,...options.runnerOptions,planner,projects,integrations,bridge:activityBridge};
+  const activityLogs=createActivityLogRepository(db);
+  const readClaudeProgress=async(launchId:string,after:number)=>{owned.assertOwned();const r=await fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+options.unifiedBridgeKey},body:JSON.stringify({action:'progress',launchId,after}),redirect:'error',signal:AbortSignal.timeout(3000)});if(!r.ok)throw Error('Claude progress unavailable');return await r.json()};
+  const collector=createActivityLogCollector(readClaudeProgress,async(...args)=>{owned.assertOwned();await activityLogs.append(...args)});
+  let logTimer:ReturnType<typeof setInterval>|undefined;
   let claudeLease:{launchId:string;repository:string;leaseId:string}|undefined;
   const localCd=(options.localCd||options.globalMode)&&options.unifiedExecution?createLocalCd(Date.now,async(leaseId,repository,after)=>{
    const lease=claudeLease;if(!lease||lease.leaseId!==leaseId||lease.repository!==repository)return {events:[],cursor:after};
@@ -88,10 +93,12 @@ export async function createPostgresRuntime(options:Options){
   const unifiedLink={...lifecycle,...(execution?{start:execution.start,panelStatus:async(id:string,session:string)=>{await lifecycle.panelStatus(id,session);verifyClaudeLease(id);return execution.observe(id)},stopLinked:async(id:string,session:string)=>{await lifecycle.panelStatus(id,session);return execution.stop(id)}}:{})};
   const dispatchClaude=(options.claudeCode||options.globalMode)?async(launchId:string,bootstrap:string)=>{
    if(!options.unifiedBridgeKey||!execution)throw Error('Claude execution unavailable');
-   owned.assertOwned();const status=await lifecycle.get(launchId);const repository=(await current.get(status.projectId)).integrations.github?.repository;const binding=options.globalMode?localCd?.claudeBinding(repository):undefined;
+   owned.assertOwned();const status=await lifecycle.get(launchId);await collector.start(launchId,status.projectId);const repository=(await current.get(status.projectId)).integrations.github?.repository;const binding=options.globalMode?localCd?.claudeBinding(repository):undefined;
    if(options.globalMode){if(!binding||!repository)throw Error('Claude workspace not connected');claudeLease={launchId,repository,leaseId:binding.leaseId};}
    const r=await fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+options.unifiedBridgeKey},body:JSON.stringify({launchId,bootstrap,...(binding?{workspace:binding.workspace}:{})}),redirect:'error',signal:AbortSignal.timeout(5000)});
    if(!r.ok||(await r.json())?.accepted!==true)throw Error('Claude dispatch unconfirmed');
+   if(!logTimer){logTimer=setInterval(()=>{void collector.drain()},1000);logTimer.unref?.()}
+   void collector.drain();
   }:undefined;
   const unifiedLocal=createUnifiedLocalService({lifecycle,execution,dispatchClaude,globalMode:options.globalMode,recoverySource:(id,revision)=>unifiedLaunches.recoverySource(id,revision),runner:id=>general.get(id),active:()=>unifiedLaunches.active(),project:id=>projects.get(id),current:id=>current.get(id),prepare:(project,config)=>preparePlannerState(project,config,{...options.integrationOptions,generic:true}),assertOwned:()=>owned.assertOwned(),assertIdle:async (id,profile)=>{
    if(options.globalMode&&profile?.agent==='CLAUDE')localCd?.claudeBinding((await current.get(id)).integrations.github?.repository);
@@ -111,6 +118,7 @@ export async function createPostgresRuntime(options:Options){
   function close(){
    return closing??=(async()=>{
     try{
+     if(logTimer)clearInterval(logTimer);await collector.drain();
      localCd?.close();
      const outcomes=await Promise.allSettled([general.close(),legacy.close()]);
      // Wait for both engines before releasing the shared database lease.
@@ -123,6 +131,6 @@ export async function createPostgresRuntime(options:Options){
   }
   onLoss=()=>{void close().catch(()=>{process.exitCode=1;});};
   owned.assertOwned();
-  return {projects,integrations,planner,channel,general,legacy,unifiedLink,unifiedLocal,localCd,assertOwned:()=>owned.assertOwned(),close};
+  return {projects,integrations,planner,channel,general,legacy,unifiedLink,unifiedLocal,localCd,activityLogs,assertOwned:()=>owned.assertOwned(),close};
  }catch(error){try{await lease?.release();}finally{await context.close();}throw error;}
 }

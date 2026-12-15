@@ -30,6 +30,8 @@ import {CreateStorageActivation1796428800005} from './migrations/1796428800005-c
 import {UnifiedLaunchEntity,UnifiedLaunchEventEntity} from '../modules/orchestration/entities/unified-launch.entity.js';
 import {CreateUnifiedLaunch1796428800006} from './migrations/1796428800006-create-unified-launch.js';
 
+import {CreateActivityLog1796428800007} from './migrations/1796428800007-create-activity-log.js';
+
 export const databaseEntities=[ProjectEntity,EdtImportEntity,EdtStageEntity,EdtActivityEntity,ProjectIntegrationEntity,PlanRevisionEntity,PlannedActivityEntity,ActivityDependencyEntity,ExecutionSnapshotEntity,VerificationRunEntity,HumanCheckpointEntity,AuditEventEntity,IntegrationRevisionEntity,ProjectCurrentStateEntity,ExecutionCurrentStateEntity,StorageActivationEntity,UnifiedLaunchEntity,UnifiedLaunchEventEntity];
 export function databaseOptions(url:string|undefined,schema='public'):Extract<DataSourceOptions,{type:'postgres'}>{
  if(!url)throw Error('ACC_DATABASE_URL is required');
@@ -39,7 +41,7 @@ export function databaseOptions(url:string|undefined,schema='public'):Extract<Da
  if(!/^[a-z][a-z0-9_]{0,62}$/.test(schema))throw Error('Invalid database schema');
  return {
   type:'postgres',url,schema,entities:databaseEntities,
-  migrations:[CreateProjectEdt1796428800000,CreateIntegrationsPlanning1796428800001,CreateExecutionEvidence1796428800002,CreateCurrentProjectState1796428800003,CreateCurrentExecutionState1796428800004,CreateStorageActivation1796428800005,CreateUnifiedLaunch1796428800006],migrationsTableName:'acc_migrations',
+  migrations:[CreateProjectEdt1796428800000,CreateIntegrationsPlanning1796428800001,CreateExecutionEvidence1796428800002,CreateCurrentProjectState1796428800003,CreateCurrentExecutionState1796428800004,CreateStorageActivation1796428800005,CreateUnifiedLaunch1796428800006,CreateActivityLog1796428800007],migrationsTableName:'acc_migrations',
   synchronize:false,dropSchema:false,migrationsRun:false,logging:false,
   // Never silently drop a WHERE predicate when a caller supplies null or undefined.
   invalidWhereValuesBehavior:{null:'throw',undefined:'throw'},

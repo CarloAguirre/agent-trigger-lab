@@ -39,6 +39,6 @@ export function createPstackTools(request:typeof fetch=fetch){
   }
   return toolUnavailable('Documento Pstack no disponible.');
  }
- async function coreContext(){const docs=await Promise.all(Object.keys(bundledPstack).filter(path=>path.startsWith('skills/')).sort().map(async path=>({path,text:await read(path)})));return docs.map(d=>'--- Pstack: '+d.path+' ---\n'+d.text).join('\n\n');}
+ async function coreContext(onDocument?:(path:string)=>void){const docs=await Promise.all(Object.keys(bundledPstack).filter(path=>path.startsWith('skills/')).sort().map(async path=>({path,text:await read(path)})));for(const d of docs)onDocument?.(d.path);return docs.map(d=>'--- Pstack: '+d.path+' ---\n'+d.text).join('\n\n');}
  return {call,read,coreContext};
 }

@@ -1,0 +1,14 @@
+import type {IncomingMessage,ServerResponse} from 'node:http';
+import type {LocalSecurityPolicy} from '../../../security/local-security.policy.js';
+import {sendLocalJson} from '../../../security/local-http.filter.js';
+import type {createActivityLogRepository} from '../repositories/activity-log.repository.js';
+const route=/^\/api\/projects\/([a-f0-9-]{36})\/activity-log\?activityId=([^&]+)&after=(\d{1,10})$/;
+export function createActivityLogHandler(security:LocalSecurityPolicy,logs:ReturnType<typeof createActivityLogRepository>,assertOwned:()=>void){
+ return (req:IncomingMessage,res:ServerResponse):boolean=>{
+  const m=route.exec(req.url??'');if(!m)return false;
+  security.headers(res);const denial=security.check(req,true);if(denial){sendLocalJson(res,denial.status,denial.error);return true}
+  if(req.method!=='GET'){sendLocalJson(res,405,'Invalid method');return true}
+  void(async()=>{try{assertOwned();const data=await logs.read(m[1],decodeURIComponent(m[2]),Number(m[3]));if(!res.destroyed){res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data))}}catch{if(!res.destroyed)sendLocalJson(res,409,'Registro de ejecución no disponible')}})();
+  return true;
+ };
+}

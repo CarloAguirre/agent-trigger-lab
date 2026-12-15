@@ -1,5 +1,6 @@
 import {validPaths} from '@agent/contracts';
 import {record} from '../../shared/security/tickets.mjs';
+import {pstackSource} from '../methodology/pstack-snapshot.mjs';
 import {pstackInstruction,createPstackTools} from '../methodology/pstack.mjs';
 import {createClaudeStream,type ProgressSink} from './progress.mjs';
 import {runCommand,userEnvironment,type Command} from './process.mjs';
@@ -32,8 +33,10 @@ export function createClaudeCli(file:string,command:Command=runCommand){
  return async function run({cwd,paths,planning=false,prompt,signal,deadline,emit=()=>{}}:{cwd:string;paths:string[];planning?:boolean;prompt:string;signal:AbortSignal;deadline:number;emit?:ProgressSink}){
   const time=Math.min(240000,deadline-Date.now());if(time<=0||signal.aborted)throw Error('Claude authorization expired');
   const stream=createClaudeStream(emit,paths);let streamed=false;
+  emit('[Pstack] Versión fijada: '+pstackSource.commit);
+  const core=await methodology.coreContext(path=>emit('[Pstack] Documento verificado e incluido en contexto: '+path));
   emit('[Pstack] Contexto metodológico verificado; iniciando Claude Code');
-  const r=await command(file,claudeArguments(paths,planning),{cwd,env:userEnvironment(),signal,timeout:time,input:pstackInstruction+'\n\n'+claudeHostPolicy+'\n\n'+await methodology.coreContext()+'\n\n'+claudeHostPolicy+'\n\n'+prompt,maxBytes:8*1024*1024,onStdout:chunk=>{streamed=true;stream.write(chunk)}});
+  const r=await command(file,claudeArguments(paths,planning),{cwd,env:userEnvironment(),signal,timeout:time,input:pstackInstruction+'\n\n'+claudeHostPolicy+'\n\n'+core+'\n\n'+claudeHostPolicy+'\n\n'+prompt,maxBytes:8*1024*1024,onStdout:chunk=>{streamed=true;stream.write(chunk)}});
   if(r.code!==0)throw Error('Claude Code returned a nonzero exit code; check authentication and permissions');
   if(!streamed)stream.write(Buffer.from(r.stdout));
   const result=parseClaudeOutput(JSON.stringify(stream.finish()),planning);

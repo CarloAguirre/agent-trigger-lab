@@ -22,7 +22,7 @@ export function createClaudeCoordinator(client:UnifiedLinkClient,activity:Bridge
  let active:{controller:AbortController;completion:Promise<void>}|null=null;
  async function run(launchId:string,bootstrap:string,controller:AbortController,selectedWorker:ClaudeWorker,emit:ProgressSink){
   const signal=controller.signal;let session:string|undefined,token:string|undefined,monitor:ReturnType<typeof setInterval>|undefined,checking=false,finished=false,normal=false;
-  let binding:UnifiedLaunchStatus|undefined;let stage='link';
+  let binding:UnifiedLaunchStatus|undefined;let stage='link';let currentEmit=emit;
   function assertLive(){if(signal.aborted||!binding||Date.now()>=binding.expiresAt)throw Error('Launch stopped or expired')}
   async function verify(requireRunning=false){
    assertLive();
@@ -70,24 +70,27 @@ export function createClaudeCoordinator(client:UnifiedLinkClient,activity:Bridge
     // Poll only outside model execution. Heartbeats keep the session live
     // without dispatching another job while the current worker is running.
     const reply=record(activity.sessionCall({action:'poll',code:token},2));
-    if(reply.phase==='STOPPED'){normal=true;emit('[ACC] Sesión finalizada; consulta el roadmap');break}
+    if(reply.phase==='STOPPED'){normal=true;currentEmit('[ACC] Sesión finalizada; consulta el roadmap');break}
     if(reply.phase==='WAITING'){await delay(pollMs,undefined,{signal});continue}
     if(reply.phase!=='READY'||reply.repository!==snapshot.context.repository.name||!unifiedSecret(reply.ticket)||typeof reply.activityId!=='string'||seen.has(reply.activityId))throw Error('Invalid or duplicate activity offer');
     await verify(true);
     stage='claim activity';const context=activity.claim(reply.ticket,2);
     if(!validClaudeActivity(context)||context.projectId!==binding.projectId||context.proposalHash!==binding.proposalHash||context.repository!==snapshot.context.repository.name||context.activityId!==reply.activityId)throw Error('Activity does not match reviewed plan');
-    seen.add(context.activityId);emit('[ACC] Actividad '+seen.size+' · desarrollo autorizado');
+    seen.add(context.activityId);currentEmit=(message)=>emit(message,context.activityId);
+    const wbs=typeof context.activity.wbs==='string'&&/^[a-zA-Z0-9_.-]{1,80}$/.test(context.activity.wbs)?context.activity.wbs:String(seen.size);
+    currentEmit('[ACC] Actividad '+wbs+' · desarrollo autorizado');
+    if(Array.isArray(context.activity.principles))for(const principle of context.activity.principles)if(typeof principle==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(principle))currentEmit('[Pstack] Principio previsto: '+principle);
     stage='local implementation and validation';log('Claude Code: implementing one authorized activity; local checks before publication.');
-    const outcome=await selectedWorker.develop(context,signal,async()=>{await verify(true)},proof=>{assertLive();const scope={projectId:context.projectId,activityId:context.activityId,proposalHash:context.proposalHash,repository:context.repository,branch:context.branch,base:context.base,commit:proof.commit};if(!matchesClaudeLocalEvidence(proof,scope)||proof.completedAt>context.expiresAt||proof.completedAt>Date.now())throw Error('Invalid local validation proof');if(proofs.size>=100)proofs.delete(proofs.keys().next().value!);proofs.set(scope.projectId+':'+scope.commit,structuredClone(proof))},emit);
+    const outcome=await selectedWorker.develop(context,signal,async()=>{await verify(true)},proof=>{assertLive();const scope={projectId:context.projectId,activityId:context.activityId,proposalHash:context.proposalHash,repository:context.repository,branch:context.branch,base:context.base,commit:proof.commit};if(!matchesClaudeLocalEvidence(proof,scope)||proof.completedAt>context.expiresAt||proof.completedAt>Date.now())throw Error('Invalid local validation proof');if(proofs.size>=100)proofs.delete(proofs.keys().next().value!);proofs.set(scope.projectId+':'+scope.commit,structuredClone(proof))},currentEmit);
     if(!/^[a-f0-9]{40}$/.test(outcome.commit))throw Error('Worker returned no verified commit');
-    log('Claude Code: published scoped commit '+outcome.commit.slice(0,7)+'; waiting for ACC verification.');emit('[ACC] Commit '+outcome.commit.slice(0,7)+' publicado; esperando verificación');
+    log('Claude Code: published scoped commit '+outcome.commit.slice(0,7)+'; waiting for ACC verification.');currentEmit('[ACC] Commit '+outcome.commit.slice(0,7)+' publicado; esperando verificación');
     // Only the general runner can authorize another activity after CI.
    }
   }catch(e){
    // Do not print arbitrary model output, command stderr, or authorization tokens.
    const known=['Local workspace contains uncommitted changes; preserve them before Play','Local HEAD does not match authorized SHA; synchronize before Play','GitHub origin differs from ACC','Authorized SHA changed','Local integration branch has diverged; preserve local commits','Claude local validation requires npm build/test scripts','Install failed','Baseline build or tests are failing; no unverified repair','Local build/test failed after bounded repair attempts; no push','Claude execution not confirmed or permissions denied','Claude Code returned a nonzero exit code; check authentication and permissions','Executable not found: claude','Executable not found: git','Executable not found: node','npm CLI not found alongside Node','Command cancelled, expired or exceeded output limit','Change outside exact activity scope','Execution session revoked','Launch no longer authorized','Launch stopped or expired','Planning changed repository','Native executable failed to start'];
    const message=e instanceof Error&&known.includes(e.message)?e.message:'Unconfirmed operation; inspect local configuration and runner state.';
-   log('Claude Code: stopped at '+stage+' · '+message);emit('[ACC] Detenido en '+stage+' · '+message);
+   log('Claude Code: stopped at '+stage+' · '+message);currentEmit('[ACC] Detenido en '+stage+' · '+message);
   }finally{
    finished=true;if(monitor)clearInterval(monitor);
    if(token&&!normal)try{activity.sessionCall({action:'stop',code:token},2)}catch{}

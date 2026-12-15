@@ -18,3 +18,5 @@ test('Bounded feed returns ordered batches, no cross-launch entries, and ignores
  const second=p.read('a',first.cursor);assert.equal(second.events[0].seq,151);
  const b=p.begin('b');a('stale');b('[ACC] new');assert.equal(p.read('a',0).events.length,0);assert.deepEqual(p.read('b',0).events.map(e=>e.message),['[ACC] new']);
 });
+
+test('Pstack document request is labeled only with an exact catalog path and progress is task scoped',()=>{const p=createClaudeProgress(()=>1),emit=p.begin('a'),s=createClaudeStream(m=>emit(m,'activity-1'));s.write(Buffer.from(JSON.stringify({type:'assistant',message:{content:[{type:'tool_use',id:'1',name:'mcp__acc_pstack__get_pstack_document_v83',input:{path:'skills/tdd/SKILL.md'}},{type:'tool_use',id:'2',name:'mcp__acc_pstack__get_pstack_document_v83',input:{path:'private-secret'}}]}})+'\n'));const events=p.read('a',0).events;assert.ok(events.some(e=>e.message.includes('skills/tdd/SKILL.md')));assert.ok(events.every(e=>e.activityId==='activity-1'));assert.ok(!JSON.stringify(events).includes('private-secret'));});

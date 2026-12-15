@@ -16,6 +16,7 @@ import {UnifiedLaunchEventEntity} from '../apps/api/dist/modules/orchestration/e
 import {CurrentExecutionStateRepository} from '../apps/api/dist/modules/orchestration/repositories/current-execution-state.repository.js';
 import {PostgresUnifiedLaunchStore} from '../apps/api/dist/modules/orchestration/repositories/postgres-unified-launch.store.js';
 import {createUnifiedLaunchLifecycle} from '../apps/api/dist/modules/orchestration/services/unified-launch-lifecycle.js';
+import {createActivityLogRepository} from '../apps/api/dist/modules/orchestration/repositories/activity-log.repository.js';
 import {hash,methodology} from '@agent/contracts/planning';
 const url=process.env.ACC_TEST_DATABASE_URL;
 test('PostgreSQL unified launch stores only credential digests, serializes claims and retains transition evidence',{skip:!url&&!process.env.ACC_REQUIRE_DB_TESTS},async t=>{
@@ -25,7 +26,7 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  await admin.query('CREATE SCHEMA "'+schema+'"');
  app=await NestFactory.createApplicationContext(DatabaseModule.register(url,schema),{logger:false,abortOnError:false});
  const db=app.get(DataSource),store=app.get(PostgresUnifiedLaunchStore);
- assert.equal((await db.runMigrations()).length,7);
+ assert.equal((await db.runMigrations()).length,8);
  const root=mkdtempSync(join(tmpdir(),'acc-unified-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
  const projectStore=createProjects(root),projects=app.get(ProjectSnapshotRepository),plans=app.get(PlanSnapshotRepository),current=app.get(CurrentProjectStateRepository);
  const digest='a'.repeat(64),parsed=parseEDT({EDT_Detalle:[
@@ -149,5 +150,9 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  await service.stop(rid);
  const changed=await current.updateIntegrations(other,pointer.version,pointer.integrations);
  await assert.rejects(()=>service.issueRecovery(stopped,changed.planner,changed.version));
+ const logs=createActivityLogRepository(db),entry={seq:1,at:Date.now(),activityId,message:'[Pstack] Principio previsto: prove-it-works'};
+ await logs.append(eid,other,[entry]);await logs.append(eid,other,[entry]);
+ const history=await logs.read(other,activityId,0);assert.equal(history.events.length,1);assert.equal(history.events[0].message,entry.message);assert.equal((await logs.read(other,activityId,history.cursor)).events.length,0);assert.equal((await logs.read(id,activityId,0)).events.length,0);
+ await assert.rejects(()=>logs.append(eid,id,[entry]));await assert.rejects(()=>logs.append(eid,other,[{...entry,message:'[ACC] altered'}]));
  await assert.rejects(()=>db.undoLastMigration(),/evidence cannot be rolled back/);
 });

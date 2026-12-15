@@ -107,6 +107,7 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
    const packageJson=record(JSON.parse(await readFile(join(c.directory,'package.json'),'utf8'))),scripts=record(packageJson.scripts);
    if(typeof scripts.build!=='string'||typeof scripts.test!=='string')throw Error('Claude local validation requires npm build/test scripts');
    const profile=npmValidationProfile(existsSync(join(c.directory,'package-lock.json')));
+   emit('[CI local] Perfil: '+profile);
    await authorize();emit('[CI local] Instalando dependencias');requireSuccess(await c.npm(npmInstallArgs(profile)),'Install');emit('[CI local] Instalación aprobada');
    async function checks(){
     for(const args of [['--ignore-scripts','run','build'],['--ignore-scripts','test']]){
@@ -125,8 +126,8 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
     if((await inspect(tests)).length){
      const red=await checks();tdd=red.ok?'test-first-green':'test-first-red';feedback=red.ok?'Las pruebas añadidas ya pasan con la línea base; revisa si cubren realmente el requisito.':red.feedback;
     }else tdd='no-test-first-change';
-    emit('[TDD] Resultado: '+tdd);
    }
+   emit('[TDD] Resultado: '+tdd);
    for(let attempt=1;attempt<=3;attempt++){
     await authorize();
     emit('[ACC] Implementación · intento '+attempt+' de 3');
@@ -137,6 +138,7 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
     await authorize();
     const finalPaths=await inspect();
     if(!finalPaths.length)throw Error('No changes after validation');
+    emit('[Git] Alcance de cambios verificado: '+finalPaths.length+' archivos');
     await git(['add','--',...finalPaths]);
     const staged=await git(['diff','--cached','--name-only','--no-renames','-z']);
     if(!staged||staged.split('\0').filter(Boolean).sort().join('\0')!==[...finalPaths].sort().join('\0'))throw Error('Staged diff differs from verified files');
@@ -148,7 +150,7 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
     if(!isSha(commit)||await git(['show','-s','--format=%P',commit])!==input.base||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Commit not verified');
     emit('[Git] Commit local creado; validación del SHA definitivo');
     const steps:ClaudeLocalEvidence['steps']=[];
-    for(const name of ['install','build','test'] as const){await authorize();emit('[CI local] '+name+' sobre SHA definitivo');const started=Date.now();requireSuccess(await c.npm(name==='install'?npmInstallArgs(profile):name==='build'?['--ignore-scripts','run','build']:['--ignore-scripts','test']),name+' on committed SHA');if(await git(['branch','--show-current'])!==input.branch||await git(['rev-parse','HEAD'])!==commit||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Committed candidate changed during validation');steps.push({name,exitCode:0,durationMs:Math.max(0,Date.now()-started)});emit('[CI local] '+name+' · PASS sobre SHA definitivo')}
+    for(const name of ['install','build','test'] as const){await authorize();emit('[CI local] '+name+' sobre SHA definitivo');const started=Date.now();const result=await c.npm(name==='install'?npmInstallArgs(profile):name==='build'?['--ignore-scripts','run','build']:['--ignore-scripts','test']);if(result.code!==0)emit('[CI local] '+name+' · FAIL sobre SHA definitivo');requireSuccess(result,name+' on committed SHA');if(await git(['branch','--show-current'])!==input.branch||await git(['rev-parse','HEAD'])!==commit||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Committed candidate changed during validation');steps.push({name,exitCode:0,durationMs:Math.max(0,Date.now()-started)});emit('[CI local] '+name+' · PASS sobre SHA definitivo')}
     await authorize();publishEvidence({source:'CLAUDE_LOCAL',profile,projectId:input.projectId,activityId:input.activityId,proposalHash:input.proposalHash,repository:input.repository,branch:input.branch,base:input.base,commit,completedAt:Date.now(),attempts:attempt,tdd,steps});
     // Normal fast-forward push only; backend checks parent, paths and exact local proof.
     await authorize();

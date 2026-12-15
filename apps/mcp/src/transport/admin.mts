@@ -1,4 +1,7 @@
 import http from 'node:http';
+import {timingSafeEqual} from 'node:crypto';
+import {exact} from '../shared/security/tickets.mjs';
+import type {createClaudeCoordinator} from '../modules/claude/coordinator.mjs';
 import {MAX_WORKSPACE_DETAILS_BYTES} from '@agent/contracts/workspace-details';
 import {record} from '../shared/security/tickets.mjs';
 import {json,readJson,localPort} from './http.mjs';
@@ -6,9 +9,14 @@ import type {createActivityBridge} from '../modules/execution/activity-bridge.mj
 import type {createPlanningBridge} from '../modules/planning/planning-bridge.mjs';
 import type {createDiagnostics} from '../modules/legacy/diagnostics.mjs';
 // Local emitter only. Never expose through the public MCP listener.
-export function createAdminServer(activity:ReturnType<typeof createActivityBridge>,planning:ReturnType<typeof createPlanningBridge>,diagnostics:ReturnType<typeof createDiagnostics>){
+export function createAdminServer(activity:ReturnType<typeof createActivityBridge>,planning:ReturnType<typeof createPlanningBridge>,diagnostics:ReturnType<typeof createDiagnostics>,claude?:{key:string;coordinator:ReturnType<typeof createClaudeCoordinator>}){
  const admin=http.createServer(async(req,res)=>{
   const path=req.url;
+  if(path==='/claude-v83'){
+   const provided=req.headers.authorization,expected=claude?'Bearer '+claude.key:'';
+   if(!claude||req.method!=='POST'||req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!=='127.0.0.1:'+localPort(admin)||req.headers.origin!==undefined||req.headers['content-type']!=='application/json'||typeof provided!=='string'||Buffer.byteLength(provided)!==Buffer.byteLength(expected)||!timingSafeEqual(Buffer.from(provided),Buffer.from(expected)))return json(res,403,{error:'Local Claude control unavailable'});
+   try{const data=await readJson(req);if(exact(data,['action'])&&data.action==='stop'){await claude.coordinator.stop();return json(res,200,{stopped:true})}return json(res,200,claude.coordinator.start(data))}catch{return json(res,409,{error:'Local Claude launch unavailable'})}
+  }
   if(req.method!=='POST'||!path||!['/emit','/ci-report-v5','/planner-v67','/activity-v68','/workspace-details'].includes(path))return json(res,404,{error:'not found'});
   if(!String(req.headers['content-type']).startsWith('application/json')||req.headers.origin)return json(res,403,{error:'Local CLI only'});
   try{

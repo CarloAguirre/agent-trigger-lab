@@ -9,6 +9,7 @@ export interface RuntimeOptions {
  unifiedBridgeKey?:string;
  unifiedExecution?:boolean;
  localCd?:boolean;
+ claudeCode?:boolean;
  integrationOptions?:IntegrationOptions;
  planningBridge?:PlanningBridge;
  runnerOptions?:Pick<GeneralRunnerOptions,'bridge'|'interval'>;

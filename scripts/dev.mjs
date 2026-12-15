@@ -2,7 +2,7 @@ import {spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
-import {join,dirname} from 'node:path';
+import {join,dirname,resolve} from 'node:path';
 import {createInterface} from 'node:readline';
 import {stripVTControlCharacters} from 'node:util';
 import {verifyUnifiedRuntime} from './verify-unified-runtime.mjs';
@@ -16,6 +16,10 @@ let apiChild=null,apiStarted=false,stopping=false,sessionCode='',summaryShown=fa
 const skipNgrok=process.argv.includes('--no-ngrok');
 const unifiedExecution=process.argv.includes('--unified-execute');
 const localCd=process.argv.includes('--local-cd');
+const claudeCode=process.argv.includes('--claude-code'),workspaceIndex=process.argv.indexOf('--claude-workspace');
+const claudeWorkspace=workspaceIndex>=0&&process.argv[workspaceIndex+1]&&!process.argv[workspaceIndex+1].startsWith('--')?resolve(process.argv[workspaceIndex+1]):undefined;
+if(claudeCode&&(!unifiedExecution||!skipNgrok||!claudeWorkspace))throw Error('--claude-code requiere --unified-execute --no-ngrok --claude-workspace <raíz del repositorio>');
+if(!claudeCode&&workspaceIndex>=0)throw Error('--claude-workspace requiere --claude-code');
 if(localCd&&!unifiedExecution)throw Error('--local-cd requiere --unified-execute');
 if(unifiedExecution&&process.argv.includes('--unified-preview'))throw Error('Selecciona un solo modo v8.1');
 const unifiedPreview=process.argv.includes('--unified-preview')||unifiedExecution;
@@ -52,12 +56,14 @@ function stop(code=0){
  if(stopping)return;stopping=true;process.exitCode=code;
  if(timer)clearTimeout(timer);
  const finish=()=>{for(const c of children)if(c!==apiChild&&c.exitCode===null&&c.signalCode===null)c.kill();};
- if(apiChild?.connected&&apiChild.exitCode===null&&apiChild.signalCode===null){apiChild.once('exit',finish);apiChild.send('acc-shutdown',err=>{if(err){apiChild.kill();finish();}});}
- else finish();
+ const shutdownApi=()=>{if(apiChild?.connected&&apiChild.exitCode===null&&apiChild.signalCode===null){apiChild.once('exit',finish);apiChild.send('acc-shutdown',err=>{if(err){apiChild.kill();finish();}});}else finish();};
+ if(claudeCode&&unifiedKey){void fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+unifiedKey},body:JSON.stringify({action:'stop'}),signal:AbortSignal.timeout(30000)}).catch(()=>{}).finally(shutdownApi);}else shutdownApi();
 }
 function launch(name,command,args,cwd){
  const env={...process.env,NO_COLOR:'1',FORCE_COLOR:'0'};
- delete env.ACC_UNIFIED_BRIDGE_KEY;delete env.ACC_UNIFIED_PREVIEW;delete env.ACC_UNIFIED_EXECUTION;delete env.ACC_LOCAL_CD;
+ delete env.ACC_UNIFIED_BRIDGE_KEY;delete env.ACC_UNIFIED_PREVIEW;delete env.ACC_UNIFIED_EXECUTION;delete env.ACC_LOCAL_CD;delete env.ACC_CLAUDE_CODE;delete env.ACC_CLAUDE_WORKSPACE;
+ if(claudeCode&&(name==='API'||name==='WEB'))env.ACC_CLAUDE_CODE='1';
+ if(claudeCode&&name==='MCP')env.ACC_CLAUDE_WORKSPACE=claudeWorkspace;
  if(localCd&&(name==='API'||name==='WEB'))env.ACC_LOCAL_CD='1';
  if(unifiedKey&&(name==='API'||name==='MCP'))env.ACC_UNIFIED_BRIDGE_KEY=unifiedKey;
  if(unifiedPreview&&name==='WEB')env.ACC_UNIFIED_PREVIEW='1';
@@ -86,7 +92,7 @@ function launch(name,command,args,cwd){
 }
 async function startApiChecked(){
  try{
-  if(unifiedExecution){await verifyUnifiedRuntime(async(method,params={})=>{const r=await fetch('http://127.0.0.1:8787/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params}),signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('MCP no responde');const j=await r.json();if(j.error)throw Error('MCP rechazó verificación');return j.result});log('DEV','MCP local y recurso de ejecución inline r9 verificados.');}
+  if(unifiedExecution){const rpc=async(method,params={})=>{const r=await fetch('http://127.0.0.1:8787/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params}),signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('MCP no responde');const j=await r.json();if(j.error)throw Error('MCP rechazó verificación');return j.result};if(claudeCode){const list=await rpc('tools/list');if(JSON.stringify(list.tools?.map(t=>t.name).sort())!==JSON.stringify(['get_pstack_catalog_v83','get_pstack_document_v83']))throw Error('Claude MCP catalog mismatch');log('DEV','Claude Code: catálogo Pstack local verificado; no se expone el runner Desktop.');}else{await verifyUnifiedRuntime(rpc);log('DEV','MCP local y recurso de ejecución inline r9 verificados.');}}
   if(!stopping)launch('API',process.execPath,[join(root,'apps/api/dist/main.js')],root);
  }catch{log('DEV','MCP_RUNTIME_MISMATCH: catálogo o recurso local incompatible. Se detiene el arranque sin autorizar ejecución.');stop(1)}
 }
@@ -102,6 +108,7 @@ log('DEV','Iniciando servicios locales...');
 if(unifiedExecution)log('DEV','v8.1: ejecución unificada autorizada por Play; rama aislada y CI obligatorio.');
 else if(unifiedPreview)log('DEV','v8.1: vista previa de vinculación y planificación; sin ejecución automática.');
 if(localCd)log('DEV','CD local obligatorio: conecta ACC Connector antes de Play.');
+if(claudeCode)log('DEV','Claude Code local: Play inicia planificación y desarrollo sin prompt Desktop; CI GitHub se conserva como gate adicional.');
 launch('MCP',process.execPath,[join(root,'apps/mcp/dist/main.mjs')],root);
 launch('WEB',process.execPath,[vite,'--clearScreen','false'],web);
 if(!skipNgrok&&!existing){

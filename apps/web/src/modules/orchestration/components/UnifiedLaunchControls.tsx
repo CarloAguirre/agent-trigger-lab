@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react';
 import type {UnifiedLaunchPhase,RunnerState} from '@agent/contracts';
 import {Badge,Icon,Modal} from '../../../shared/components';
 import {CopyField} from '../../../shared/components/CopyField';
-import {unifiedExecutionEnabled} from '../../../config/unified-preview';
+import {unifiedExecutionEnabled,claudeCodeEnabled} from '../../../config/unified-preview';
 import {useLocalCdStatus} from '../hooks/useLocalCdStatus';
 import {useUnifiedLaunch} from '../hooks/useUnifiedLaunch';
 import {runnerLabels} from '../domain/runner-view';
@@ -13,11 +13,11 @@ export function UnifiedLaunchControls({projectId,projectName,eligible,blockedRea
  const launch=useUnifiedLaunch(projectId),[open,setOpen]=useState(false);
  useEffect(()=>{if(launch.status&&launch.status.phase!=='WAITING_LINK')setOpen(false)},[launch.status?.phase]);
  async function start(){
-  setOpen(true);
+  if(!claudeCodeEnabled)setOpen(true);
   if(!launch.prompt&&!launch.status)await launch.issue();
  }
  async function stop(){if(window.confirm('¿Detener esta sesión v8.1? Se revocan nuevas actividades; un commit ya iniciado puede terminar.')){if(await launch.stop())setOpen(false)}}
- const phaseLabel=launch.status?labels[launch.status.phase]:runnerPhase?(compactRunnerLabels[runnerPhase]||runnerLabels[runnerPhase]):launch.ready&&eligible&&cd.ready?'Listo para iniciar':'Pendiente';
+ const phaseLabel=launch.status?(claudeCodeEnabled&&launch.status.phase==='WAITING_LINK'?'Iniciando Claude':labels[launch.status.phase]):runnerPhase?(compactRunnerLabels[runnerPhase]||runnerLabels[runnerPhase]):launch.ready&&eligible&&cd.ready?'Listo para iniciar':'Pendiente';
  const cdRelevant=cd.enabled&&(eligible||!!launch.status);
  const cdHint=cdRelevant&&!cd.connected?'Conecta VS Code':cdRelevant&&!launch.status&&!cd.ready?'CD local ocupado':'';
  const playHint=!launch.status?(blockedReason||(!eligible?'Revisa las integraciones y requisitos del proyecto.':cdHint==='Conecta VS Code'?'Vincula ACC Connector al repositorio de este proyecto.':cdHint)):undefined;
@@ -25,6 +25,7 @@ export function UnifiedLaunchControls({projectId,projectName,eligible,blockedRea
  return <>
   <span className="project-launch-actions" role="group" aria-label="Control de ejecución" title={playHint||undefined}>
   <Badge>{phaseLabel}</Badge>
+  {claudeCodeEnabled&&<span className="project-launch-hint">Claude Code</span>}
   {cdHint&&<span className="project-launch-hint" role="status">{cdHint}</span>}
   <button className="secondary" disabled={!launch.status||launch.busy} onClick={()=>{void stop()}}><Icon name="stop" size={14}/> Stop</button>
   <button className="primary" title={playTitle} disabled={!launch.ready||launch.busy||(!launch.status&&(!eligible||!cd.ready))||(!!launch.status&&!launch.prompt)} onClick={()=>{void start()}}><Icon name="play" size={14}/> {launch.prompt?'Ver prompt':recovering?'Reanudar':'Play'}</button>

@@ -1,0 +1,97 @@
+import {setTimeout as delay} from 'node:timers/promises';
+import {unifiedId,unifiedSecret,validUnifiedStatus,validUnifiedPlanningContext,type UnifiedLaunchStatus} from '@agent/contracts';
+import {validatePlan,hash} from '@agent/contracts/planning';
+import type {UnifiedLinkClient} from '../workspace/unified-link-client.mjs';
+import type {createActivityBridge} from '../execution/activity-bridge.mjs';
+import {exact,record} from '../../shared/security/tickets.mjs';
+import {validClaudeActivity,type ClaudeWorker} from './worker.mjs';
+
+type Bridge=ReturnType<typeof createActivityBridge>;
+type Log=(message:string)=>void;
+
+// This is a trusted local host, not an MCP tool callable by a model.
+// It consumes the same one-time Play grant, reviewed snapshot, and activity
+// tickets as Desktop. No second scheduler, no model-visible relay secrets.
+export function createClaudeCoordinator(client:UnifiedLinkClient,activity:Bridge,worker:ClaudeWorker,{log=console.log,pollMs=3000}:{log?:Log;pollMs?:number}={}){
+ if(!client.start||!client.stop)throw Error('Claude requires execution-authorized ACC runtime');
+ let active:{controller:AbortController;completion:Promise<void>}|null=null;
+ async function run(launchId:string,bootstrap:string,controller:AbortController){
+  const signal=controller.signal;let session:string|undefined,token:string|undefined,monitor:ReturnType<typeof setInterval>|undefined,checking=false,finished=false,normal=false;
+  let binding:UnifiedLaunchStatus|undefined;
+  function assertLive(){if(signal.aborted||!binding||Date.now()>=binding.expiresAt)throw Error('Launch stopped or expired')}
+  async function verify(requireRunning=false){
+   assertLive();
+   if(!session)throw Error('Session unavailable');
+   const s=await client.status(launchId,session);
+   if(!validUnifiedStatus(s)||s.projectId!==binding!.projectId||s.launchId!==launchId||s.expiresAt!==binding!.expiresAt||['STOPPED','EXPIRED','PAUSED'].includes(s.phase)||requireRunning&&(s.phase!=='RUNNING'||s.proposalHash!==binding!.proposalHash))throw Error('Launch no longer authorized');
+   assertLive();
+   if(token&&!activity.heartbeat(token,2))throw Error('Execution session revoked');
+   return s;
+  }
+  try{
+   const linked=await client.link(launchId,bootstrap);
+   if(!validUnifiedStatus(linked.status)||linked.status.launchId!==launchId||!unifiedSecret(linked.session)||!['LINKED','PLAN_VALIDATED'].includes(linked.status.phase))throw Error('Invalid local launch');
+   binding=linked.status;session=linked.session;assertLive();
+   monitor=setInterval(()=>{if(checking||finished||signal.aborted)return;checking=true;void verify().catch(()=>controller.abort()).finally(()=>{checking=false})},pollMs);
+   monitor.unref?.();
+   const snapshot=await client.context(launchId,session);
+   if(!validUnifiedPlanningContext(snapshot)||snapshot.context.projectId!==binding.projectId)throw Error('Invalid planning context');
+   if(binding.phase==='LINKED'){
+    log('Claude Code: planning scoped EDT with Pstack.');
+    const proposal=await worker.plan(snapshot,signal,binding.expiresAt);
+    const plan=validatePlan(snapshot.context,proposal);
+    await verify();
+    const validated=await client.submit(launchId,session,proposal);
+    if(!validUnifiedStatus(validated)||validated.launchId!==launchId||validated.projectId!==binding.projectId||validated.expiresAt!==binding.expiresAt||validated.phase!=='PLAN_VALIDATED'||validated.proposalHash!==plan.proposalHash)throw Error('Plan not confirmed');
+    binding=validated;
+   }
+   await verify();
+   const started=await client.start!(launchId,session);
+   if(!validUnifiedStatus(started.status)||started.status.launchId!==launchId||started.status.projectId!==binding.projectId||started.status.expiresAt!==binding.expiresAt||started.status.phase!=='RUNNING'||started.status.proposalHash!==binding.proposalHash)throw Error('Execution start not confirmed');
+   binding=started.status;
+   if(started.ticket===null){
+    // Existing reconcile-only path owns the outstanding commit. Do not
+    // silently reissue or stop a runner already checking evidence.
+    normal=true;return;
+   }
+   if(!unifiedSecret(started.ticket))throw Error('Invalid first activity ticket');
+   const armed=record(activity.sessionCall({action:'arm',code:started.ticket},2));
+   if(armed.phase!=='ACTIVE'||armed.repository!==snapshot.context.repository.name||!unifiedSecret(armed.token))throw Error('Session not armed');
+   token=armed.token;
+   const seen=new Set<string>();
+   while(!signal.aborted){
+    assertLive();
+    // Poll only outside model execution. Heartbeats keep the session live
+    // without dispatching another job while the current worker is running.
+    const reply=record(activity.sessionCall({action:'poll',code:token},2));
+    if(reply.phase==='STOPPED'){normal=true;break}
+    if(reply.phase==='WAITING'){await delay(pollMs,undefined,{signal});continue}
+    if(reply.phase!=='READY'||reply.repository!==snapshot.context.repository.name||!unifiedSecret(reply.ticket)||typeof reply.activityId!=='string'||seen.has(reply.activityId))throw Error('Invalid or duplicate activity offer');
+    await verify(true);
+    const context=activity.claim(reply.ticket,2);
+    if(!validClaudeActivity(context)||context.projectId!==binding.projectId||context.proposalHash!==binding.proposalHash||context.repository!==snapshot.context.repository.name||context.activityId!==reply.activityId)throw Error('Activity does not match reviewed plan');
+    seen.add(context.activityId);
+    log('Claude Code: implementing one authorized activity; local checks before publication.');
+    const outcome=await worker.develop(context,signal,async()=>{await verify(true)});
+    if(!/^[a-f0-9]{40}$/.test(outcome.commit))throw Error('Worker returned no verified commit');
+    log('Claude Code: published scoped commit '+outcome.commit.slice(0,7)+'; waiting for ACC verification.');
+    // Only the general runner can authorize another activity after CI.
+   }
+  }catch{
+   log('Claude Code: stopped or failed; consult ACC and local Claude authentication/permissions.');
+  }finally{
+   finished=true;if(monitor)clearInterval(monitor);
+   if(token&&!normal)try{activity.sessionCall({action:'stop',code:token},2)}catch{}
+   if(session&&(!normal||token))try{await client.stop!(launchId,session)}catch{/* revoked or ambiguous: never replay */}
+  }
+ }
+ function start(value:unknown){
+  if(active||!exact(value,['launchId','bootstrap'])||!unifiedId(value.launchId)||!unifiedSecret(value.bootstrap))throw Error('Local Claude launch unavailable');
+  const controller=new AbortController(),job={controller,completion:Promise.resolve()};
+  active=job;
+  job.completion=run(value.launchId,value.bootstrap,controller).finally(()=>{if(active===job)active=null});
+  return {accepted:true};
+ }
+ async function stop(){const job=active;if(job){job.controller.abort();await job.completion}}
+ return {start,stop,busy:()=>active!==null};
+}

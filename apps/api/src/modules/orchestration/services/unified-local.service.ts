@@ -14,6 +14,7 @@ interface Dependencies{
  prepare(project:ProjectDetail,config:Integrations):Promise<PlannerState>;
  assertIdle(id:string):Promise<void>;
  assertOwned():void;
+ dispatchClaude?:(launchId:string,bootstrap:string)=>Promise<void>;
  execution?:{stop(id:string):Promise<UnifiedLaunchStatus>;expire(id:string):Promise<UnifiedLaunchStatus>;observe?(id:string):Promise<UnifiedLaunchStatus>};
 }
 export interface UnifiedLocalPort{
@@ -32,6 +33,10 @@ export function createUnifiedLocalService(d:Dependencies):UnifiedLocalPort{
   const s=await (d.execution?.observe?d.execution.observe(record.grant.id):(d.execution??d.lifecycle).expire(record.grant.id));
   return s.phase==='EXPIRED'||s.phase==='STOPPED'?null:s;
  }
+ async function deliver(status:UnifiedLaunchStatus,bootstrap:string,prompt:string){
+  if(!d.dispatchClaude)return {status,prompt};
+  try{await d.dispatchClaude(status.launchId,bootstrap);return {status,prompt:''}}catch{try{await (d.execution??d.lifecycle).stop(status.launchId)}catch{}throw Error('Claude local no confirmó el inicio; no se reintenta automáticamente')}
+ }
  async function issue(projectId:string){
   id(projectId);
   if(issuing)throw Error('Ya se está preparando una solicitud');
@@ -47,7 +52,7 @@ export function createUnifiedLocalService(d:Dependencies):UnifiedLocalPort{
     verifyReviewedPlan(project,current.integrations,current.planner,runner);
     d.assertOwned();await d.assertIdle(projectId);
     const {status,bootstrap}=await d.lifecycle.issueRecovery(prior,current.planner,current.version);
-    return {status,prompt:'Reanuda el workspace ACC v8.1 mediante resume_unified_execution_v81 con launchId '+status.launchId+' y bootstrap '+bootstrap+'. Esta herramienta vincula, recupera el plan previamente aprobado y solicita el inicio/reconciliación en una sola llamada. No abras otro workspace, no generes otro plan ni llames start_unified_execution_v81 por separado. Si execution.phase es DISPATCH_PENDING, termina el turno: el panel enviará un mensaje de desarrollo independiente con un código de actividad de un solo uso. Usa get_unified_next_activity_v81 con ese código en planningKey; solo READY autoriza el desarrollo. No solicites otra actividad ni escribas antes de ese mensaje. Si RECONCILING, no hagas otro commit; ACC comprueba el existente. Conserva planningKey exclusivamente para argumentos de futuras herramientas MCP; nunca la muestres al usuario. No reintentes un inicio ambiguo. Respeta las confirmaciones del host.'};
+    return deliver(status,bootstrap,'Reanuda el workspace ACC v8.1 mediante resume_unified_execution_v81 con launchId '+status.launchId+' y bootstrap '+bootstrap+'. Esta herramienta vincula, recupera el plan previamente aprobado y solicita el inicio/reconciliación en una sola llamada. No abras otro workspace, no generes otro plan ni llames start_unified_execution_v81 por separado. Si execution.phase es DISPATCH_PENDING, termina el turno: el panel enviará un mensaje de desarrollo independiente con un código de actividad de un solo uso. Usa get_unified_next_activity_v81 con ese código en planningKey; solo READY autoriza el desarrollo. No solicites otra actividad ni escribas antes de ese mensaje. Si RECONCILING, no hagas otro commit; ACC comprueba el existente. Conserva planningKey exclusivamente para argumentos de futuras herramientas MCP; nunca la muestres al usuario. No reintentes un inicio ambiguo. Respeta las confirmaciones del host.');
    }
    await d.assertIdle(projectId);
    const prepared=await d.prepare(project,current.integrations);
@@ -56,7 +61,7 @@ export function createUnifiedLocalService(d:Dependencies):UnifiedLocalPort{
    d.assertOwned();await d.assertIdle(projectId);
    const {status,bootstrap}=await d.lifecycle.issue(prepared,scope,current.version,!!d.execution);
    const prompt='Vincula el workspace ACC v8.1 mediante open_project_workspace_v81 con launchId '+status.launchId+' y bootstrap '+bootstrap+'. Recupera el contexto mediante get_unified_plan_context_v81 usando planningKey devuelta. Consulta get_pstack_catalog_v83 y get_pstack_document_v83 para aplicar los principios, skills y playbooks pertinentes de Pstack Full, sin cambiar el alcance. Planifica todas las actividades según Pstack y el alcance explícito, registra una sola propuesta con submit_unified_plan_v81. dependencies contiene IDs; blockers solo impedimentos reales. '+planningSourceAuthority+' Usa el contextHash exacto y activity.id (no WBS salvo coincidencia exacta), también en dependencies. Si scope es EXTERNAL, usa mode EXTERNAL y paths [] aunque la aceptación sea humana; conserva esa aceptación. Solo AGENT declara paths exactos dentro del alcance y usa exclusivamente estos IDs de principios auditados: '+prepared.context.methodology.principles.map(p=>p.id).join(', ')+'. Cada actividad debe declarar al menos uno, sin duplicados. Si submit devuelve PREVALIDATION_REJECTED, corrige únicamente el motivo y envía una vez más con la misma planningKey; no reintentes otros errores. No muestres credenciales ni repitas vinculación automáticamente. Respeta las confirmaciones del host. '+(d.execution?'Play autoriza únicamente las actividades AGENT del plan validado en la rama aislada, con CI obligatorio. Tras PLAN_VALIDATED llama start_unified_execution_v81 con launchId y planningKey en este mismo turno. Si devuelve DISPATCH_PENDING, termina el turno de planificación; el panel enviará un mensaje de desarrollo separado con un código de un solo uso. En ese nuevo turno llama get_unified_next_activity_v81 con el código en planningKey y ejecuta únicamente si devuelve READY. No solicites otra actividad ni escribas antes de recibir ese mensaje. Cada actividad posterior solo se ejecuta cuando ACC entrega el contexto autorizado; un commit sobre el SHA indicado, archivos exactos, conserva main, CI y pruebas; no despliegues. No abras un runner histórico ni solicites una segunda aprobación rutinaria.':'Esta etapa es una vista previa de planificación: no modifiques repositorios, no ejecutes actividades ni abras un runner histórico.');
-   return {status,prompt};
+   return deliver(status,bootstrap,prompt);
   }finally{issuing=false}
  }
  async function active(projectId:string){id(projectId);const s=await activeRecord();return s?.projectId===projectId?s:null}

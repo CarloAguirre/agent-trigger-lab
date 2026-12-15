@@ -7,3 +7,6 @@ export const unifiedExecutionEnabled=unifiedPreviewEnabled&&typeof __ACC_UNIFIED
 
 declare const __ACC_LOCAL_CD__:boolean;
 export const localCdEnabled=unifiedExecutionEnabled&&typeof __ACC_LOCAL_CD__!=='undefined'&&__ACC_LOCAL_CD__;
+
+declare const __ACC_CLAUDE_CODE__:boolean;
+export const claudeCodeEnabled=unifiedExecutionEnabled&&typeof __ACC_CLAUDE_CODE__!=='undefined'&&__ACC_CLAUDE_CODE__;

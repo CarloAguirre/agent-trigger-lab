@@ -99,5 +99,7 @@ export function createActivityBridge({now=Date.now,warningThreshold=contextWarni
   job.dispatched=true;session.sent.push(activityKey);
   return {phase:'READY',repository:session.repository,wbs:job.context.wbs,activityId:activityKey,ticket:job.ticket,expiresAt:job.expiresAt,deadline:session.deadline,...display()};
  }
- return {admin,claim,sessionCall};
+ // Internal heartbeat does not dispatch or consume any activity.
+ function heartbeat(code:unknown,protocol:Protocol=2){expire();checkSession();if(session?.phase!=='ACTIVE'||session.protocol!==protocol||!matchesTicket(code,session.key))return false;session.lastSeen=now();return true}
+ return {admin,claim,sessionCall,heartbeat};
 }

@@ -44,3 +44,11 @@ test('Project heading aligns compact controls on the right and retains execution
 test('Agent settings live only in Integrations; Play consumes the same selected profile',()=>{const read=name=>readFileSync(new URL('../apps/web/src/'+name,import.meta.url),'utf8');const detail=read('modules/projects/pages/ProjectDetail.tsx'),controls=read('modules/orchestration/components/UnifiedLaunchControls.tsx'),integrations=read('modules/integrations/components/Integrations.tsx'),card=read('modules/integrations/components/AgentConnection.tsx');assert.match(detail,/executionSettings=\{executionSettings\}/);assert.match(detail,/launch=\{launch\} profile=\{profile\}/);assert.match(integrations,/<AgentConnection settings=\{executionSettings\}/);assert.match(card,/aria-label="Agente de ejecución"/);assert.doesNotMatch(controls,/<select|type="checkbox"|workspaceMissing/);assert.doesNotMatch(card,/<input[^>]*type="text"|placeholder="C:/);assert.match(controls,/launch\.issue\(\{profile\}\)/)});
 
 test('Claude Play requires linked local workspace and the Integrations card describes connector pairing',()=>{const read=name=>readFileSync(new URL('../apps/web/src/'+name,import.meta.url),'utf8');assert.match(read('modules/orchestration/components/UnifiedLaunchControls.tsx'),/isClaude\|\|profile.localCd/);const card=read('modules/integrations/components/AgentConnection.tsx');assert.match(card,/ACC: Connect local repository/);assert.match(card,/connection.connected/);assert.doesNotMatch(card,/workspace temporal/);});
+
+test('Activity journal follows the newest rows by default and permits pausing and resuming',()=>{
+ const source=readFileSync(new URL('../apps/web/src/modules/projects/components/ActivityLog.tsx',import.meta.url),'utf8');
+ assert.match(source,/\[follow,setFollow\]=useState\(true\)/);
+ assert.match(source,/if\(follow&&el\)el\.scrollTop=el\.scrollHeight\},\[rows,follow\]/);
+ assert.match(source,/ref=\{viewport\} className="activity-log-events"/);
+ assert.match(source,/onClick=\{\(\)=>setFollow\(v=>!v\)\}/);
+});

@@ -10,8 +10,26 @@ export function createClaudeProgress(now=Date.now){
   read(id:string,after:number){if(launch!==id)return {events:[],cursor:after};const events=entries.filter(e=>e.seq>after).slice(0,100).map(e=>({...e}));return {events,cursor:events.at(-1)?.seq??after}}
  };
 }
-// Show observed tool calls and outcomes, not model prompts, private thinking,
-// arbitrary tool arguments/results, source contents or raw stderr.
+// Public assistant text only. Withhold obvious credentials, code dumps and
+// structured payloads; filtering is best-effort, not a confidentiality boundary.
+// Keep each event compatible with the existing 400-character journal/connector.
+export function assistantLogMessages(text:string):string[]{
+ const withheld='[Claude] Mensaje omitido por posible contenido sensible o estructurado';
+ if(text.length>32000)return [withheld];
+ const normalized=text.replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim();
+ if(!normalized)return [];
+ if(/```|-----BEGIN [^-]+-----|(?:^|\s)[{\[]\s*["{\[]|(?:authorization|bearer)\s+[\w.+/=-]{8,}|(?:password|passwd|contrase(?:ñ|n)a|token|secret|api[_ -]?key|clave|credential|credencial|database_url|connection[_ -]?string)\s*[:=]\s*\S|(?:gh[pousr]_|github_pat_|sk-(?:ant-)?|xox[baprs]-|AKIA|ASIA)[A-Za-z0-9_-]{8,}|\b[a-f0-9]{64,}\b|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b|[a-z][a-z0-9+.-]*:\/\/[^/\s@]+:[^/\s@]+@/i.test(normalized))return [withheld];
+ const events:string[]=[];let rest=normalized;
+ while(rest&&events.length<6){
+  let end=Math.min(rest.length,350);
+  if(end<rest.length){const space=rest.lastIndexOf(' ',end);if(space>175)end=space;else if(/[\uD800-\uDBFF]/.test(rest[end-1]))end--;}
+  events.push('[Claude] '+rest.slice(0,end).trim());rest=rest.slice(end).trimStart();
+ }
+ if(rest)events.push('[Claude] Mensaje abreviado por límite de registro');
+ return events;
+}
+// Show observed tool calls, public assistant messages and outcomes, not model
+// prompts, private thinking, arbitrary tool arguments/results or raw stderr.
 const names:Record<string,string>={Read:'Leer archivo',Glob:'Buscar archivos',Grep:'Buscar código',Edit:'Editar archivo',Write:'Escribir archivo',mcp__acc_pstack__get_pstack_catalog_v83:'Consultar catálogo Pstack',mcp__acc_pstack__get_pstack_document_v83:'Consultar documento Pstack'};
 export function createClaudeStream(emit:ProgressSink,paths:readonly string[]=[]){
  const decoder=new StringDecoder('utf8');let pending='',finished=false,result:Record<string,unknown>|undefined,invalid=false;
@@ -40,7 +58,7 @@ export function createClaudeStream(emit:ProgressSink,paths:readonly string[]=[])
    }else if(data.type==='user'&&b.type==='tool_result'&&typeof b.tool_use_id==='string'){
     const label=tools.get(b.tool_use_id);if(label){tools.delete(b.tool_use_id);safeEmit('[Claude] '+label+' · '+(b.is_error===true?'error':'respuesta recibida'))}
    }else if(data.type==='assistant'&&b.type==='text'&&typeof b.text==='string'&&b.text.trim()){
-    safeEmit('[Claude] Mensaje de trabajo emitido');
+    for(const message of assistantLogMessages(b.text))safeEmit(message);
    }
   }
  }

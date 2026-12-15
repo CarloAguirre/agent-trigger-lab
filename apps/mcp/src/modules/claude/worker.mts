@@ -37,11 +37,12 @@ export interface ClaudeWorker {
  plan(input:UnifiedPlanningContext,signal:AbortSignal,deadline:number):Promise<unknown>;
  develop(input:ClaudeActivity,signal:AbortSignal,authorize:()=>Promise<void>,publishEvidence:(proof:ClaudeLocalEvidence)=>void):Promise<{commit:string;attempts:number;tdd:string}>;
 }
-export function createClaudeWorker(folder:string,command:Command=runCommand):ClaudeWorker{
+export function createClaudeWorker(folder?:string,command:Command=runCommand):ClaudeWorker{
  async function tools(){const git=await executable('git'),node=await executable('node'),claude=await executable('claude');return {git,node,claude,npm:await npmCli(node)}}
  async function candidate(repository:string,branch:string,sha:string,deadline:number,signal:AbortSignal,operation:(c:{directory:string;home:string;git:(args:string[],cwd?:string)=>Promise<string>;npm:(args:string[])=>Promise<CommandResult>;claude:ReturnType<typeof createClaudeCli>})=>Promise<unknown>){
   if(!isRepository(repository)||!isBranch(branch)||!isSha(sha))throw Error('Invalid repository binding');
-  const root=await realpath(folder),t=await tools(),home=await mkdtemp(join(tmpdir(),'acc-claude-')),directory=join(home,'candidate'),hooks=join(home,'empty-hooks'),buildHome=join(home,'build-home');
+  const t=await tools(),home=await mkdtemp(join(tmpdir(),'acc-claude-')),directory=join(home,'candidate'),hooks=join(home,'empty-hooks'),buildHome=join(home,'build-home');
+  const root=folder?await realpath(folder):join(home,'repository');
   await mkdir(hooks);await mkdir(buildHome);
   const gitEnv={...userEnvironment(),GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never'};
   const flags=['-c','core.hooksPath='+hooks,'-c','core.fsmonitor=false','-c','submodule.recurse=false','-c','protocol.file.allow=never','-c','protocol.ext.allow=never'];
@@ -49,6 +50,10 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
   const npm=(args:string[])=>command(t.node,[t.npm,...args],{cwd:directory,env:validationEnvironment(buildHome),signal,timeout:remaining(deadline,signal),maxBytes:2*1024*1024});
   let attached=false;
   try{
+   if(!folder){
+    // Only ACC's verified GitHub repository is used, never a model/user path.
+    await git(['clone','--no-checkout','--no-tags','--single-branch','--branch',branch,'--','https://github.com/'+repository+'.git',root],home);
+   }
    if(resolve(await git(['rev-parse','--show-toplevel']))!==resolve(root))throw Error('Select the repository root');
    if(repositoryFromOrigin(await git(['remote','get-url','origin']))!==repository||repositoryFromOrigin(await git(['remote','get-url','--push','origin']))!==repository)throw Error('GitHub origin differs from ACC');
    await git(['fetch','--no-tags','--no-recurse-submodules','origin','refs/heads/'+branch]);
@@ -62,7 +67,7 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
    if(attached){
     try{const r=await command(t.git,[...flags,'worktree','remove','--force',directory],{cwd:root,env:gitEnv,signal:cleanup.signal,timeout:20000});if(r.code!==0)returnCleanupFailure()}catch{returnCleanupFailure()}
    }
-   if(!attached||!existsSync(directory))await rm(home,{recursive:true,force:true});
+   if(!folder||!attached||!existsSync(directory))await rm(home,{recursive:true,force:true});
   }
  }
  function returnCleanupFailure(){/* retain candidate for local inspection if Git could not remove it */}

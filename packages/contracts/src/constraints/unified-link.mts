@@ -8,11 +8,7 @@ export const unifiedSecret=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0
 const phases:readonly UnifiedLaunchPhase[]=['WAITING_LINK','LINKED','PLAN_VALIDATED','RUNNING','PAUSED','STOPPED','EXPIRED'];
 const exact=(v:unknown,keys:readonly string[]):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 export function validExecutionProfile(v:unknown):v is ExecutionProfile{return exact(v,['agent','localCd','integrationPr'])&&(v.agent==='DESKTOP'||v.agent==='CLAUDE')&&typeof v.localCd==='boolean'&&typeof v.integrationPr==='boolean'&&(v.agent!=='CLAUDE'||!v.localCd)}
-export function validLaunchSelection(v:unknown):v is UnifiedLaunchRequest{
- if(exact(v,[]))return true;
- if(exact(v,['profile'])&&validExecutionProfile(v.profile)&&v.profile.agent==='DESKTOP')return true;
- return exact(v,['profile','workspace'])&&validExecutionProfile(v.profile)&&v.profile.agent==='CLAUDE'&&typeof v.workspace==='string'&&v.workspace.length>0&&v.workspace.length<=1000&&!/[\x00-\x1f]/.test(v.workspace)&&/^(?:[A-Za-z]:[\\/]|\/)/.test(v.workspace);
-}
+export function validLaunchSelection(v:unknown):v is UnifiedLaunchRequest{return exact(v,[])||exact(v,['profile'])&&validExecutionProfile(v.profile)}
 export function executionProfileOf(state:Record<string,unknown>):ExecutionProfile{return {agent:state.claudeLocalRequired===true?'CLAUDE':'DESKTOP',localCd:state.localCdRequired===true,integrationPr:state.integrationPrRequired===true}}
 export function validUnifiedStatus(v:unknown):v is UnifiedLaunchStatus{
  return exact(v,['launchId','projectId','phase','version','expiresAt','proposalHash',...(v&&typeof v==='object'&&Object.hasOwn(v,'profile')?['profile']:[])])&&(!Object.hasOwn(v,'profile')||validExecutionProfile(v.profile))&&unifiedId(v.launchId)&&unifiedId(v.projectId)&&typeof v.phase==='string'&&phases.some(p=>p===v.phase)&&typeof v.version==='number'&&Number.isSafeInteger(v.version)&&v.version>=0&&typeof v.expiresAt==='number'&&Number.isSafeInteger(v.expiresAt)&&v.expiresAt>0&&(v.proposalHash===null||unifiedSecret(v.proposalHash));

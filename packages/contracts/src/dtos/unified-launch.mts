@@ -39,6 +39,6 @@ export interface UnifiedLaunchStatus {
  proposalHash:string|null;
 }
 
-export type UnifiedLaunchRequest=Record<string,never>|{profile:ExecutionProfile;workspace?:string};
+export type UnifiedLaunchRequest=Record<string,never>|{profile:ExecutionProfile};
 export interface UnifiedLaunchResponse {status:UnifiedLaunchStatus;prompt:string}
 export interface UnifiedLaunchStatusResponse {status:UnifiedLaunchStatus|null}

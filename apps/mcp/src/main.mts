@@ -16,7 +16,7 @@ export function createLab({log=console.log,unifiedLink,unifiedExecution=false,cl
  const planning=createPlanningBridge(),activity=createActivityBridge(),diagnostics=createDiagnostics(log);
  const localClaude=!!claudeWorkspace&&!globalMode;
  if((localClaude||globalMode)&&(!unifiedLink||!unifiedExecution||!unifiedSecret(claudeBridgeKey)))throw Error('Claude requires local execution and bridge authorization');
- const claude=(localClaude||globalMode)?{key:claudeBridgeKey!,coordinator:createClaudeCoordinator(unifiedLink!,activity,globalMode?createClaudeWorker:createClaudeWorker(claudeWorkspace!))}:undefined;
+ const claude=(localClaude||globalMode)?{key:claudeBridgeKey!,coordinator:createClaudeCoordinator(unifiedLink!,activity,createClaudeWorker(localClaude?claudeWorkspace:undefined))}:undefined;
  return {mcp:createPublicServer(createDispatch(planning,activity,diagnostics,!localClaude&&unifiedLink?createUnifiedWorkspaceTools(unifiedLink,Date.now,unifiedExecution?activity:undefined):undefined,localClaude),claude?createDispatch(planning,activity,diagnostics,undefined,true):undefined),admin:createAdminServer(activity,planning,diagnostics,claude)};
 }
 export function startMcp(){

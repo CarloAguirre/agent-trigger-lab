@@ -24,3 +24,6 @@ Enable the PR borrador checkbox in the project to authorize a draft pull request
 
 ## Global startup (current)
 Run only `npm run dev`. Both providers are available in the same ACC process. Select ChatGPT Desktop or Claude Code on the project, choose CD local (Desktop only) and optionally a draft PR. Claude asks for the local repository root; the path is passed only to the private local controller and verified against the project's configured GitHub origin before use. The selected provider and verification policy are fixed at Play and persisted; recovered projects retain their previous policy. Claude receives only the local `/pstack` MCP catalog; Desktop uses `/mcp`. Ngrok is only needed for the Desktop connector, not for local Claude. Existing sessions are not silently migrated to another provider.
+
+### Managed Claude workspace
+The current global flow no longer accepts a local path. The worker clones the repository already bound to the authorized planning/activity context into a disposable temporary directory, fetches and verifies the exact branch/SHA, then uses the isolated worktree as before. The operator needs local Git credentials for that repository and an authenticated native Claude Code installation. MCP supplies Pstack. No manual checkout or path selection is necessary. Existing Desktop flow is unchanged.

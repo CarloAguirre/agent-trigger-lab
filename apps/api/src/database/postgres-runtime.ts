@@ -81,9 +81,9 @@ export async function createPostgresRuntime(options:Options){
   const lifecycle=createUnifiedLaunchLifecycle(unifiedLaunches);
   const execution=options.unifiedExecution&&options.unifiedBridgeKey?createUnifiedExecutionService({lifecycle,read:id=>unifiedLaunches.read(id),readPlanning:(id,rev)=>unifiedLaunches.readPlanning(id,rev),promote:(id,v,h,now)=>unifiedLaunches.promoteForExecution(id,v,h,now),project:id=>projects.get(id),current:id=>current.get(id),runner:general,assertOwned:()=>owned.assertOwned()}):undefined;
   const unifiedLink={...lifecycle,...(execution?{start:execution.start,panelStatus:async(id:string,session:string)=>{await lifecycle.panelStatus(id,session);return execution.observe(id)},stopLinked:async(id:string,session:string)=>{await lifecycle.panelStatus(id,session);return execution.stop(id)}}:{})};
-  const dispatchClaude=(options.claudeCode||options.globalMode)?async(launchId:string,bootstrap:string,workspace?:string)=>{
+  const dispatchClaude=(options.claudeCode||options.globalMode)?async(launchId:string,bootstrap:string)=>{
    if(!options.unifiedBridgeKey||!execution)throw Error('Claude execution unavailable');
-   owned.assertOwned();const r=await fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+options.unifiedBridgeKey},body:JSON.stringify({launchId,bootstrap,...(workspace?{workspace}:{})}),redirect:'error',signal:AbortSignal.timeout(5000)});
+   owned.assertOwned();const r=await fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+options.unifiedBridgeKey},body:JSON.stringify({launchId,bootstrap}),redirect:'error',signal:AbortSignal.timeout(5000)});
    if(!r.ok||(await r.json())?.accepted!==true)throw Error('Claude dispatch unconfirmed');
   }:undefined;
   const unifiedLocal=createUnifiedLocalService({lifecycle,execution,dispatchClaude,globalMode:options.globalMode,recoverySource:(id,revision)=>unifiedLaunches.recoverySource(id,revision),runner:id=>general.get(id),active:()=>unifiedLaunches.active(),project:id=>projects.get(id),current:id=>current.get(id),prepare:(project,config)=>preparePlannerState(project,config,{...options.integrationOptions,generic:true}),assertOwned:()=>owned.assertOwned(),assertIdle:async (id,profile)=>{

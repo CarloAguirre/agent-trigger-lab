@@ -15,7 +15,7 @@ interface Dependencies{
  assertIdle(id:string,profile?:ExecutionProfile):Promise<void>;
  globalMode?:boolean;
  assertOwned():void;
- dispatchClaude?:(launchId:string,bootstrap:string,workspace?:string)=>Promise<void>;
+ dispatchClaude?:(launchId:string,bootstrap:string)=>Promise<void>;
  execution?:{stop(id:string):Promise<UnifiedLaunchStatus>;expire(id:string):Promise<UnifiedLaunchStatus>;observe?(id:string):Promise<UnifiedLaunchStatus>};
 }
 export interface UnifiedLocalPort{
@@ -34,15 +34,15 @@ export function createUnifiedLocalService(d:Dependencies):UnifiedLocalPort{
   const s=await (d.execution?.observe?d.execution.observe(record.grant.id):(d.execution??d.lifecycle).expire(record.grant.id));
   return s.phase==='EXPIRED'||s.phase==='STOPPED'?null:s;
  }
- async function deliver(status:UnifiedLaunchStatus,bootstrap:string,prompt:string,selection?:{profile:ExecutionProfile;workspace?:string}){
+ async function deliver(status:UnifiedLaunchStatus,bootstrap:string,prompt:string,selection?:{profile:ExecutionProfile}){
   if(d.globalMode?selection?.profile.agent!=='CLAUDE':!d.dispatchClaude)return {status,prompt};
   if(!d.dispatchClaude)throw Error('Claude no disponible');
-  try{await d.dispatchClaude(status.launchId,bootstrap,selection?.workspace);return {status,prompt:''}}catch{try{await (d.execution??d.lifecycle).stop(status.launchId)}catch{}throw Error('Claude local no confirmó el inicio; no se reintenta automáticamente')}
+  try{await d.dispatchClaude(status.launchId,bootstrap);return {status,prompt:''}}catch{try{await (d.execution??d.lifecycle).stop(status.launchId)}catch{}throw Error('Claude local no confirmó el inicio; no se reintenta automáticamente')}
  }
  async function issue(projectId:string,request:UnifiedLaunchRequest={}){
   id(projectId);
   if(!validLaunchSelection(request)||d.globalMode!==true&&Object.hasOwn(request,'profile')||d.globalMode===true&&!Object.hasOwn(request,'profile'))throw Error('Selecciona un agente y perfil de ejecución');
-  const selection=Object.hasOwn(request,'profile')?request as {profile:ExecutionProfile;workspace?:string}:undefined;
+  const selection=Object.hasOwn(request,'profile')?request as {profile:ExecutionProfile}:undefined;
   if(issuing)throw Error('Ya se está preparando una solicitud');
   issuing=true;
   try{

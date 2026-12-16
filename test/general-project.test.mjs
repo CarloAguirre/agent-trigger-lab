@@ -202,6 +202,18 @@ test('Claude local verified SHA advances without querying GitHub Actions runs; h
  const paused=await h.until(s=>s?.phase==='HUMAN_REQUIRED');assert.equal(paused.history.length,2);assert.equal(paused.history[1].claudeLocal.commit,h.second);
  assert.equal(h.calls.filter(a=>a[1].includes('/runs?')||a[1].includes('/jobs?')).length,0);
 });
+test('Global Claude activities receive the exact authorized launch deadline, not ten minutes',async t=>{
+ const expiry=Date.now()+2_400_000;
+ const h=harness(t,config,{projectProfiles:true,claudeLocal:{check:async()=>null},claudeDeadline:async s=>{assert.equal(s.projectId,id);assert.equal(s.claudeLocalRequired,true);return expiry}});
+ const start=await h.r.start(project,config,{agent:'CLAUDE',localCd:false,integrationPr:false});
+ assert.equal(start.runner.expiresAt,expiry);
+ const {token}=h.b.sessionCall({action:'arm',code:start.ticket},2);
+ const offer=h.b.sessionCall({action:'poll',code:token},2);assert.equal(offer.expiresAt,expiry);
+ const context=h.b.claim(offer.ticket,2);assert.equal(context.executionMode,'CLAUDE');assert.equal(context.expiresAt,expiry);
+ const b=createActivityBridge();const desktop={...context};delete desktop.executionMode;
+ assert.throws(()=>b.admin({action:'start',context:desktop}),/Invalid activity scope/);
+ assert.throws(()=>b.admin({action:'start',context:{...context,expiresAt:Date.now()+3_100_000}}),/Invalid activity scope/);
+});
 test('Claude local mismatched proof blocks rather than accepting remote CI',async t=>{
  const h=harness(t,config,{claudeLocal:{check:async scope=>({...scope,commit:'f'.repeat(40),source:'CLAUDE_LOCAL',profile:'npm-build-test',completedAt:Date.now(),attempts:1,tdd:'test-first-red',steps:['install','build','test'].map(name=>({name,exitCode:0,durationMs:5}))})}});
  const start=await h.r.start(project,config);h.activate(start.ticket);h.setHead(head);

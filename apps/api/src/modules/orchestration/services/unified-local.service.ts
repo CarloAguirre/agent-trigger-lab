@@ -1,4 +1,4 @@
-import {canPrepareUnifiedLaunch,canResumeUnifiedRunner,unifiedId,validLaunchSelection,executionProfileOf,type ExecutionProfile,type UnifiedLaunchRequest,type UnifiedLaunchStatus,type ProjectDetail,type Integrations,type PlannerState,type RunnerState} from '@agent/contracts';
+import {canPrepareUnifiedLaunch,canResumeUnifiedRunner,unifiedId,validLaunchSelection,executionProfileOf,requiresVisualGate,type ExecutionProfile,type UnifiedLaunchRequest,type UnifiedLaunchStatus,type ProjectDetail,type Integrations,type PlannerState,type RunnerState} from '@agent/contracts';
 import {planningSourceAuthority} from '@agent/contracts/planning';
 import {verifyReviewedPlan} from '../domain/general-state.js';
 import {deriveUnifiedScope} from '../domain/unified-launch-policy.js';
@@ -62,6 +62,7 @@ export function createUnifiedLocalService(d:Dependencies):UnifiedLocalPort{
    await d.assertIdle(projectId,selection?.profile);
    const prepared=await d.prepare(project,current.integrations);
    if(prepared.context.projectId!==projectId||prepared.context.edtSha!==project.source.sha256)throw Error('Contexto no corresponde al proyecto');
+   if(d.execution&&selection?.profile.agent==='DESKTOP'&&requiresVisualGate(prepared.context.repository.paths))throw Error('El prototipo Pixel Perfect requiere Claude Code local');
    const scope=deriveUnifiedScope(prepared.context);
    d.assertOwned();await d.assertIdle(projectId,selection?.profile);
    const {status,bootstrap}=await d.lifecycle.issue(prepared,scope,current.version,!!d.execution,selection?.profile);

@@ -30,10 +30,15 @@ async function docxText(path:string):Promise<string>{
  const stat=await lstat(path);if(!stat.isFile()||stat.size>MAX_DOC_BYTES)throw Error('Unsupported DOCX size');
  const zip=await JSZip.loadAsync(await readFile(path)),entry=zip.file('word/document.xml');
  if(!entry)throw Error('DOCX document body unavailable');
- const stream=entry.nodeStream() as Readable;
- const chunks:Buffer[]=[];let bytes=0;
- for await(const chunk of stream){const b=Buffer.from(chunk);bytes+=b.length;if(bytes>MAX_XML_BYTES){stream.destroy();throw Error('DOCX text exceeds limit')}chunks.push(b)}
- return wordText(Buffer.concat(chunks).toString('utf8'));
+ const stream=entry.nodeStream('nodebuffer') as Readable;
+ // JSZip can return an older readable-stream implementation without an async iterator.
+ const xml=await new Promise<Buffer>((resolve,reject)=>{
+  const chunks:Buffer[]=[];let bytes=0,failed=false;
+  stream.on('error',reject);
+  stream.on('data',(chunk:Buffer)=>{if(failed)return;const b=Buffer.from(chunk);bytes+=b.length;if(bytes>MAX_XML_BYTES){failed=true;stream.pause();reject(Error('DOCX text exceeds limit'));return}chunks.push(b)});
+  stream.on('end',()=>{if(!failed)resolve(Buffer.concat(chunks))});
+ });
+ return wordText(xml.toString('utf8'));
 }
 async function regularFile(root:string,path:string){
  let current=root;

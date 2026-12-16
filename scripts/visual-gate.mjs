@@ -1,0 +1,96 @@
+// Host-only visual verifier. No model-supplied commands, selectors or URLs.
+import {spawn} from 'node:child_process';
+import {mkdir,readFile,writeFile,lstat} from 'node:fs/promises';
+import {join,resolve,dirname} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {createServer} from 'node:net';
+import {setTimeout as delay} from 'node:timers/promises';
+import {requiresVisualGate,visualReferencePath,visualViewports,prototypeReferencePath} from '@agent/contracts';
+const referenceOrigin='http://acc-reference.invalid',webOrigin='http://127.0.0.1:5174',apiOrigin='http://127.0.0.1:3001';
+export function visualScenarios(config){
+ if(config===null)return [{id:'initial',keys:[]}];
+ if(!config||Object.keys(config).sort().join(',')!=='scenarios,schema'||config.schema!==1||!Array.isArray(config.scenarios)||config.scenarios.length>7)throw Error('Invalid visual scenarios');
+ const scenarios=[{id:'initial',keys:[]}],seen=new Set(['initial']);
+ for(const s of config.scenarios){
+  if(!s||Object.keys(s).sort().join(',')!=='id,keys'||typeof s.id!=='string'||!/^[a-z][a-z0-9-]{0,39}$/.test(s.id)||seen.has(s.id)||!Array.isArray(s.keys)||s.keys.length<1||s.keys.length>24||!s.keys.every(k=>typeof k==='string'&&/^(?:[0-9a-zA-Z.,%+*/=?-]|Enter|Escape|Backspace|Shift\+[A-Z/]|Control\+[a-z])$/.test(k)))throw Error('Invalid visual scenario');
+  seen.add(s.id);scenarios.push(s);
+ }
+ return scenarios;
+}
+async function regular(root,path){
+ let current=root;for(const p of path.split('/')){current=join(current,p);if((await lstat(current)).isSymbolicLink())throw Error('Symlink reference')}
+ const st=await lstat(current);if(!st.isFile()||st.size>8*1024*1024)throw Error('Invalid visual asset');return readFile(current);
+}
+async function portFree(port){const s=createServer();await new Promise((ok,fail)=>{s.once('error',fail);s.listen(port,'127.0.0.1',ok)});await new Promise(ok=>s.close(ok))}
+async function ready(url,children){for(let i=0;i<100;i++){if(children.some(c=>c.exitCode!==null||c.signalCode!==null))throw Error('App process exited');try{const r=await fetch(url,{signal:AbortSignal.timeout(1000),redirect:'error'});await r.body?.cancel();if(r.ok)return}catch{}await delay(200)}throw Error('App did not start')}
+function stop(child){
+ if(!child.pid||child.exitCode!==null)return;
+ if(process.platform==='win32'){const k=spawn(join(process.env.SystemRoot||'C:\\Windows','System32','taskkill.exe'),['/PID',String(child.pid),'/T','/F'],{stdio:'ignore',windowsHide:true});k.on('error',()=>child.kill())}
+ else child.kill('SIGTERM')
+}
+const types={html:'text/html',css:'text/css',js:'text/javascript',json:'application/json',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',svg:'image/svg+xml',webp:'image/webp'};
+function fontRequest(url,request){return request.method()==='GET'&&url.protocol==='https:'&&((url.hostname==='fonts.googleapis.com'&&url.pathname==='/css2'&&request.resourceType()==='stylesheet')||(url.hostname==='fonts.gstatic.com'&&url.pathname.startsWith('/s/')&&request.resourceType()==='font'))}
+async function capture(browser,root,files,scenario,viewport,isReference){
+ const context=await browser.newContext({viewport,deviceScaleFactor:1,locale:'es-CL',timezoneId:'America/Santiago',colorScheme:'dark',reducedMotion:'reduce',serviceWorkers:'block'});
+ try{
+  const page=await context.newPage();page.setDefaultTimeout(5000);let failed=false;
+  page.on('requestfailed',req=>{if(['font','stylesheet','document'].includes(req.resourceType()))failed=true});
+  page.on('response',r=>{if(r.status()>=400&&['font','stylesheet','document'].includes(r.request().resourceType()))failed=true});
+  await page.clock.setFixedTime(new Date('2026-01-15T15:00:00Z'));
+  await context.route('**/*',async route=>{
+   const req=route.request(),url=new URL(req.url());
+   if(fontRequest(url,req))return route.continue();
+   if(!isReference&&(url.origin===webOrigin||url.origin===apiOrigin))return route.continue();
+   if(isReference&&url.origin===referenceOrigin&&req.method()==='GET'){
+    const path=decodeURIComponent(url.pathname).slice(1);
+    if(files.includes(path)&&prototypeReferencePath(path)){const body=await regular(root,path);return route.fulfill({body,contentType:types[path.split('.').at(-1).toLowerCase()]||'application/octet-stream'})}
+   }
+   return route.abort();
+  });
+  await context.routeWebSocket('**/*',ws=>ws.close());
+  const response=await page.goto(isReference?referenceOrigin+'/'+visualReferencePath:webOrigin+'/',{waitUntil:'load',timeout:15000});
+  if(!response?.ok())throw Error('Visual page unavailable');
+  await page.evaluate(()=>document.fonts.ready.then(()=>undefined));
+  for(const key of scenario.keys)await page.keyboard.press(key);
+  // Keep the same settling conditions for each independent browser session.
+  await page.waitForLoadState('networkidle',{timeout:10000});
+  await page.evaluate(()=>document.fonts.ready.then(()=>undefined));
+  if(failed||await page.evaluate(()=>[...document.fonts].some(f=>f.status==='error')))throw Error('Visual font or stylesheet unavailable');
+  return await page.screenshot({animations:'disabled',caret:'hide',scale:'css',timeout:10000});
+ }finally{await context.close()}
+}
+export async function compareImages(page,a,b,width,height){
+ return page.evaluate(async ({a,b,width,height})=>{
+  const decode=async s=>{const img=new Image();img.src='data:image/png;base64,'+s;await img.decode();if(img.width!==width||img.height!==height)throw Error('Screenshot dimensions mismatch');const c=document.createElement('canvas');c.width=width;c.height=height;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0);return ctx.getImageData(0,0,width,height)};
+  const x=await decode(a),y=await decode(b),c=document.createElement('canvas');c.width=width;c.height=height;const ctx=c.getContext('2d'),d=ctx.createImageData(width,height);let differentPixels=0;
+  for(let i=0;i<x.data.length;i+=4){const mismatch=x.data[i]!==y.data[i]||x.data[i+1]!==y.data[i+1]||x.data[i+2]!==y.data[i+2]||x.data[i+3]!==y.data[i+3];if(mismatch){differentPixels++;d.data.set([255,0,90,255],i)}else d.data.set([Math.round(x.data[i]*.35),Math.round(x.data[i+1]*.35),Math.round(x.data[i+2]*.35),255],i)}
+  ctx.putImageData(d,0,0);return {differentPixels,diff:c.toDataURL('image/png').split(',')[1]};
+ },{a:a.toString('base64'),b:b.toString('base64'),width,height});
+}
+async function run(input){
+ const {root,files,artifactId,visualRoot,outputRoot,npm}=input;
+ if(resolve(root)!==resolve(process.cwd())||!Array.isArray(files)||!requiresVisualGate(files)||!files.every(prototypeReferencePath)||! /^[a-f0-9-]{36}$/.test(artifactId))throw Error('Invalid host input');
+ const manifest='prototipo/visual-checks.json',scenarios=visualScenarios(files.includes(manifest)?JSON.parse((await regular(root,manifest)).toString('utf8')):null);
+ const pkg=JSON.parse(await readFile(join(root,'package.json'),'utf8'));
+ if(typeof pkg.scripts?.['dev:api']!=='string'||typeof pkg.scripts?.['dev:web']!=='string')throw Error('Visual runtime requires dev:api and dev:web');
+ const {chromium}=await import(pathToFileURL(join(visualRoot,'node_modules','playwright','index.mjs')).href);
+ // Fail before starting app if ports or browser unavailable.
+ await portFree(3001);await portFree(5174);
+ const browser=await chromium.launch({headless:true,chromiumSandbox:true}),children=[];
+ const dir=join(outputRoot,artifactId);await mkdir(outputRoot,{recursive:true});await mkdir(dir);
+ try{
+  for(const script of ['dev:api','dev:web']){const child=spawn(process.execPath,[npm,'--ignore-scripts','run',script],{cwd:root,env:process.env,shell:false,windowsHide:true,detached:false,stdio:'ignore'});child.on('error',()=>{});children.push(child)}
+  await ready(apiOrigin+'/api/health',children);await ready(webOrigin+'/',children);
+  const compare=await browser.newPage(),results=[];
+  for(const viewport of visualViewports)for(const scenario of scenarios){
+   const a=await capture(browser,root,files,scenario,viewport,true),b=await capture(browser,root,files,scenario,viewport,false);
+   const result=await compareImages(compare,a,b,viewport.width,viewport.height),prefix=scenario.id+'-'+viewport.width+'x'+viewport.height;
+   await Promise.all([writeFile(join(dir,prefix+'-reference.png'),a),writeFile(join(dir,prefix+'-actual.png'),b),writeFile(join(dir,prefix+'-diff.png'),Buffer.from(result.diff,'base64'))]);
+   results.push({scenario:scenario.id,...viewport,differentPixels:result.differentPixels,totalPixels:viewport.width*viewport.height});
+  }
+  const evidence={schema:1,artifactId,results};await writeFile(join(dir,'report.json'),JSON.stringify(evidence,null,2));return evidence;
+ }finally{await browser.close().catch(()=>{});for(const child of children)stop(child)}
+}
+if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
+ try{const chunks=[];for await(const c of process.stdin)chunks.push(c);const input=JSON.parse(Buffer.concat(chunks).toString('utf8'));console.log(JSON.stringify(await run(input)))}catch{console.error('Visual verification failed: inspect browser installation, ports, runtime and reference resources.');process.exitCode=1}
+}

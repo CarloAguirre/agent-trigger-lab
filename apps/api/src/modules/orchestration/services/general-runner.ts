@@ -6,7 +6,7 @@ import {createFileRunnerStore} from '../repositories/file-runner.store.js';
 import {randomUUID} from 'node:crypto';
 import {createVerifiedDraftPr} from '../domain/integration-pr.js';
 import {verifyRefs,verifyInitialRefs,verifyScopedCommit,selectCiRun,verifyCiJobs,verifyRepairRun} from '../domain/general-verification.js';
-import {isRepository,isSha,validPaths,matchesClaudeLocalEvidence,validExecutionProfile,executionProfileOf,prototypeSourceAuthority,type ExecutionProfile} from '@agent/contracts';
+import {isRepository,isSha,validPaths,matchesClaudeLocalEvidence,validExecutionProfile,executionProfileOf,prototypeSourceAuthority,requiresVisualGate,validVisualEvidence,type ExecutionProfile} from '@agent/contracts';
 import {verifyReviewedPlan,assertLocalCdPolicy,initialGeneralState,transitionGeneral,chooseGeneralActivity,nextGeneralInfo as nextInfo,humanResolutionPatch} from '../domain/general-state.js';
 import {workspaceView} from '@agent/contracts/workspace-view';
 import {workspaceDetails,validWorkspaceDetails} from '@agent/contracts/workspace-details';
@@ -169,6 +169,8 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
     const proof=await claudeLocal.check(scope);if(!await current(s))return;
     if(!proof){if(now()>=s.expiresAt||s.reconcileOnly){await finish(waiting,'BLOCKED',{message:'Commit conservado; evidencia local exacta no disponible. Revisión requerida.'});return}schedule(id);return}
     if(!matchesClaudeLocalEvidence(proof,scope)||proof.completedAt>s.expiresAt||proof.completedAt>now())fail('Evidencia Claude local no corresponde al commit autorizado');
+    const finalVisual=requiresVisualGate(p.context.repository.paths)&&p.plan.activities.filter(a=>a.mode==='AGENT'&&!s.history.some(h=>h.activityId===a.id&&h.conclusion==='success')).length===1;
+    if(finalVisual&&!validVisualEvidence(proof.visual))fail('Falta evidencia Pixel Perfect del SHA definitivo');
     await checkRefs(s,head);if(!await current(s))return;await checked(s);
     const entry:GeneralCiHistory={activityId:s.activityId,wbs:s.wbs,title:s.title,base:s.activityBase,commit:head,runId:null,conclusion:'success',scopeVerified:true,claudeLocal:proof};
     const done=await move(waiting,'COMPLETED',{lastCommit:head,commit:head,runId:null,conclusion:'success',history:[...s.history,entry],claudeLocal:proof,message:'Alcance, build y test locales verificados para el SHA publicado; aceptación funcional pendiente.'});

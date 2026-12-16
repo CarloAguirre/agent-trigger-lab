@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {visualScenarios} from '../scripts/visual-gate.mjs';
+import {visualScenarios,visualFailure} from '../scripts/visual-gate.mjs';
 import {visualViewports,validVisualEvidence,requiresVisualGate} from '@agent/contracts';
 test('visual scenarios are bounded declarative keyboard inputs and initial is mandatory',()=>{
  assert.deepEqual(visualScenarios(null),[{id:'initial',keys:[]}]);
@@ -10,6 +10,11 @@ test('visual scenarios are bounded declarative keyboard inputs and initial is ma
  assert.equal(requiresVisualGate(['src/app.ts']),false);
  assert.equal(requiresVisualGate(undefined),false);
  assert.equal(requiresVisualGate(null),false);
+});
+test('visual diagnostics distinguish runtime stage and never expose arbitrary errors',()=>{
+ assert.equal(visualFailure('port-3001',Object.assign(new Error('arbitrary path'),{code:'EADDRINUSE'})),'VISUAL_ERROR port-3001 | Port already in use');
+ assert.equal(visualFailure('reference',Error('Visual font or stylesheet unavailable')),'VISUAL_ERROR reference | Visual font or stylesheet unavailable');
+ assert.equal(visualFailure('malicious stage',Error('secret token')),'VISUAL_ERROR input | Unexpected browser or runtime error');
 });
 test('strict visual evidence requires all three viewports with zero differing pixels',()=>{
  const proof={schema:1,artifactId:'12345678-1234-1234-1234-123456789abc',results:visualViewports.map(v=>({scenario:'initial',...v,differentPixels:0,totalPixels:v.width*v.height}))};

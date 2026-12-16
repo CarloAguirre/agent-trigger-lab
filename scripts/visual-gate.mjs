@@ -6,6 +6,15 @@ import {pathToFileURL} from 'node:url';
 import {createServer} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
 import {requiresVisualGate,visualReferencePath,visualViewports,prototypeReferencePath} from '@agent/contracts';
+// Expose only fixed stages and controlled error categories, never raw app
+// logs or arbitrary URLs. stderr is separate from the JSON evidence.
+const knownVisualErrors=new Set(['Invalid host input','Invalid visual scenarios','Symlink reference','Invalid visual asset','Visual runtime requires dev:api and dev:web','App process exited','App did not start','Visual page unavailable','Visual font or stylesheet unavailable','Screenshot dimensions mismatch','npm CLI unavailable']);
+const stages=/^(?:input|manifest|runtime|npm-cli|playwright-import|port-3001|port-5174|chromium|artifacts|start-api|start-web|ready-api|ready-web|reference|actual|compare|write-report)$/;
+export function visualFailure(stage,error){
+ const code=error?.code;
+ const reason=knownVisualErrors.has(error?.message)?error.message:code==='EADDRINUSE'?'Port already in use':code==='ENOENT'?'File not found':code==='ERR_MODULE_NOT_FOUND'?'Module not found':code==='EACCES'||code==='EPERM'?'Permission denied':error?.name==='TimeoutError'?'Timeout':'Unexpected browser or runtime error';
+ return 'VISUAL_ERROR '+(stages.test(stage)?stage:'input')+' | '+reason;
+}
 const referenceOrigin='http://acc-reference.invalid',webOrigin='http://127.0.0.1:5174',apiOrigin='http://127.0.0.1:3001';
 export function visualScenarios(config){
  if(config===null)return [{id:'initial',keys:[]}];
@@ -67,30 +76,44 @@ export async function compareImages(page,a,b,width,height){
   ctx.putImageData(d,0,0);return {differentPixels,diff:c.toDataURL('image/png').split(',')[1]};
  },{a:a.toString('base64'),b:b.toString('base64'),width,height});
 }
-async function run(input){
+async function run(input,setStage=()=>{}){
+ setStage('input');
  const {root,files,artifactId,visualRoot,outputRoot,npm}=input;
  if(resolve(root)!==resolve(process.cwd())||!Array.isArray(files)||!requiresVisualGate(files)||!files.every(prototypeReferencePath)||! /^[a-f0-9-]{36}$/.test(artifactId))throw Error('Invalid host input');
+ setStage('manifest');
  const manifest='prototipo/visual-checks.json',scenarios=visualScenarios(files.includes(manifest)?JSON.parse((await regular(root,manifest)).toString('utf8')):null);
+ setStage('runtime');
  const pkg=JSON.parse(await readFile(join(root,'package.json'),'utf8'));
  if(typeof pkg.scripts?.['dev:api']!=='string'||typeof pkg.scripts?.['dev:web']!=='string')throw Error('Visual runtime requires dev:api and dev:web');
+ setStage('npm-cli');
+ if(typeof npm!=='string'||!(await lstat(npm).catch(()=>null))?.isFile())throw Error('npm CLI unavailable');
+ setStage('playwright-import');
  const {chromium}=await import(pathToFileURL(join(visualRoot,'node_modules','playwright','index.mjs')).href);
  // Fail before starting app if ports or browser unavailable.
- await portFree(3001);await portFree(5174);
- const browser=await chromium.launch({headless:true,chromiumSandbox:true}),children=[];
- const dir=join(outputRoot,artifactId);await mkdir(outputRoot,{recursive:true});await mkdir(dir);
+ setStage('port-3001');await portFree(3001);setStage('port-5174');await portFree(5174);
+ setStage('artifacts');const dir=join(outputRoot,artifactId);await mkdir(outputRoot,{recursive:true});await mkdir(dir);
+ setStage('chromium');const browser=await chromium.launch({headless:true,chromiumSandbox:true}),children=[];
  try{
-  for(const script of ['dev:api','dev:web']){const child=spawn(process.execPath,[npm,'--ignore-scripts','run',script],{cwd:root,env:process.env,shell:false,windowsHide:true,detached:false,stdio:'ignore'});child.on('error',()=>{});children.push(child)}
-  await ready(apiOrigin+'/api/health',children);await ready(webOrigin+'/',children);
+  // Start sequentially: both npm scripts can compile the shared contracts.
+  // Starting together can race on the same TypeScript output.
+  for(const [script,label,url] of [['dev:api','api',apiOrigin+'/api/health'],['dev:web','web',webOrigin+'/']]){
+   setStage('start-'+label);
+   const child=spawn(process.execPath,[npm,'--ignore-scripts','run',script],{cwd:root,env:process.env,shell:false,windowsHide:true,detached:false,stdio:'ignore'});
+   child.on('error',()=>{});children.push(child);
+   setStage('ready-'+label);await ready(url,children);
+  }
   const compare=await browser.newPage(),results=[];
   for(const viewport of visualViewports)for(const scenario of scenarios){
-   const a=await capture(browser,root,files,scenario,viewport,true),b=await capture(browser,root,files,scenario,viewport,false);
-   const result=await compareImages(compare,a,b,viewport.width,viewport.height),prefix=scenario.id+'-'+viewport.width+'x'+viewport.height;
+   setStage('reference');const a=await capture(browser,root,files,scenario,viewport,true);
+   setStage('actual');const b=await capture(browser,root,files,scenario,viewport,false);
+   setStage('compare');const result=await compareImages(compare,a,b,viewport.width,viewport.height),prefix=scenario.id+'-'+viewport.width+'x'+viewport.height;
    await Promise.all([writeFile(join(dir,prefix+'-reference.png'),a),writeFile(join(dir,prefix+'-actual.png'),b),writeFile(join(dir,prefix+'-diff.png'),Buffer.from(result.diff,'base64'))]);
    results.push({scenario:scenario.id,...viewport,differentPixels:result.differentPixels,totalPixels:viewport.width*viewport.height});
   }
-  const evidence={schema:1,artifactId,results};await writeFile(join(dir,'report.json'),JSON.stringify(evidence,null,2));return evidence;
+  setStage('write-report');const evidence={schema:1,artifactId,results};await writeFile(join(dir,'report.json'),JSON.stringify(evidence,null,2));return evidence;
  }finally{await browser.close().catch(()=>{});for(const child of children)stop(child)}
 }
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
- try{const chunks=[];for await(const c of process.stdin)chunks.push(c);const input=JSON.parse(Buffer.concat(chunks).toString('utf8'));console.log(JSON.stringify(await run(input)))}catch{console.error('Visual verification failed: inspect browser installation, ports, runtime and reference resources.');process.exitCode=1}
+ let stage='input';
+ try{const chunks=[];for await(const c of process.stdin)chunks.push(c);const input=JSON.parse(Buffer.concat(chunks).toString('utf8').replace(/^\uFEFF/,''));console.log(JSON.stringify(await run(input,value=>{stage=value})))}catch(error){console.error(visualFailure(stage,error));process.exitCode=1}
 }

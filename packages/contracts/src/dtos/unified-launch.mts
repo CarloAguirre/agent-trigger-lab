@@ -28,7 +28,7 @@ export interface UnifiedLaunchDecision {
 }
 
 export type UnifiedLaunchPhase='WAITING_LINK'|'LINKED'|'PLAN_VALIDATED'|'RUNNING'|'PAUSED'|'STOPPED'|'EXPIRED';
-export interface ExecutionProfile {agent:'DESKTOP'|'CLAUDE';localCd:boolean;integrationPr:boolean}
+export interface ExecutionProfile {agent:'DESKTOP'|'CLAUDE';localCd:boolean;integrationPr:boolean;maxAgents?:number}
 export interface UnifiedLaunchStatus {
  profile?:ExecutionProfile;
  launchId:string;

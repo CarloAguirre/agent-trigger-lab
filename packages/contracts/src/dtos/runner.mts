@@ -59,6 +59,7 @@ export interface GeneralRunnerState extends RunnerState {
  integrationPrRequired?:true;
  integrationPr?:import('./integration-pr.mjs').IntegrationPrEvidence;
  claudeLocalRequired?:true;
+ maxAgents?:number;
  claudeLocal?:import('./claude-local.mjs').ClaudeLocalEvidence|null;
  localCdRequired?:true;
  localCd?:import('./local-cd.mjs').LocalCdEvidence|null;

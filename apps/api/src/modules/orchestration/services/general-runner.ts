@@ -208,7 +208,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
    if(profile&&(!projectProfiles||!validExecutionProfile(profile)||profile.agent==='CLAUDE'&&!claudeLocal||profile.localCd&&!localCd||profile.integrationPr&&!integrationPr))fail('Perfil no disponible');
    if(projectProfiles&&!old&&!profile)fail('Perfil requerido para nuevo proyecto');
    if(old&&profile&&!isDeepStrictEqual(executionProfileOf(old),profile))fail('Perfil del proyecto inmutable');
-   const selected=old?executionProfileOf(old):profile??{agent:claudeLocal?'CLAUDE':'DESKTOP',localCd:!!localCd,integrationPr:!!integrationPr};
+   const selected:ExecutionProfile=old?executionProfileOf(old):profile??{agent:claudeLocal?'CLAUDE':'DESKTOP',localCd:!!localCd,integrationPr:!!integrationPr};
    const p=await check(project,config,old),g=config.github;if(!g)fail('Configuración GitHub inválida');
    if(old){const session=await sessionStatus(id);if(session.busy)fail('Existe otra sesión MCP activa');if(!await revoke(id))fail('No se confirmó revocación MCP');requireAllowed(id);await bridge({action:'session-reset',projectId:id});const n=await choose(old,p);if(n.phase!=='NEXT_READY')return {runner:await move(old,n.phase,{next:nextInfo(n),message:n.message})};return await prepare(old,n)}
    const status=await sessionStatus(id);if(status.busy||status.phase==='ACTIVE')fail('Existe otra sesión MCP activa');
@@ -216,7 +216,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
    if(g.branch===branch)fail('La rama de trabajo coincide con la base');
    const [base,workflow]=await Promise.all([api(g.repository,'branches/'+encodeURIComponent(g.branch)),api(g.repository,'actions/workflows/'+g.workflow.id)]);
    verifyInitialRefs({base:g.baseSha,workflowPath:g.workflow.path},base,workflow);
-   let s=await save(null,{...initialGeneralState(project,g,p.plan.proposalHash,randomUUID(),now),...(selected.localCd?{localCdRequired:true as const}:{}),...(selected.agent==='CLAUDE'?{claudeLocalRequired:true as const}:{}),...(selected.integrationPr?{integrationPrRequired:true as const}:{})});
+   let s=await save(null,{...initialGeneralState(project,g,p.plan.proposalHash,randomUUID(),now),...(selected.localCd?{localCdRequired:true as const}:{}),...(selected.agent==='CLAUDE'?{claudeLocalRequired:true as const}:{}),...(selected.integrationPr?{integrationPrRequired:true as const}:{}),...(selected.maxAgents?{maxAgents:selected.maxAgents}:{})});
    requireAllowed(id);live.set(id,s.executionId);
    try{
     const r=await gh(['api','repos/'+g.repository+'/git/refs','--method','POST','-f','ref=refs/heads/'+branch,'-f','sha='+g.baseSha]);

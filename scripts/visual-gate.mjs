@@ -8,7 +8,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {requiresVisualGate,visualReferencePath,visualViewports,prototypeReferencePath} from '@agent/contracts';
 // Expose only fixed stages and controlled error categories, never raw app
 // logs or arbitrary URLs. stderr is separate from the JSON evidence.
-const knownVisualErrors=new Set(['Invalid host input','Invalid visual scenarios','Symlink reference','Invalid visual asset','Visual runtime requires dev:api and dev:web','App process exited','App did not start','Visual page unavailable','Visual font or stylesheet unavailable','Screenshot dimensions mismatch','npm CLI unavailable']);
+const knownVisualErrors=new Set(['Invalid host input','Invalid visual scenarios','Symlink reference','Invalid visual asset','Visual runtime requires dev:api and dev:web','App process exited','App did not start','Visual page unavailable','Visual font or stylesheet unavailable','Screenshot dimensions mismatch','npm CLI unavailable','Visual state did not stabilize']);
 const stages=/^(?:input|manifest|runtime|npm-cli|playwright-import|port-3001|port-5174|chromium|artifacts|start-api|start-web|ready-api|ready-web|reference|actual|compare|write-report)$/;
 export function visualFailure(stage,error){
  const code=error?.code;
@@ -39,10 +39,41 @@ function stop(child){
 }
 const types={html:'text/html',css:'text/css',js:'text/javascript',json:'application/json',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',svg:'image/svg+xml',webp:'image/webp'};
 function fontRequest(url,request){return request.method()==='GET'&&url.protocol==='https:'&&((url.hostname==='fonts.googleapis.com'&&url.pathname==='/css2'&&request.resourceType()==='stylesheet')||(url.hostname==='fonts.gstatic.com'&&url.pathname.startsWith('/s/')&&request.resourceType()==='font'))}
+// A completed navigation's networkidle is not a post-interaction barrier.
+ // Track actual requests and require a quiet period after the last key and
+ // last request event, then verify the page against itself, never against the
+ // other page. This is a steady-state oracle, not a tolerance or best-of-N.
+export function visualActivity(page,now=Date.now){
+ const pending=new Set();let last=now(),revision=0;
+ const mark=()=>{last=now();revision++};
+ page.on('request',req=>{pending.add(req);mark()});
+ const finish=req=>{if(pending.delete(req))mark()};
+ page.on('requestfinished',finish);page.on('requestfailed',finish);
+ return {mark,revision:()=>revision,quiet:ms=>pending.size===0&&now()-last>=ms};
+}
+export async function stableVisualCapture(page,activity,{now=Date.now,wait=delay}={}){
+ const until=now()+15000;
+ const screenshot=()=>page.screenshot({animations:'disabled',caret:'hide',scale:'css',timeout:10000});
+ const frames=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+ while(now()<until){
+  if(!activity.quiet(750)){await wait(50);continue}
+  const revision=activity.revision();
+  await page.evaluate(()=>document.fonts.ready.then(()=>undefined));
+  await frames();
+  if(!activity.quiet(750)||activity.revision()!==revision)continue;
+  const first=await screenshot();await wait(150);await frames();
+  const second=await screenshot();
+  if(now()<until&&activity.quiet(750)&&activity.revision()===revision&&first.equals(second))return second;
+  // Restart the settling window after instability; never select a capture
+  // because it happens to match the reference.
+  activity.mark();
+ }
+ throw Error('Visual state did not stabilize');
+}
 async function capture(browser,root,files,scenario,viewport,isReference){
  const context=await browser.newContext({viewport,deviceScaleFactor:1,locale:'es-CL',timezoneId:'America/Santiago',colorScheme:'dark',reducedMotion:'reduce',serviceWorkers:'block'});
  try{
-  const page=await context.newPage();page.setDefaultTimeout(5000);let failed=false;
+  const page=await context.newPage();page.setDefaultTimeout(5000);let failed=false;const activity=visualActivity(page);
   page.on('requestfailed',req=>{if(['font','stylesheet','document'].includes(req.resourceType()))failed=true});
   page.on('response',r=>{if(r.status()>=400&&['font','stylesheet','document'].includes(r.request().resourceType()))failed=true});
   await page.clock.setFixedTime(new Date('2026-01-15T15:00:00Z'));
@@ -61,11 +92,12 @@ async function capture(browser,root,files,scenario,viewport,isReference){
   if(!response?.ok())throw Error('Visual page unavailable');
   await page.evaluate(()=>document.fonts.ready.then(()=>undefined));
   for(const key of scenario.keys)await page.keyboard.press(key);
-  // Keep the same settling conditions for each independent browser session.
-  await page.waitForLoadState('networkidle',{timeout:10000});
-  await page.evaluate(()=>document.fonts.ready.then(()=>undefined));
+  // Each manifest scenario describes the settled result, not a transient
+  // key flash. The same rules apply to reference and implementation.
+  activity.mark();
+  const image=await stableVisualCapture(page,activity);
   if(failed||await page.evaluate(()=>[...document.fonts].some(f=>f.status==='error')))throw Error('Visual font or stylesheet unavailable');
-  return await page.screenshot({animations:'disabled',caret:'hide',scale:'css',timeout:10000});
+  return image;
  }finally{await context.close()}
 }
 export async function compareImages(page,a,b,width,height){

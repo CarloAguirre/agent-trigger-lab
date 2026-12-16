@@ -4,8 +4,9 @@ import {join,dirname,resolve} from 'node:path';
 import {tmpdir,homedir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {isRepository,isSha,isBranch,validPaths,unifiedId,unifiedSecret,withinUnifiedScope,requiresVisualGate,validVisualEvidence,type VisualEvidence,type UnifiedPlanningContext,type ClaudeLocalEvidence,type ClaudeTdd} from '@agent/contracts';
-import {validatePlan,planningSourceAuthority} from '@agent/contracts/planning';
+import {isRepository,isSha,isBranch,validPaths,unifiedId,unifiedSecret,requiresVisualGate,validVisualEvidence,type VisualEvidence,type UnifiedPlanningContext,type ClaudeLocalEvidence,type ClaudeTdd} from '@agent/contracts';
+import {planningSourceAuthority} from '@agent/contracts/planning';
+import {prevalidateClaudePlan,planningContractInstruction,planningRejectionReason} from './plan-prevalidation.mjs';
 import {record} from '../../shared/security/tickets.mjs';
 import type {ProgressSink} from './progress.mjs';
 import {createClaudeCli} from './cli.mjs';
@@ -98,11 +99,15 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
  async function plan(input:UnifiedPlanningContext,signal:AbortSignal,deadline:number,emit:ProgressSink=()=>{}){
   const r=input.context.repository;
   return candidate(r.name,r.branch,r.sha,deadline,signal,false,async c=>{
-   const proposal=await c.claude({cwd:c.directory,paths:[],planning:true,signal,deadline,emit,prompt:'Planifica todas las actividades originales de la EDT. Solo AGENT declara rutas exactas dentro de scope; EXTERNAL conserva aceptación humana. Incluye archivos de pruebas pertinentes en la misma actividad, no nuevas tareas de testing. Usa los IDs de principios auditados existentes. Analiza el repositorio local sin escribir. Devuelve exclusivamente la propuesta JSON requerida. dependencies contiene IDs de actividades; blockers solo impedimentos concretos no resueltos que necesitan intervención externa; usa [] cuando no existen. Los permisos de build/test, Git y CI del controlador ya forman parte del flujo autorizado, no son blockers hipotéticos. '+planningSourceAuthority+'\n'+JSON.stringify(input)});
+   const proposal=await c.claude({cwd:c.directory,paths:[],planning:true,signal,deadline,emit,prompt:'Planifica todas las actividades originales de la EDT. Solo AGENT declara rutas exactas dentro de scope; EXTERNAL conserva aceptación humana. Incluye archivos de pruebas pertinentes en la misma actividad, no nuevas tareas de testing. Usa los IDs de principios auditados existentes. Analiza el repositorio local sin escribir. Devuelve exclusivamente la propuesta JSON requerida. dependencies contiene IDs de actividades; blockers solo impedimentos concretos no resueltos que necesitan intervención externa; usa [] cuando no existen. Los permisos de build/test, Git y CI del controlador ya forman parte del flujo autorizado, no son blockers hipotéticos. '+planningSourceAuthority+'\n'+planningContractInstruction+'\n'+JSON.stringify(input)});
    if(await c.git(['rev-parse','HEAD'],c.directory)!==r.sha||await c.git(['status','--porcelain=v1','--untracked-files=all'],c.directory))throw Error('Planning changed repository');
-   const checked=validatePlan(input.context,proposal);
-   const agents=checked.activities.filter(a=>a.mode==='AGENT');
-   if(agents.length>input.scope.maxAgentActivities||agents.some(a=>!('paths' in a)||!a.paths.every(p=>withinUnifiedScope(input.scope,p))))throw Error('Claude plan outside ACC scope');
+   emit('[ACC] Prevalidando propuesta contra EDT, Pstack y alcance autorizado');
+   try{prevalidateClaudePlan(input,proposal)}catch(error){
+    const reason=planningRejectionReason(error);
+    if(reason)emit('[ACC] Prevalidación rechazada · '+reason);
+    throw error;
+   }
+   emit('[ACC] Prevalidación local aprobada');
    return proposal;
   });
  }

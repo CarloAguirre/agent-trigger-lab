@@ -7,6 +7,7 @@ import type {createActivityBridge} from '../execution/activity-bridge.mjs';
 import {exact,record} from '../../shared/security/tickets.mjs';
 import {createClaudeProgress,type ProgressSink} from './progress.mjs';
 import {validClaudeActivity,type ClaudeWorker} from './worker.mjs';
+import {planningRejectionReason} from './plan-prevalidation.mjs';
 
 type Bridge=ReturnType<typeof createActivityBridge>;
 type Log=(message:string)=>void;
@@ -44,7 +45,7 @@ export function createClaudeCoordinator(client:UnifiedLinkClient,activity:Bridge
    if(binding.phase==='LINKED'){
     stage='planning';log('Claude Code: planning scoped EDT with Pstack.');
     emit('[ACC] Planificando EDT con Pstack');const proposal=await selectedWorker.plan(snapshot,signal,binding.expiresAt,emit);
-    const plan=validatePlan(snapshot.context,proposal);
+    stage='prevalidation';const plan=validatePlan(snapshot.context,proposal);
     await verify();
     stage='submit plan';const validated=await client.submit(launchId,session,proposal);
     if(!validUnifiedStatus(validated)||validated.launchId!==launchId||validated.projectId!==binding.projectId||validated.expiresAt!==binding.expiresAt||validated.phase!=='PLAN_VALIDATED'||validated.proposalHash!==plan.proposalHash)throw Error('Plan not confirmed');
@@ -89,7 +90,7 @@ export function createClaudeCoordinator(client:UnifiedLinkClient,activity:Bridge
   }catch(e){
    // Do not print arbitrary model output, command stderr, or authorization tokens.
    const known=['Local workspace contains uncommitted changes; preserve them before Play','Local HEAD does not match authorized SHA; synchronize before Play','GitHub origin differs from ACC','Authorized SHA changed','Local integration branch has diverged; preserve local commits','Claude local validation requires npm build/test scripts','Install failed','Baseline build or tests are failing; no unverified repair','Local build/test failed after bounded repair attempts; no push','Claude execution not confirmed or permissions denied','Claude Code returned a nonzero exit code; check authentication and permissions','Executable not found: claude','Executable not found: git','Executable not found: node','npm CLI not found alongside Node','Command cancelled, expired or exceeded output limit','Change outside exact activity scope','Execution session revoked','Launch no longer authorized','Launch stopped or expired','Planning changed repository','Native executable failed to start','Claude specialist review failed; no writes authorized','Read-only team changed repository','Invalid agent capacity','Visual gate unavailable; inspect Playwright, ports, fonts and runtime','Visual gate activity order unavailable','Visual gate returned invalid evidence','Pixel Perfect failed on committed SHA; no push','Local build/test or Pixel Perfect failed after bounded repair attempts; no push'];
-   const message=e instanceof Error&&known.includes(e.message)?e.message:'Unconfirmed operation; inspect local configuration and runner state.';
+   const message=planningRejectionReason(e)??(e instanceof Error&&known.includes(e.message)?e.message:'Unconfirmed operation; inspect local configuration and runner state.');
    log('Claude Code: stopped at '+stage+' · '+message);currentEmit('[ACC] Detenido en '+stage+' · '+message);
   }finally{
    finished=true;if(monitor)clearInterval(monitor);

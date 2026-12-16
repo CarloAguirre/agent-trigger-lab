@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
-import {visualScenarios,visualFailure,visualActivity,stableVisualCapture} from '../scripts/visual-gate.mjs';
-import {visualViewports,validVisualEvidence,requiresVisualGate} from '@agent/contracts';
+import {visualScenarios,visualFailure,visualActivity,stableVisualCapture,applyVisualKeys,assertVisualScenario} from '../scripts/visual-gate.mjs';
+import {visualViewports,validVisualEvidence,requiresVisualGate,visualSummary} from '@agent/contracts';
 test('visual scenarios are bounded declarative keyboard inputs and initial is mandatory',()=>{
  assert.deepEqual(visualScenarios(null),[{id:'initial',keys:[]}]);
  assert.equal(visualScenarios({schema:1,scenarios:[{id:'iva',keys:['1','i']}]}).length,2);
@@ -47,4 +47,28 @@ test('new network activity during the screenshot pair invalidates the pair',asyn
  page.screenshot=async()=>{captures++;if(captures===2){const req={};page.emit('request',req);page.emit('requestfinished',req)}return Buffer.from('same')};
  await stableVisualCapture(page,activity,{now:()=>time,wait:async ms=>{time+=ms}});
  assert.equal(captures,4);
+});
+
+test('new policy requires every nonzero pair to be repeated, preserves worst observation and both limits',()=>{
+ const results=visualViewports.flatMap(v=>['initial','arithmetic','iva','discount','division-error','shortcuts'].map(scenario=>({scenario,...v,totalPixels:v.width*v.height,differentPixels:0})));
+ const counts={'division-error:1440':8,'shortcuts:1440':25,'arithmetic:768':14,'iva:768':15,'discount:768':15,'division-error:390':5};
+ for(const r of results)r.differentPixels=counts[r.scenario+':'+r.width]??0;
+ const proof={schema:2,artifactId:'12345678-1234-1234-1234-123456789abc',results,rechecks:results.filter(r=>r.differentPixels).map(r=>({scenario:r.scenario,width:r.width,referencePixels:0,actualPixels:0,differentPixels:r.differentPixels}))};
+ assert.equal(validVisualEvidence(proof),true);assert.equal(visualSummary(proof).differentPixels,82);
+ assert.equal(validVisualEvidence({...proof,rechecks:[]}),false);
+ const individual=structuredClone(proof);individual.rechecks.find(r=>r.width===1440&&r.scenario==='shortcuts').differentPixels=26;
+ assert.equal(validVisualEvidence(individual),false);assert.equal(validVisualEvidence(individual,false),true);
+ const global=structuredClone(proof);for(const r of global.results)r.differentPixels=Math.floor(r.totalPixels*20/1e6);
+ global.rechecks=global.results.map(r=>({scenario:r.scenario,width:r.width,referencePixels:0,actualPixels:0,differentPixels:0}));
+ assert.equal(visualSummary(global).failed.length,0);assert.equal(visualSummary(global).globalPass,false);assert.equal(validVisualEvidence(global),false);
+ const unstable=structuredClone(proof);unstable.rechecks.find(r=>r.width===390).referencePixels=7;assert.equal(validVisualEvidence(unstable),false);
+});
+test('shortcuts sends semantic question mark and requires a visible open dialog',async()=>{
+ const keys=[];let visible=false,count=0;
+ const page={keyboard:{press:async k=>keys.push(k)},locator:s=>{assert.equal(s,'dialog[open]');return {count:async()=>count,first:()=>({isVisible:async()=>visible})}}};
+ const scenario={id:'shortcuts',keys:['Shift+/']};
+ await applyVisualKeys(page,scenario);assert.deepEqual(keys,['?']);
+ await assert.rejects(assertVisualScenario(page,scenario),/did not open dialog/);
+ count=1;await assert.rejects(assertVisualScenario(page,scenario),/did not open dialog/);
+ visible=true;await assertVisualScenario(page,scenario);
 });

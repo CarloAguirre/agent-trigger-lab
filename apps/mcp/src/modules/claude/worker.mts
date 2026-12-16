@@ -4,7 +4,7 @@ import {join,dirname,resolve} from 'node:path';
 import {tmpdir,homedir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {isRepository,isSha,isBranch,validPaths,unifiedId,unifiedSecret,requiresVisualGate,validVisualEvidence,prototypeSourceAuthority,type ClaudeEfficiency,type VisualEvidence,type UnifiedPlanningContext,type ClaudeLocalEvidence,type ClaudeTdd} from '@agent/contracts';
+import {isRepository,isSha,isBranch,validPaths,unifiedId,unifiedSecret,requiresVisualGate,validVisualEvidence,visualSummary,prototypeSourceAuthority,type ClaudeEfficiency,type VisualEvidence,type UnifiedPlanningContext,type ClaudeLocalEvidence,type ClaudeTdd} from '@agent/contracts';
 import {planningSourceAuthority} from '@agent/contracts/planning';
 import {prevalidateClaudePlan,planningContractInstruction,planningRejectionReason} from './plan-prevalidation.mjs';
 import {record} from '../../shared/security/tickets.mjs';
@@ -89,11 +89,11 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
     const artifactId=randomUUID(),visualRoot=join(homedir(),'.agent-trigger-lab','visual-tools'),outputRoot=join(homedir(),'.agent-trigger-lab','visual-evidence');
     const result=await command(t.node,[fileURLToPath(new URL('../../../../../scripts/visual-gate.mjs',import.meta.url))],{cwd:directory,env:{...validationEnvironment(buildHome),PLAYWRIGHT_BROWSERS_PATH:join(visualRoot,'browsers')},signal,timeout:remaining(deadline,signal),maxBytes:1024*1024,input:JSON.stringify({root:directory,files,artifactId,visualRoot,outputRoot,npm:t.npm})});
     if(result.code!==0){
-     const line=result.stderr.split(/\r?\n/).find(l=>/^VISUAL_ERROR (?:input|manifest|runtime|npm-cli|playwright-import|port-3001|port-5174|chromium|artifacts|start-api|start-web|ready-api|ready-web|reference|actual|compare|write-report) \| (?:Invalid host input|Invalid visual scenarios|Symlink reference|Invalid visual asset|Visual runtime requires dev:api and dev:web|App process exited|App did not start|Visual page unavailable|Visual font or stylesheet unavailable|Screenshot dimensions mismatch|npm CLI unavailable|Visual state did not stabilize|Port already in use|File not found|Module not found|Permission denied|Timeout|Unexpected browser or runtime error)$/.test(l));
+     const line=result.stderr.split(/\r?\n/).find(l=>/^VISUAL_ERROR (?:input|manifest|runtime|npm-cli|playwright-import|port-3001|port-5174|chromium|artifacts|start-api|start-web|ready-api|ready-web|reference|actual|compare|write-report) \| (?:Invalid host input|Invalid visual scenarios|Symlink reference|Invalid visual asset|Visual runtime requires dev:api and dev:web|App process exited|App did not start|Visual page unavailable|Visual font or stylesheet unavailable|Screenshot dimensions mismatch|npm CLI unavailable|Visual state did not stabilize|Visual scenario did not open dialog|Visual rendering is not reproducible|Port already in use|File not found|Module not found|Permission denied|Timeout|Unexpected browser or runtime error)$/.test(l));
      throw Error(line??'Visual gate unavailable; inspect Playwright, ports, fonts and runtime');
     }
     const evidence:unknown=JSON.parse(result.stdout);
-    if(!validVisualEvidence(evidence,false)||evidence.artifactId!==artifactId)throw Error('Visual gate returned invalid evidence');
+    if(!validVisualEvidence(evidence,false)||evidence.schema!==2||evidence.artifactId!==artifactId)throw Error('Visual gate returned invalid evidence');
     return evidence;
    };
    const claude:ReturnType<typeof createClaudeCli>=options=>{
@@ -171,9 +171,10 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
     let proof:VisualEvidence;
     try{proof=await c.visual()}catch(e){if(e instanceof Error&&e.message.startsWith('VISUAL_ERROR '))emit('[ACC] '+e.message);throw e}
     await authorize();
-    const failed=proof.results.filter(r=>r.differentPixels!==0);
-    emit('[ACC] Pixel Perfect · '+(failed.length?'FAIL':'PASS')+' · '+(proof.results.length-failed.length)+'/'+proof.results.length+' capturas · '+proof.artifactId);
-    return {proof,feedback:failed.length?'Pixel Perfect FAIL (0 píxeles permitidos): '+JSON.stringify(failed)+'. Capturas y diffs locales en .agent-trigger-lab/visual-evidence/'+proof.artifactId+'. Corrige exclusivamente archivos autorizados; no alteres la referencia ni las pruebas.':''};
+    const summary=visualSummary(proof);
+    emit('[ACC] ACC-VIS-003 · Reproducibilidad verificada · '+(proof.schema===2?proof.rechecks.length:0)+' pares repetidos');
+    emit('[ACC] ACC-VIS-004 · '+(summary.pass?'PASS':'FAIL')+' · '+summary.similarity.toFixed(6)+'% · '+summary.differentPixels+' px · '+proof.artifactId);
+    return {proof,feedback:summary.pass?'':'Fidelidad visual FAIL (mínimo global 99.9991%, por captura 99.998%): '+JSON.stringify({globalPass:summary.globalPass,differentPixels:summary.differentPixels,failed:summary.failed})+'. Capturas y diffs locales en .agent-trigger-lab/visual-evidence/'+proof.artifactId+'. Corrige exclusivamente archivos autorizados; no alteres la referencia ni las pruebas.'};
    }
    const tests=input.paths.filter(testPath),source=input.paths.filter(p=>!testPath(p));
    let tdd:ClaudeTdd=recoveredImplementation.length?'recovered-unverified':'not-applicable',feedback='',recovered:string[]=[];

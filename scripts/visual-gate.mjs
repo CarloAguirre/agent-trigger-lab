@@ -5,10 +5,10 @@ import {join,resolve,dirname} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createServer} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
-import {requiresVisualGate,visualReferencePath,visualViewports,prototypeReferencePath} from '@agent/contracts';
+import {requiresVisualGate,visualReferencePath,visualViewports,prototypeReferencePath,visualSummary} from '@agent/contracts';
 // Expose only fixed stages and controlled error categories, never raw app
 // logs or arbitrary URLs. stderr is separate from the JSON evidence.
-const knownVisualErrors=new Set(['Invalid host input','Invalid visual scenarios','Symlink reference','Invalid visual asset','Visual runtime requires dev:api and dev:web','App process exited','App did not start','Visual page unavailable','Visual font or stylesheet unavailable','Screenshot dimensions mismatch','npm CLI unavailable','Visual state did not stabilize']);
+const knownVisualErrors=new Set(['Invalid host input','Invalid visual scenarios','Symlink reference','Invalid visual asset','Visual runtime requires dev:api and dev:web','App process exited','App did not start','Visual page unavailable','Visual font or stylesheet unavailable','Screenshot dimensions mismatch','npm CLI unavailable','Visual state did not stabilize','Visual scenario did not open dialog','Visual rendering is not reproducible']);
 const stages=/^(?:input|manifest|runtime|npm-cli|playwright-import|port-3001|port-5174|chromium|artifacts|start-api|start-web|ready-api|ready-web|reference|actual|compare|write-report)$/;
 export function visualFailure(stage,error){
  const code=error?.code;
@@ -70,6 +70,19 @@ export async function stableVisualCapture(page,activity,{now=Date.now,wait=delay
  }
  throw Error('Visual state did not stabilize');
 }
+export async function applyVisualKeys(page,scenario){
+ // Playwright's physical Shift+/ mapping is layout-dependent. Send the
+ // semantic key expected by the prototype keydown handler.
+ for(const key of scenario.keys)await page.keyboard.press(key==='Shift+/'?'?':key);
+}
+export async function assertVisualScenario(page,scenario){
+ // The existing shortcuts scenario specifically requires an open dialog.
+ // Do not accept two identical screenshots of the wrong interaction state.
+ if(scenario.id==='shortcuts'){
+  const dialog=page.locator('dialog[open]');
+  if(await dialog.count()!==1||!await dialog.first().isVisible())throw Error('Visual scenario did not open dialog');
+ }
+}
 async function capture(browser,root,files,scenario,viewport,isReference){
  const context=await browser.newContext({viewport,deviceScaleFactor:1,locale:'es-CL',timezoneId:'America/Santiago',colorScheme:'dark',reducedMotion:'reduce',serviceWorkers:'block'});
  try{
@@ -91,11 +104,12 @@ async function capture(browser,root,files,scenario,viewport,isReference){
   const response=await page.goto(isReference?referenceOrigin+'/'+visualReferencePath:webOrigin+'/',{waitUntil:'load',timeout:15000});
   if(!response?.ok())throw Error('Visual page unavailable');
   await page.evaluate(()=>document.fonts.ready.then(()=>undefined));
-  for(const key of scenario.keys)await page.keyboard.press(key);
+  await applyVisualKeys(page,scenario);
   // Each manifest scenario describes the settled result, not a transient
   // key flash. The same rules apply to reference and implementation.
   activity.mark();
   const image=await stableVisualCapture(page,activity);
+  await assertVisualScenario(page,scenario);
   if(failed||await page.evaluate(()=>[...document.fonts].some(f=>f.status==='error')))throw Error('Visual font or stylesheet unavailable');
   return image;
  }finally{await context.close()}
@@ -134,15 +148,26 @@ async function run(input,setStage=()=>{}){
    child.on('error',()=>{});children.push(child);
    setStage('ready-'+label);await ready(url,children);
   }
-  const compare=await browser.newPage(),results=[];
+  const compare=await browser.newPage(),results=[],rechecks=[];
   for(const viewport of visualViewports)for(const scenario of scenarios){
    setStage('reference');const a=await capture(browser,root,files,scenario,viewport,true);
    setStage('actual');const b=await capture(browser,root,files,scenario,viewport,false);
    setStage('compare');const result=await compareImages(compare,a,b,viewport.width,viewport.height),prefix=scenario.id+'-'+viewport.width+'x'+viewport.height;
    await Promise.all([writeFile(join(dir,prefix+'-reference.png'),a),writeFile(join(dir,prefix+'-actual.png'),b),writeFile(join(dir,prefix+'-diff.png'),Buffer.from(result.diff,'base64'))]);
    results.push({scenario:scenario.id,...viewport,differentPixels:result.differentPixels,totalPixels:viewport.width*viewport.height});
+   if(result.differentPixels>0){
+    // Fresh sessions for both sides. Preserve first pair and repeat; never
+    // subtract baseline noise or choose whichever screenshot matches best.
+    setStage('reference');const a2=await capture(browser,root,files,scenario,viewport,true);
+    setStage('actual');const b2=await capture(browser,root,files,scenario,viewport,false);
+    setStage('compare');const aa=await compareImages(compare,a,a2,viewport.width,viewport.height),bb=await compareImages(compare,b,b2,viewport.width,viewport.height),ab=await compareImages(compare,a2,b2,viewport.width,viewport.height);
+    rechecks.push({scenario:scenario.id,width:viewport.width,referencePixels:aa.differentPixels,actualPixels:bb.differentPixels,differentPixels:ab.differentPixels});
+    await Promise.all([writeFile(join(dir,prefix+'-reference-repeat.png'),a2),writeFile(join(dir,prefix+'-actual-repeat.png'),b2),writeFile(join(dir,prefix+'-diff-repeat.png'),Buffer.from(ab.diff,'base64')),writeFile(join(dir,prefix+'-reference-repro.png'),Buffer.from(aa.diff,'base64')),writeFile(join(dir,prefix+'-actual-repro.png'),Buffer.from(bb.diff,'base64'))]);
+   }
   }
-  setStage('write-report');const evidence={schema:1,artifactId,results};await writeFile(join(dir,'report.json'),JSON.stringify(evidence,null,2));return evidence;
+  setStage('write-report');const evidence={schema:2,artifactId,results,rechecks};await writeFile(join(dir,'report.json'),JSON.stringify(evidence,null,2));
+  if(visualSummary(evidence).unstable.length)throw Error('Visual rendering is not reproducible');
+  return evidence;
  }finally{await browser.close().catch(()=>{});for(const child of children)stop(child)}
 }
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){

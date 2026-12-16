@@ -40,7 +40,7 @@ export const phasePstackPaths=(available:readonly string[],mode:ClaudeEfficiency
  return [...core,...(relevant&&all.includes(relevant)?[relevant]:[])];
 };
 export function invocationTimeout(phase:'plan'|'review'|'tdd'|'implementation'|'repair',remainingMs:number){
- const limit=phase==='plan'?480000:phase==='review'?240000:720000;
- return Math.min(limit,remainingMs);
+ // No operational phase cap. The explicit launch deadline and Stop still apply.
+ void phase;return remainingMs;
 }
 export function cacheReuse(read:number,write:number,input:number):number|null{const total=read+write+input;return total>0?read/total:null}

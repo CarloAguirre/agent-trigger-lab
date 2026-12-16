@@ -18,8 +18,9 @@ type Options={now?:()=>number;warningThreshold?:number};
 function activityScope(value:unknown,now:number):ActivityScope{
  const c=record(value),general=c.schema===2,a=record(c.activity);
  const projectId=c.projectId,repository=c.repository,base=c.base,expiresAt=c.expiresAt;
- if(!uuid(projectId)||typeof repository!=='string'||!isSha(base)||typeof expiresAt!=='number'||!Number.isSafeInteger(expiresAt)||expiresAt<=now||expiresAt>now+600000||Buffer.byteLength(JSON.stringify(c))>20000)throw Error('Invalid activity scope');
+ if(!uuid(projectId)||typeof repository!=='string'||!isSha(base)||typeof expiresAt!=='number'||!Number.isSafeInteger(expiresAt)||expiresAt<=now||expiresAt>now+(general&&c.executionMode==='CLAUDE'?3000000:600000)||Buffer.byteLength(JSON.stringify(c))>20000)throw Error('Invalid activity scope');
  if(general){
+  if(c.executionMode!==undefined&&c.executionMode!=='CLAUDE')throw Error('Invalid activity scope');
   const activityId=c.activityId,maxActivities=c.maxActivities;
   if(!isRepository(repository)||!hex(c.edtSha)||!hex(c.proposalHash)||c.branch!=='experiment/project-'+projectId||typeof activityId!=='string'||activityId.length===0||activityId.length>200||a.id!==activityId||a.mode!=='AGENT'||!validPaths(c.paths)||JSON.stringify(c.paths)!==JSON.stringify(a.paths)||typeof maxActivities!=='number'||!Number.isSafeInteger(maxActivities)||maxActivities<=0||maxActivities>100)throw Error('Invalid activity scope');
   return {projectId,repository,proposalHash:c.proposalHash,context:c,protocol:2,activityKey:activityId,expiresAt,maxActivities};

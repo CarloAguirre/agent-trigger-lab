@@ -28,7 +28,8 @@ test('context selection retains every principle and TDD, full catalog available,
  assert.match(conciseHandoff,/No reduzcas el análisis/);assert.match(pragmaticImplementation,/No sacrifiques/);
 });
 test('invocation time remains bounded by launch authorization',()=>{
- assert.equal(invocationTimeout('plan',999999),480000);assert.equal(invocationTimeout('tdd',999999),720000);assert.equal(invocationTimeout('implementation',2000),2000);assert.equal(invocationTimeout('review',999999),240000);
+ for(const phase of ['plan','tdd','implementation','review','repair'])assert.equal(invocationTimeout(phase,2_400_000),2_400_000);
+ assert.equal(invocationTimeout('implementation',2000),2000);
 });
 test('efficiency is optional, immutable profile projection and compatible usage phases',()=>{
  const p={agent:'CLAUDE',localCd:false,integrationPr:true,maxAgents:4,efficiency:'ECONOMY'};

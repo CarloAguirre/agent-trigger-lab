@@ -44,6 +44,7 @@ export async function createPostgresRuntime(options:Options){
    if(options.unifiedExecution&&data.action==='start'){
     const launch=await unifiedLaunches.active(),c=data.context as Record<string,unknown>|undefined;
     if(!launch||!c||launch.executionAuthorized!==true||!launch.promotedRevisionHash||!['PLAN_VALIDATED','RUNNING'].includes(launch.phase)||Date.now()>=launch.grant.expiresAt||c.projectId!==launch.grant.projectId||c.proposalHash!==launch.decision?.proposalHash||c.repository!==launch.grant.repository||c.branch!==launch.grant.developmentBranch)throw Error('No hay autorización de despacho unificada');
+    if(c.executionMode==='CLAUDE'&&(launch.profile?.agent!=='CLAUDE'||c.expiresAt!==launch.grant.expiresAt))throw Error('Vigencia de actividad Claude no coincide con autorización');
     const live=await current.get(launch.grant.projectId);
     if(live.planRevisionHash!==launch.promotedRevisionHash||live.version!==launch.projectVersion+1)throw Error('Revisión de ejecución cambió');
     owned.assertOwned();
@@ -85,7 +86,12 @@ export async function createPostgresRuntime(options:Options){
    owned.assertOwned();const r=await fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+options.unifiedBridgeKey},body:JSON.stringify({action:'progress',launchId:lease.launchId,after}),redirect:'error',signal:AbortSignal.timeout(3000)});if(!r.ok)throw Error('Claude progress unavailable');const batch=await r.json();if(claudeLease!==lease)return {events:[],cursor:after};return batch;
   }):undefined;
   const claudeLocal=(options.claudeCode||options.globalMode)?{check:async(scope:ClaudeLocalScope)=>{owned.assertOwned();const r=await fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+options.unifiedBridgeKey},body:JSON.stringify({action:'evidence',scope}),redirect:'error',signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('Local evidence relay unavailable');const v=(await r.json()).evidence;if(v===null)return null;if(!matchesClaudeLocalEvidence(v,scope))throw Error('Invalid local evidence relay');return v}}:undefined;
-  const general=createProjectRunner(options.stateRoot,{...runnerOptions,localCd,claudeLocal,integrationPr:options.integrationPr||options.globalMode,projectProfiles:options.globalMode,storage:generalStore,loadContext:id=>generalStore.loadContext(id)});
+  const claudeDeadline=options.unifiedExecution?async(s:import('@agent/contracts').GeneralRunnerState)=>{
+   owned.assertOwned();const launch=await unifiedLaunches.active();
+   if(!launch||launch.executionAuthorized!==true||launch.profile?.agent!=='CLAUDE'||!['PLAN_VALIDATED','RUNNING'].includes(launch.phase)||launch.grant.projectId!==s.projectId||launch.decision?.proposalHash!==s.proposalHash||launch.grant.repository!==s.repository||launch.grant.developmentBranch!==s.branch||Date.now()>=launch.grant.expiresAt)throw Error('No hay autorización Claude vigente');
+   return launch.grant.expiresAt;
+  }:undefined;
+  const general=createProjectRunner(options.stateRoot,{...runnerOptions,localCd,claudeLocal,claudeDeadline,integrationPr:options.integrationPr||options.globalMode,projectProfiles:options.globalMode,storage:generalStore,loadContext:id=>generalStore.loadContext(id)});
   const legacy=createRunner(options.stateRoot,{...runnerOptions,storage:pilotStore,loadContext:id=>pilotStore.loadContext(id),sequence:true});
   const lifecycle=createUnifiedLaunchLifecycle(unifiedLaunches);
   const execution=options.unifiedExecution&&options.unifiedBridgeKey?createUnifiedExecutionService({lifecycle,read:id=>unifiedLaunches.read(id),readPlanning:(id,rev)=>unifiedLaunches.readPlanning(id,rev),promote:(id,v,h,now)=>unifiedLaunches.promoteForExecution(id,v,h,now),project:id=>projects.get(id),current:id=>current.get(id),runner:general,assertOwned:()=>owned.assertOwned()}):undefined;

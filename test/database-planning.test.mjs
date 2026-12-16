@@ -113,6 +113,11 @@ test('PostgreSQL preserves integration snapshots, historical proposal hashes, ap
   const localProof={source:'CLAUDE_LOCAL',profile:'npm-build-test',projectId:p.id,activityId:first.id,proposalHash:record.proposalHash,repository:repo,branch:record.branch,base:sha,commit:pass.commit,completedAt:Date.now(),attempts:1,tdd:'test-first-red',steps:['install','build','test'].map(name=>({name,exitCode:0,durationMs:5}))};
   const {repairOf,...localEntry}=pass;
   const local={...record,executionId:randomUUID(),activityBase:sha,runId:null,repairAttempts:[],claudeLocalRequired:true,claudeLocal:localProof,history:[{...localEntry,base:sha,runId:null,claudeLocal:localProof},human],integrationPrRequired:true,integrationPr:{number:42,head:pass.commit,base:sha,createdAt:Date.now(),draft:true}};
+  const team={...local,maxAgents:3};
+  const teamSaved=await executions.saveSnapshot(saved.revisionHash,team);
+  assert.deepEqual((await executions.get(p.id,teamSaved.snapshotHash)).state,team);
+  for(const invalid of [0,1,6,2.5,'3',null])await assert.rejects(()=>executions.saveSnapshot(saved.revisionHash,{...team,maxAgents:invalid}),/Invalid Claude team capacity/);
+  await assert.rejects(()=>executions.saveSnapshot(saved.revisionHash,{...record,maxAgents:3}),/Invalid Claude team capacity/);
   const localSaved=await executions.saveSnapshot(saved.revisionHash,local);
   assert.deepEqual((await executions.get(p.id,localSaved.snapshotHash)).state,local);
   assert.deepEqual(await db.query('SELECT run_id,conclusion FROM '+s+'.acc_verification_runs WHERE snapshot_hash=$1 ORDER BY origin',[localSaved.snapshotHash]),[{run_id:null,conclusion:'success'},{run_id:null,conclusion:'success'}]);

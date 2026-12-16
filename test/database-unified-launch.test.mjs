@@ -132,7 +132,12 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  await assert.rejects(()=>service.issueRecovery(stopped,pointer.planner,pointer.version),/Runner not recoverable/);
  const executions=app.get(CurrentExecutionStateRepository);
  const initial={schema:2,projectId:other,executionId:randomUUID(),repository:stopped.grant.repository,baseBranch:stopped.grant.baseBranch,base:stopped.grant.baseSha,branch:stopped.grant.developmentBranch,workflowId:stopped.grant.workflowId,workflowPath:stopped.grant.workflowPath,proposalHash:stopped.decision.proposalHash,phase:'PREPARING',history:[],resolutions:[],audit:[{phase:'PREPARING',at:new Date(1000).toISOString()}]};
- const stored=await executions.append(revision,initial,null,pointer.version);
+ const team={...initial,claudeLocalRequired:true,maxAgents:2};
+ const stored=await executions.append(revision,team,null,pointer.version);
+ assert.deepEqual(stored.state,team);
+ await assert.rejects(()=>executions.append(revision,{...team,maxAgents:3},stored.version,pointer.version),/capacity cannot change/);
+ const {maxAgents:ignored,...withoutCapacity}=team;
+ await assert.rejects(()=>executions.append(revision,withoutCapacity,stored.version,pointer.version),/capacity cannot change/);
  await executions.markInterrupted(other,2,stored.version,new Date(1001));
  assert.equal((await store.recoverySource(other,revision)).grant.id,eid);
  const recoveries=await Promise.allSettled([service.issueRecovery(stopped,pointer.planner,pointer.version),service.issueRecovery(stopped,pointer.planner,pointer.version)]);

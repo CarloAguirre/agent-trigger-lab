@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 import {readActivityLog,type ActivityLogRow} from '../services/activity-log.service';
 export type {ActivityLogRow} from '../services/activity-log.service';
-export function useActivityLog(projectId:string,activityId:string){
+export function useActivityLog(projectId:string,activityId:string|null){
  const [rows,setRows]=useState<ActivityLogRow[]>([]),[error,setError]=useState(false),[loading,setLoading]=useState(true);
  useEffect(()=>{let disposed=false,cursor=0,timer:ReturnType<typeof setTimeout>;setRows([]);setLoading(true);setError(false);
   async function poll(){try{const data=await readActivityLog(projectId,activityId,cursor);if(disposed)return;

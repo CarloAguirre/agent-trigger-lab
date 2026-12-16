@@ -31,9 +31,9 @@ export function createActivityLogRepository(db:DataSource){
    }
   });
  }
- async function read(projectId:string,activityId:string,after:number){
-  if(!unifiedId(projectId)||typeof activityId!=='string'||!activityId||activityId.length>300||!integer(after))throw Error('Invalid log scope');
-  const rows=await db.query('SELECT id,launch_id AS "launchId",activity_id AS "activityId",seq,at,message FROM '+s+'.acc_activity_log WHERE project_id=$1 AND activity_id=$2 AND id>$3 ORDER BY id LIMIT 200',[projectId,activityId,after]) as (Omit<ActivityLogRow,'at'>&{at:Date})[];
+ async function read(projectId:string,activityId:string|null,after:number){
+  if(!unifiedId(projectId)||!(activityId===null||typeof activityId==='string'&&activityId.length>0&&activityId.length<=300&&!/[\x00-\x1f]/.test(activityId))||!integer(after))throw Error('Invalid log scope');
+  const rows=await db.query('SELECT id,launch_id AS "launchId",activity_id AS "activityId",seq,at,message FROM '+s+'.acc_activity_log WHERE project_id=$1 AND activity_id IS NOT DISTINCT FROM $2 AND id>$3 ORDER BY id LIMIT 200',[projectId,activityId,after]) as (Omit<ActivityLogRow,'at'>&{at:Date})[];
   const events=rows.map(r=>({...r,at:r.at.getTime()}));
   return {events,cursor:events.at(-1)?.id??after};
  }

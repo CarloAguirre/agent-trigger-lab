@@ -22,9 +22,9 @@ test('read-only specialist cannot request editing tools or a write scope',()=>{
 test('bounded parallel review waits for every reader before writer may continue',async()=>{
  let running=0,peak=0;const logs=[];
  const result=await runReviewTeam(3,async(role,emit)=>{running++;peak=Math.max(peak,running);emit('[Claude] Reviewing');await new Promise(r=>setTimeout(r,10));running--;return role+' advice'},m=>logs.push(m));
- assert.equal(peak,3);assert.equal(running,0);assert.equal(JSON.parse(result).length,3);
- assert.equal(logs.filter(m=>m.includes(' | RUNNING | ')).length,3);
- assert.equal(logs.filter(m=>m.includes(' | DONE | ')).length,3);
+ assert.equal(peak,2);assert.equal(running,0);assert.equal(JSON.parse(result).length,2);
+ assert.equal(logs.filter(m=>m.includes(' | RUNNING | ')).length,2);
+ assert.equal(logs.filter(m=>m.includes(' | DONE | ')).length,2);
  assert.equal(await runReviewTeam(1,()=>{throw Error('unexpected')},()=>{}),'');
 });
 test('failed reader blocks writes and does not leave other readers pending',async()=>{

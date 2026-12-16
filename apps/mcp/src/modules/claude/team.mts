@@ -23,11 +23,12 @@ export function teamSink(emit:ProgressSink,id:number):ProgressSink{
 type SpecialistRunner=(role:string,emit:ProgressSink)=>Promise<unknown>;
 // All processes share the same cancellation signal via the caller. Wait for
 // every reader to exit, including failures, before permitting any writer.
-export async function runReviewTeam(capacity:number,run:SpecialistRunner,emit:ProgressSink):Promise<string>{
+export async function runReviewTeam(capacity:number,run:SpecialistRunner,emit:ProgressSink,roles:readonly typeof teamRoles[number][]=teamRoles.slice(0,capacity-1)):Promise<string>{
  validateTeamCapacity(capacity);
- if(capacity===1)return '';
- const settled=await Promise.allSettled(teamRoles.slice(0,capacity).map(async(role,index)=>{
-  const id=index+1;teamState(emit,id,'RUNNING',role);
+ if(roles.length>capacity-1||new Set(roles).size!==roles.length||roles.some(role=>!teamRoles.includes(role)))throw Error('Invalid specialist assignment');
+ if(!roles.length)return '';
+ const settled=await Promise.allSettled(roles.map(async(role,index)=>{
+  const id=index+2;teamState(emit,id,'RUNNING',role);
   try{
    const result=await run(role,teamSink(emit,id));
    if(typeof result!=='string'||!result.trim())throw Error('Empty specialist response');

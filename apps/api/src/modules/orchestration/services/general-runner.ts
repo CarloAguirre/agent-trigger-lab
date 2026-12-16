@@ -218,7 +218,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
    if(g.branch===branch)fail('La rama de trabajo coincide con la base');
    const [base,workflow]=await Promise.all([api(g.repository,'branches/'+encodeURIComponent(g.branch)),api(g.repository,'actions/workflows/'+g.workflow.id)]);
    verifyInitialRefs({base:g.baseSha,workflowPath:g.workflow.path},base,workflow);
-   let s=await save(null,{...initialGeneralState(project,g,p.plan.proposalHash,randomUUID(),now),...(selected.localCd?{localCdRequired:true as const}:{}),...(selected.agent==='CLAUDE'?{claudeLocalRequired:true as const}:{}),...(selected.integrationPr?{integrationPrRequired:true as const}:{}),...(selected.maxAgents?{maxAgents:selected.maxAgents}:{})});
+   let s=await save(null,{...initialGeneralState(project,g,p.plan.proposalHash,randomUUID(),now),...(selected.localCd?{localCdRequired:true as const}:{}),...(selected.agent==='CLAUDE'?{claudeLocalRequired:true as const}:{}),...(selected.integrationPr?{integrationPrRequired:true as const}:{}),...(selected.maxAgents?{maxAgents:selected.maxAgents}:{}),...(selected.efficiency?{efficiency:selected.efficiency}:{})});
    requireAllowed(id);live.set(id,s.executionId);
    try{
     const r=await gh(['api','repos/'+g.repository+'/git/refs','--method','POST','-f','ref=refs/heads/'+branch,'-f','sha='+g.baseSha]);

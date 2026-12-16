@@ -28,7 +28,8 @@ export interface UnifiedLaunchDecision {
 }
 
 export type UnifiedLaunchPhase='WAITING_LINK'|'LINKED'|'PLAN_VALIDATED'|'RUNNING'|'PAUSED'|'STOPPED'|'EXPIRED';
-export interface ExecutionProfile {agent:'DESKTOP'|'CLAUDE';localCd:boolean;integrationPr:boolean;maxAgents?:number}
+export type ClaudeEfficiency='ECONOMY'|'BALANCED'|'DEEP';
+export interface ExecutionProfile {efficiency?:Exclude<ClaudeEfficiency,'BALANCED'>;agent:'DESKTOP'|'CLAUDE';localCd:boolean;integrationPr:boolean;maxAgents?:number}
 export interface UnifiedLaunchStatus {
  profile?:ExecutionProfile;
  launchId:string;

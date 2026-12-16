@@ -2,7 +2,7 @@
 export const claudeUsagePrefix='[ACC] Consumo Claude v1 | ';
 export const claudeUsageKeys=['input','output','cacheRead','cacheWrite','costUsd'] as const;
 export type ClaudeUsageKey=typeof claudeUsageKeys[number];
-export type ClaudeUsagePhase='plan'|'tdd'|'implementation';
+export type ClaudeUsagePhase='plan'|'tdd'|'implementation'|'review'|'repair';
 export type ClaudeUsageSample={phase:ClaudeUsagePhase;outcome:'ok'|'failed'}&Record<ClaudeUsageKey,number|null>;
 const object=(v:unknown):Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const token=(v:unknown):number|null=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<=1e12?v:null;
@@ -16,7 +16,7 @@ export function encodeClaudeUsage(s:ClaudeUsageSample):string{
 }
 export function parseClaudeUsage(message:string):ClaudeUsageSample|null{
  if(!message.startsWith(claudeUsagePrefix))return null;
- const m=/^(plan|tdd|implementation) \| (ok|failed) \| entrada=(NA|\d{1,13}) \| salida=(NA|\d{1,13}) \| caché leída=(NA|\d{1,13}) \| caché creada=(NA|\d{1,13}) \| USD=(NA|\d{1,7}\.\d{8})$/.exec(message.slice(claudeUsagePrefix.length));
+ const m=/^(plan|tdd|implementation|review|repair) \| (ok|failed) \| entrada=(NA|\d{1,13}) \| salida=(NA|\d{1,13}) \| caché leída=(NA|\d{1,13}) \| caché creada=(NA|\d{1,13}) \| USD=(NA|\d{1,7}\.\d{8})$/.exec(message.slice(claudeUsagePrefix.length));
  if(!m)return null;
  const n=(i:number,validate:(v:unknown)=>number|null)=>m[i]==='NA'?null:validate(Number(m[i]));
  const s:ClaudeUsageSample={phase:m[1] as ClaudeUsagePhase,outcome:m[2] as ClaudeUsageSample['outcome'],input:n(3,token),output:n(4,token),cacheRead:n(5,token),cacheWrite:n(6,token),costUsd:n(7,cost)};

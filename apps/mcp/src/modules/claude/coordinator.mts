@@ -44,7 +44,7 @@ export function createClaudeCoordinator(client:UnifiedLinkClient,activity:Bridge
    if(!validUnifiedPlanningContext(snapshot)||snapshot.context.projectId!==binding.projectId)throw Error('Invalid planning context');
    if(binding.phase==='LINKED'){
     stage='planning';log('Claude Code: planning scoped EDT with Pstack.');
-    emit('[ACC] Planificando EDT con Pstack');const proposal=await selectedWorker.plan(snapshot,signal,binding.expiresAt,emit);
+    emit('[ACC] Planificando EDT con Pstack');const proposal=await selectedWorker.plan(snapshot,signal,binding.expiresAt,emit,binding.profile?.efficiency??'BALANCED');
     stage='prevalidation';const plan=validatePlan(snapshot.context,proposal);
     await verify();
     stage='submit plan';const validated=await client.submit(launchId,session,proposal);
@@ -82,7 +82,7 @@ export function createClaudeCoordinator(client:UnifiedLinkClient,activity:Bridge
     currentEmit('[ACC] Actividad '+wbs+' · desarrollo autorizado');
     if(Array.isArray(context.activity.principles))for(const principle of context.activity.principles)if(typeof principle==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(principle))currentEmit('[Pstack] Principio previsto: '+principle);
     stage='local implementation and validation';log('Claude Code: implementing one authorized activity; local checks before publication.');
-    const outcome=await selectedWorker.develop(context,signal,async()=>{await verify(true)},proof=>{assertLive();const scope={projectId:context.projectId,activityId:context.activityId,proposalHash:context.proposalHash,repository:context.repository,branch:context.branch,base:context.base,commit:proof.commit};if(!matchesClaudeLocalEvidence(proof,scope)||proof.completedAt>context.expiresAt||proof.completedAt>Date.now())throw Error('Invalid local validation proof');if(proofs.size>=100)proofs.delete(proofs.keys().next().value!);proofs.set(scope.projectId+':'+scope.commit,structuredClone(proof))},currentEmit,binding.profile?.maxAgents??1);
+    const outcome=await selectedWorker.develop(context,signal,async()=>{await verify(true)},proof=>{assertLive();const scope={projectId:context.projectId,activityId:context.activityId,proposalHash:context.proposalHash,repository:context.repository,branch:context.branch,base:context.base,commit:proof.commit};if(!matchesClaudeLocalEvidence(proof,scope)||proof.completedAt>context.expiresAt||proof.completedAt>Date.now())throw Error('Invalid local validation proof');if(proofs.size>=100)proofs.delete(proofs.keys().next().value!);proofs.set(scope.projectId+':'+scope.commit,structuredClone(proof))},currentEmit,binding.profile?.maxAgents??1,binding.profile?.efficiency??'BALANCED');
     if(!/^[a-f0-9]{40}$/.test(outcome.commit))throw Error('Worker returned no verified commit');
     log('Claude Code: published scoped commit '+outcome.commit.slice(0,7)+'; waiting for ACC verification.');currentEmit('[ACC] Commit '+outcome.commit.slice(0,7)+' publicado; esperando verificación');
     // Only the general runner can authorize another activity after CI.

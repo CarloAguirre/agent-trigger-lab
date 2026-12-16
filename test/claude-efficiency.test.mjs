@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {selectReviewRoles,phasePstackPaths,conciseHandoff,pragmaticImplementation} from '../apps/mcp/dist/modules/claude/efficiency.mjs';
+import {selectReviewRoles,phasePstackPaths,conciseHandoff,pragmaticImplementation,invocationTimeout} from '../apps/mcp/dist/modules/claude/efficiency.mjs';
 import {bundledPstack} from '../apps/mcp/dist/modules/methodology/pstack-snapshot.mjs';
 import {runReviewTeam} from '../apps/mcp/dist/modules/claude/team.mjs';
 import {validExecutionProfile,executionProfileOf,encodeClaudeUsage,parseClaudeUsage} from '@agent/contracts';
@@ -26,6 +26,9 @@ test('context selection retains every principle and TDD, full catalog available,
  assert.ok(writer.includes('skills/poteto-mode/playbooks/feature.md'));assert.ok(repair.includes('skills/poteto-mode/playbooks/bug-fix.md'));
  assert.ok(plan.length<phasePstackPaths(all,'DEEP','plan').length);
  assert.match(conciseHandoff,/No reduzcas el análisis/);assert.match(pragmaticImplementation,/No sacrifiques/);
+});
+test('invocation time remains bounded by launch authorization',()=>{
+ assert.equal(invocationTimeout('plan',999999),480000);assert.equal(invocationTimeout('tdd',999999),720000);assert.equal(invocationTimeout('implementation',2000),2000);assert.equal(invocationTimeout('review',999999),240000);
 });
 test('efficiency is optional, immutable profile projection and compatible usage phases',()=>{
  const p={agent:'CLAUDE',localCd:false,integrationPr:true,maxAgents:4,efficiency:'ECONOMY'};

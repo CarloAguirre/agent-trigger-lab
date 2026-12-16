@@ -4,7 +4,7 @@ import {pstackSource,bundledPstack} from '../methodology/pstack-snapshot.mjs';
 import {pstackInstruction,createPstackTools} from '../methodology/pstack.mjs';
 import {createClaudeStream,type ProgressSink} from './progress.mjs';
 import {runCommand,userEnvironment,type Command} from './process.mjs';
-import {phasePstackPaths,conciseHandoff,pragmaticImplementation} from './efficiency.mjs';
+import {phasePstackPaths,conciseHandoff,pragmaticImplementation,invocationTimeout} from './efficiency.mjs';
 
 export const proposalSchema={type:'object',properties:{contextHash:{type:'string'},activities:{type:'array',items:{type:'object',properties:{id:{type:'string'},mode:{type:'string',enum:['AGENT','HUMAN','MIXED','EXTERNAL']},objective:{type:'string'},dependencies:{type:'array',items:{type:'string'}},acceptance:{type:'array',items:{type:'string'}},validation:{type:'string'},blockers:{type:'array',items:{type:'string'}},principles:{type:'array',items:{type:'string'}},paths:{type:'array',items:{type:'string'}}},required:['id','mode','objective','dependencies','acceptance','validation','blockers','principles','paths'],additionalProperties:false}}},required:['contextHash','activities'],additionalProperties:false};
 export function claudeArguments(paths:string[],planning:boolean,readOnly=false){
@@ -32,7 +32,7 @@ export const claudeHostPolicy='En Claude Code, ACC es el ejecutor autorizado de 
 export function createClaudeCli(file:string,command:Command=runCommand){
  const methodology=createPstackTools();
  return async function run({cwd,paths,planning=false,readOnly=false,phase,efficiency='BALANCED',prompt,signal,deadline,emit=()=>{}}:{cwd:string;paths:string[];planning?:boolean;readOnly?:boolean;phase?:ClaudeUsagePhase;efficiency?:ClaudeEfficiency;prompt:string;signal:AbortSignal;deadline:number;emit?:ProgressSink}){
-  const time=Math.min(240000,deadline-Date.now());if(time<=0||signal.aborted)throw Error('Claude authorization expired');
+  if(deadline<=Date.now()||signal.aborted)throw Error('Claude authorization expired');
   const stream=createClaudeStream(emit,paths);let streamed=false;
   emit('[Pstack] Versión fijada: '+pstackSource.commit);
   const effectivePhase=planning?'plan':readOnly?'review':phase??'implementation';
@@ -45,6 +45,8 @@ export function createClaudeCli(file:string,command:Command=runCommand){
   emit('[Pstack] Contexto metodológico verificado; iniciando Claude Code');
   let final:unknown,outcome:'ok'|'failed'='failed';
   try{
+  const time=invocationTimeout(effectivePhase,deadline-Date.now());if(time<=0||signal.aborted)throw Error('Claude authorization expired');
+  emit('[ACC] Límite de invocación · '+Math.ceil(time/1000)+' s');
   const r=await command(file,claudeArguments(paths,planning,readOnly),{cwd,env:userEnvironment(),signal,timeout:time,input:request,maxBytes:8*1024*1024,onStdout:chunk=>{streamed=true;stream.write(chunk)}});
    if(!streamed)stream.write(Buffer.from(r.stdout));
    // A terminal error result can still carry billable usage.

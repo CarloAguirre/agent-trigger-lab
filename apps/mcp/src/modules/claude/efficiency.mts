@@ -39,4 +39,8 @@ export const phasePstackPaths=(available:readonly string[],mode:ClaudeEfficiency
  const relevant=phase==='repair'?'skills/poteto-mode/playbooks/bug-fix.md':phase==='implementation'?'skills/poteto-mode/playbooks/feature.md':null;
  return [...core,...(relevant&&all.includes(relevant)?[relevant]:[])];
 };
+export function invocationTimeout(phase:'plan'|'review'|'tdd'|'implementation'|'repair',remainingMs:number){
+ const limit=phase==='plan'?480000:phase==='review'?240000:720000;
+ return Math.min(limit,remainingMs);
+}
 export function cacheReuse(read:number,write:number,input:number):number|null{const total=read+write+input;return total>0?read/total:null}

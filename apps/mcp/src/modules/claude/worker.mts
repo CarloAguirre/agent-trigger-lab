@@ -96,7 +96,7 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
    };
    const claude:ReturnType<typeof createClaudeCli>=options=>{
     const selective=options.readOnly&&options.efficiency!=='DEEP'&&reference;
-    const shared=selective?'\n'+prototypeSourceAuthority+'\nInventario de referencias: '+JSON.stringify(files)+'\nTexto DOCX completo extraído por ACC, disponible mediante Read en '+JSON.stringify(referenceFile)+'. Consulta las secciones pertinentes cuando sean necesarias; si no puedes leer un requisito relevante, indica la limitación. No edites este archivo.\n':reference;
+    const shared=selective?'\n'+prototypeSourceAuthority+'\nInventario de referencias: '+JSON.stringify(files)+'\nTexto DOCX acotado extraído por ACC, disponible mediante Read en '+JSON.stringify(referenceFile)+'. Consulta las secciones pertinentes cuando sean necesarias; el texto puede ser parcial. Si Read no está autorizado, no insistas ni inventes requisitos: indica la limitación al implementador. No edites este archivo.\n':reference;
     return native({...options,prompt:shared+'\n'+options.prompt});
    };
    return await operation({directory,home,git,npm,claude,visualRequired,visual});

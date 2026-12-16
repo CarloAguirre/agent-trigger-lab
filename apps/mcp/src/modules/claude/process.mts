@@ -30,17 +30,18 @@ function terminate(child:ReturnType<typeof spawn>){
 export const runCommand:Command=(file,args,o)=>new Promise((resolve,reject)=>{
  if(o.signal.aborted||o.timeout<=0)return reject(Error('Cancelled'));
  const child=spawn(file,args,{cwd:o.cwd,env:o.env,shell:false,windowsHide:true,detached:process.platform!=='win32',stdio:['pipe','pipe','pipe']});
- let stopped=false,done=false,bytes=0,stdout:Buffer[]=[],stderr:Buffer[]=[];
- const stop=()=>{stopped=true;terminate(child)};
- const timeout=setTimeout(stop,o.timeout);
- const cleanup=()=>{clearTimeout(timeout);o.signal.removeEventListener('abort',stop)};
- o.signal.addEventListener('abort',stop,{once:true});
- if(o.signal.aborted)stop();
- const append=(chunks:Buffer[],chunk:Buffer)=>{bytes+=chunk.length;if(bytes>(o.maxBytes??1024*1024)){stop();return}chunks.push(chunk)};
+ let stopped=false,done=false,bytes=0,stdout:Buffer[]=[],stderr:Buffer[]=[],reason='Command cancelled';
+ const stop=(why:string)=>{if(stopped)return;stopped=true;reason=why;terminate(child)};
+ const cancel=()=>stop('Command cancelled');
+ const timeout=setTimeout(()=>stop('Command timed out'),o.timeout);
+ const cleanup=()=>{clearTimeout(timeout);o.signal.removeEventListener('abort',cancel)};
+ o.signal.addEventListener('abort',cancel,{once:true});
+ if(o.signal.aborted)cancel();
+ const append=(chunks:Buffer[],chunk:Buffer)=>{bytes+=chunk.length;if(bytes>(o.maxBytes??1024*1024)){stop('Command output limit exceeded');return}chunks.push(chunk)};
  child.stdout.on('data',b=>{append(stdout,b);if(!stopped)try{o.onStdout?.(b)}catch{/* observation only */}});child.stderr.on('data',b=>append(stderr,b));
  child.stdin.on('error',()=>{/* early child exit; close reports result */});
  child.once('error',()=>{if(!done){done=true;cleanup();reject(Error('Native executable failed to start'))}});
- child.once('close',code=>{if(done)return;done=true;cleanup();if(stopped||!Number.isInteger(code))return reject(Error('Command cancelled, expired or exceeded output limit'));resolve({code:code!,stdout:Buffer.concat(stdout).toString('utf8'),stderr:Buffer.concat(stderr).toString('utf8')})});
+ child.once('close',code=>{if(done)return;done=true;cleanup();if(stopped||!Number.isInteger(code))return reject(Error(stopped?reason:'Command exited without status'));resolve({code:code!,stdout:Buffer.concat(stdout).toString('utf8'),stderr:Buffer.concat(stderr).toString('utf8')})});
  child.stdin.end(o.input??'');
 });
 export function userEnvironment(env=process.env):NodeJS.ProcessEnv{

@@ -44,7 +44,7 @@ export function createClaudeCli(file:string,command:Command=runCommand){
    if(r.code!==0){try{final=stream.finish()}catch{/* metrics unavailable */}throw Error('Claude Code returned a nonzero exit code; check authentication and permissions')}
    final=stream.finish();
    const result=parseClaudeOutput(JSON.stringify(final),planning);
-   outcome='ok';emit('[Claude] Respuesta final recibida y validada por ACC');return result;
+   outcome='ok';emit(planning?'[Claude] Respuesta estructurada recibida; pendiente de prevalidación ACC':'[Claude] Respuesta final recibida y validada por ACC');return result;
   }finally{
    // Exactly one sample per CLI invocation, including failures. Missing usage is not zero.
    try{emit(encodeClaudeUsage(claudeUsageFromResult(final,planning?'plan':phase??'implementation',outcome)))}catch{/* observability must never alter execution */}

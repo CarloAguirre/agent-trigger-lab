@@ -8,6 +8,8 @@ test('visual scenarios are bounded declarative keyboard inputs and initial is ma
  for(const s of [{id:'initial',keys:['1']},{id:'test',keys:['javascript:evil']},{id:'../x',keys:['1']},{id:'test',keys:['1'],url:'http://example.com'}])assert.throws(()=>visualScenarios({schema:1,scenarios:[s]}));
  assert.equal(requiresVisualGate(['prototipo/design/maqueta.html']),true);
  assert.equal(requiresVisualGate(['src/app.ts']),false);
+ assert.equal(requiresVisualGate(undefined),false);
+ assert.equal(requiresVisualGate(null),false);
 });
 test('strict visual evidence requires all three viewports with zero differing pixels',()=>{
  const proof={schema:1,artifactId:'12345678-1234-1234-1234-123456789abc',results:visualViewports.map(v=>({scenario:'initial',...v,differentPixels:0,totalPixels:v.width*v.height}))};

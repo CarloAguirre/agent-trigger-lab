@@ -1,6 +1,6 @@
 import type {UnifiedLaunchPhase,UnifiedLaunchStatus,UnifiedLaunchScope,ExecutionProfile,UnifiedLaunchRequest} from '../dtos/unified-launch.mjs';
 import type {PlanningContext,PlannerState} from '../dtos/planning.mjs';
-import {validGeneralContext,safePath} from '../policies/project-policy.mjs';
+import {validGeneralContext,safePath,isPrototypePath} from '../policies/project-policy.mjs';
 export const UNIFIED_PLANNING_BYTES=150000;
 export const UNIFIED_LINK_PATH='/internal/unified-workspace';
 export const unifiedId=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
@@ -42,7 +42,7 @@ export function canPrepareUnifiedLaunch(state:PlannerState|null):boolean{
 
 // Shared pure scope predicate. The API independently validates the grant.
 export function withinUnifiedScope(scope:UnifiedLaunchScope,path:unknown):boolean{
- return safePath(path)&&(scope.files.includes(path)||scope.directories.some(d=>path.startsWith(d+'/')));
+ return safePath(path)&&!isPrototypePath(path)&&(scope.files.includes(path)||scope.directories.some(d=>path.startsWith(d+'/')));
 }
 
 // Private relay response only. Activity ticket never enters the UI or prompt.

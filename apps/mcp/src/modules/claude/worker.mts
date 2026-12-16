@@ -7,6 +7,7 @@ import {validatePlan,planningSourceAuthority} from '@agent/contracts/planning';
 import {record} from '../../shared/security/tickets.mjs';
 import type {ProgressSink} from './progress.mjs';
 import {createClaudeCli} from './cli.mjs';
+import {prototypeContext} from './prototype.mjs';
 import {runReviewTeam,teamState,teamSink,validateTeamCapacity} from './team.mjs';
 import {runCommand,executable,userEnvironment,validationEnvironment,diagnostic,type Command,type CommandResult} from './process.mjs';
 
@@ -70,7 +71,12 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
     if(await git(['branch','--show-current'])!==branch)throw Error('Integration branch not active');
    }
    if(await git(['rev-parse','HEAD'])!==sha||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Workspace not clean');
-   return await operation({directory,home,git,npm,claude:createClaudeCli(t.claude,command)});
+   const native=createClaudeCli(t.claude,command);
+   // Keep legacy repositories unchanged. Inspect only the tracked prototype of
+   // the exact authorized revision, never ACC's own workspace or another repo.
+   const reference=existsSync(join(directory,'prototipo'))?await prototypeContext(directory,await git(['ls-tree','-r','-z','HEAD','--','prototipo'])):'';
+   const claude:ReturnType<typeof createClaudeCli>=options=>native({...options,prompt:options.prompt+reference});
+   return await operation({directory,home,git,npm,claude});
   }finally{
    // Never clean, reset, stash, delete, or replace the developer's repository.
    // Preserve any failed implementation in place for inspection.

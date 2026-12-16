@@ -1,7 +1,7 @@
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import type {ProjectDetail,Integrations,PlanProposal,ScopedPlanProposal,PlanReview,PlanningContext,PlannerState} from '@agent/contracts';
-import {safePath,projectEligible} from '@agent/contracts';
+import {safePath,projectEligible,prototypeReferencePath,isPrototypePath} from '@agent/contracts';
 import {repoOk,shaOk} from '../../integrations/domain/integration-policy.js';
 import {methodology,validatePlan,hash,fail,exact,str} from '../domain/plan-validation.js';
 type Dict=Record<string,unknown>;
@@ -38,7 +38,7 @@ export async function buildContext(project:ProjectDetail,config:Integrations,{gh
  const tree=record(await gh(['api','repos/'+g.repository+'/git/trees/'+treeSha+'?recursive=1']));
  if(tree.truncated||!Array.isArray(tree.tree))fail('Inventario incompleto');
  const items=(tree.tree as unknown[]).map(record);
- const paths=generic?items.filter(x=>x.type==='blob'&&safePath(x.path)).map(x=>x.path as string).slice(0,500):items.filter(x=>x.type==='blob'&&typeof x.path==='string'&&/^(?:apps\/|packages\/|README\.md$|AGENTS\.md$|package\.json$|\.github\/workflows\/)/.test(x.path)&&!/(?:^|\/)(?:\.env[^/]*|node_modules|dist|secrets?|credentials?)(?:\/|$)/i.test(x.path)&&!/(?:\.pem|\.key|\.pfx)$/i.test(x.path)).map(x=>x.path as string).slice(0,250);
+ const paths=generic?[...items.filter(x=>x.type==='blob'&&(x.mode==='100644'||x.mode==='100755')&&prototypeReferencePath(x.path)).map(x=>x.path as string),...items.filter(x=>x.type==='blob'&&!isPrototypePath(x.path)&&safePath(x.path)).map(x=>x.path as string)].slice(0,500):items.filter(x=>x.type==='blob'&&typeof x.path==='string'&&/^(?:apps\/|packages\/|README\.md$|AGENTS\.md$|package\.json$|\.github\/workflows\/)/.test(x.path)&&!/(?:^|\/)(?:\.env[^/]*|node_modules|dist|secrets?|credentials?)(?:\/|$)/i.test(x.path)&&!/(?:\.pem|\.key|\.pfx)$/i.test(x.path)).map(x=>x.path as string).slice(0,250);
  const context:Omit<PlanningContext,'contextHash'>={schema:generic?2:1,projectId:project.id,projectName:project.name,edtSha:project.source.sha256,repository:{name:g.repository,branch:g.branch,sha:g.baseSha,workflow:g.workflow,paths},methodology,activities:project.activities.map(a=>({id:a.id,wbs:a.wbs,row:a.row,title:a.title,role:a.role,scope:a.scope,stage:a.stage,description:a.description})),assumptions:project.assumptions,stages:project.stages};
  if(Buffer.byteLength(JSON.stringify(context))>100000)fail('Contexto excede límite del piloto');
  return {...context,contextHash:hash(context)};

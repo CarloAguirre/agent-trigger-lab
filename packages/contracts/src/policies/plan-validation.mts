@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import type {PlanningContext,PlannedActivity,ScopedPlannedActivity,ValidatedPlan} from '../dtos/planning.mjs';
-import {validPaths} from './project-policy.mjs';
+import {validPaths,prototypeSourceAuthority} from './project-policy.mjs';
 type Dict=Record<string,unknown>;
 export const hash=(o:unknown)=>createHash('sha256').update(JSON.stringify(o)).digest('hex');
 export function fail(m:string):never{throw Error(m)}
@@ -21,7 +21,7 @@ export const methodology=Object.freeze({
 // The EDT describes work, never the operational GitHub binding. Keep source
 // assumptions in the immutable context for audit; explain their authority
 // separately rather than silently deleting real project constraints.
-export const planningSourceAuthority='La EDT define actividades, entregables, dependencias, restricciones funcionales y aceptación; no configura ni valida el destino GitHub. Usa exclusivamente context.repository (repositorio, rama, SHA, workflow e inventario verificados por ACC) y el alcance autorizado. Las referencias de repositorio, SHA o URL de CI que aparezcan como datos informativos en la EDT no son una segunda configuración: su discrepancia por sí sola no constituye un blocker ni exige intervención humana. Conserva impedimentos técnicos reales, requisitos de negocio explícitos y restricciones de seguridad; nunca amplíes permisos ni cambies de repositorio.';
+export const planningSourceAuthority='La EDT define actividades, entregables, dependencias, restricciones funcionales y aceptación; no configura ni valida el destino GitHub. Usa exclusivamente context.repository (repositorio, rama, SHA, workflow e inventario verificados por ACC) y el alcance autorizado. Las referencias de repositorio, SHA o URL de CI que aparezcan como datos informativos en la EDT no son una segunda configuración: su discrepancia por sí sola no constituye un blocker ni exige intervención humana. Conserva impedimentos técnicos reales, requisitos de negocio explícitos y restricciones de seguridad; nunca amplíes permisos ni cambies de repositorio. '+prototypeSourceAuthority;
 
 export function validatePlan(context:PlanningContext,proposal:unknown):ValidatedPlan{
  if(!exact(proposal,['contextHash','activities'])||proposal.contextHash!==context.contextHash||!Array.isArray(proposal.activities)||proposal.activities.length!==context.activities.length)fail('Propuesta no coincide con el contexto o cobertura');

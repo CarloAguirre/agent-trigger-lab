@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {validGeneralContext,safePath,isWorkflow,withinUnifiedScope} from '@agent/contracts';
+import {validGeneralContext,safePath,isWorkflow,withinUnifiedScope,isPrototypePath} from '@agent/contracts';
 import type {PlanningContext,UnifiedLaunchScope,UnifiedLaunchGrant,UnifiedLaunchDecision,ValidatedPlan} from '@agent/contracts';
 import {exact,hash,methodology,validatePlan} from '@agent/contracts/planning';
 
@@ -20,7 +20,7 @@ export function validateUnifiedScope(input:unknown):UnifiedLaunchScope{
  if(!exact(input,['files','directories','maxAgentActivities']))return fail('Alcance de lanzamiento inválido');
  const {files,directories,maxAgentActivities}=input;
  function paths(value:unknown):string[]{
-  if(!Array.isArray(value)||value.length>200||!value.every(safePath)||new Set(value).size!==value.length)return fail('Rutas autorizadas inválidas');
+  if(!Array.isArray(value)||value.length>200||!value.every(p=>safePath(p)&&!isPrototypePath(p))||new Set(value).size!==value.length)return fail('Rutas autorizadas inválidas');
   return [...value];
  }
  const f=paths(files),d=paths(directories);
@@ -42,7 +42,7 @@ export function deriveUnifiedScope(context:PlanningContext):UnifiedLaunchScope{
  if(!Array.isArray(inventory)||inventory.length>500)throw Error('Inventario inválido');
  const files=new Set<string>(),directories=new Set<string>();
  for(const path of inventory){
-  if(!safePath(path)||!sourceFile.test(path))continue;
+  if(isPrototypePath(path)||!safePath(path)||!sourceFile.test(path))continue;
   const parts=path.split('/');
   const root=parts.slice(0,-1).findIndex(p=>sourceRoot.test(p));
   if(root>=0){

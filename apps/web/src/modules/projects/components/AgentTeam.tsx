@@ -1,8 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {claudeUsageKeys,parseClaudeUsage,type ExecutionProfile,type RunnerState} from '@agent/contracts';
 import {Icon,Panel} from '../../../shared/components';
-import {useActivityLog} from '../hooks/useActivityLog';
-import type {ActivityLogRow} from '../services/activity-log.service';
+import {useActivityLog,type ActivityLogRow} from '../hooks/useActivityLog';
 import './AgentTeam.css';
 type AgentEvent={slot:number;kind:string;body:string;row:ActivityLogRow};
 function decode(row:ActivityLogRow):AgentEvent|null{

@@ -195,7 +195,7 @@ test('Nest CLI builds the native entrypoint and the development supervisor launc
 });
 test('Native compiled API startup refuses an unactivated state root without leaking configuration',async()=>{
  const {spawnSync}=await import('node:child_process');
- const {mkdtempSync,rmSync}=await import('node:fs');
+ const {mkdtempSync,rmSync,writeFileSync}=await import('node:fs');
  const {tmpdir}=await import('node:os');
  const {join}=await import('node:path');
  const {fileURLToPath}=await import('node:url');
@@ -207,6 +207,11 @@ test('Native compiled API startup refuses an unactivated state root without leak
   assert.match(result.stderr,/ACC API startup refused/);
   assert.doesNotMatch(result.stdout+result.stderr,/fixture_secret_not_for_output|Código de sesión local/);
   assert.equal(existsSync(join(stateRoot,'postgres-activation.json')),false);
+  writeFileSync(join(stateRoot,'postgres-activation.json'),'{invalid marker}');
+  const invalid=spawnSync(process.execPath,[fileURLToPath(new URL('dist/main.js',api))],{env:{...process.env,ACC_STATE_ROOT:stateRoot,ACC_DATABASE_URL:fixture},encoding:'utf8',timeout:15000,windowsHide:true});
+  assert.ifError(invalid.error);assert.equal(invalid.status,1);
+  assert.match(invalid.stderr,/Invalid local activation marker/);
+  assert.doesNotMatch(invalid.stdout+invalid.stderr,/fixture_secret_not_for_output|Código de sesión local/);
  }finally{rmSync(stateRoot,{recursive:true,force:true});}
 });
 

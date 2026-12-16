@@ -1,5 +1,5 @@
 import {parseClaudeUsage} from '@agent/contracts';
-import type {ActivityLogRow} from '../services/activity-log.service';
+import type {ActivityLogRow} from '../hooks/useActivityLog';
 export type AgentEvent={slot:number;kind:string;body:string;row:ActivityLogRow};
 // The planning host already stores sanitized public actions with a null activity.
 // Project them onto the single planner slot without inventing a second invocation

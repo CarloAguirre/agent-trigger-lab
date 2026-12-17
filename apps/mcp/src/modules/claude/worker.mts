@@ -107,7 +107,7 @@ export function createClaudeWorker(folder:string,command:Command=runCommand,reso
      throw Error(line??'Visual gate unavailable; inspect Playwright, ports, fonts and runtime');
     }
     const evidence:unknown=JSON.parse(result.stdout);
-    if(!validVisualEvidence(evidence,false)||evidence.schema!==2||evidence.artifactId!==artifactId)throw Error('Visual gate returned invalid evidence');
+    if(!validVisualEvidence(evidence,false)||evidence.schema!==3||evidence.artifactId!==artifactId)throw Error('Visual gate returned invalid evidence');
     return evidence;
    };
    const snapshot=recovery?technicalSnapshot(repository,sha,await git(['ls-tree','-r','-z',sha]),recovery.input.paths):null;
@@ -198,9 +198,12 @@ export function createClaudeWorker(folder:string,command:Command=runCommand,reso
     try{proof=await validationDb(environment=>c.visual(environment))}catch(e){if(e instanceof Error&&e.message.startsWith('VISUAL_ERROR '))emit('[ACC] '+e.message);throw e}
     await authorize();
     const summary=visualSummary(proof);
-    emit('[ACC] ACC-VIS-003 · Reproducibilidad verificada · '+(proof.schema===2?proof.rechecks.length:0)+' pares repetidos');
+    emit('[ACC] ACC-VIS-003 · Reproducibilidad verificada · '+(proof.schema!==1?proof.rechecks.length:0)+' pares repetidos');
     emit('[ACC] ACC-VIS-004 · '+(summary.pass?'PASS':'FAIL')+' · '+summary.similarity.toFixed(6)+'% · '+summary.differentPixels+' px · '+proof.artifactId);
-    return {proof,feedback:summary.pass?'':'Fidelidad visual FAIL (mínimo global 99.9991%, por captura 99.998%): '+JSON.stringify({globalPass:summary.globalPass,differentPixels:summary.differentPixels,failed:summary.failed})+'. Capturas y diffs locales en .agent-trigger-lab/visual-evidence/'+proof.artifactId+'. Corrige exclusivamente archivos autorizados; no alteres la referencia ni las pruebas.'};
+    if(proof.schema===3)emit('[ACC] ACC-VIS-006 · '+(summary.pass?'PASS':'FAIL')+' · '+summary.exactDifferentPixels+' px exactos · '+summary.differentPixels+' px efectivos');
+    const evidenceRoot=join(homedir(),'.agent-trigger-lab','visual-evidence',proof.artifactId);
+    const relevant=summary.rows.filter(r=>r.worstPixels>0).sort((a,b)=>b.worstPixels-a.worstPixels).map(r=>({scenario:r.scenario,width:r.width,height:r.height,exact:r.worstExactPixels,effective:r.worstPixels,files:['reference','actual','diff'].map(kind=>join(evidenceRoot,r.scenario+'-'+r.width+'x'+r.height+'-'+kind+'.png'))}));
+    return {proof,feedback:summary.pass?'':'Fidelidad visual FAIL (mínimo global 99.9991%, por captura 99.998%): '+JSON.stringify({globalPass:summary.globalPass,differentPixels:summary.differentPixels,exactDifferentPixels:summary.exactDifferentPixels,failed:summary.failed,evidence:relevant})+'. Evidencia generada por ACC, rutas absolutas de solo lectura. Lee únicamente los PNG indicados si Read lo permite; si no, usa los datos anteriores e informa la limitación. No busques otros directorios ni modifiques evidencia. Corrige exclusivamente archivos autorizados; no alteres la referencia ni las pruebas.'};
    }
    async function finishCommit(commit:string,attempt:number,tdd:ClaudeTdd){
     if(pg){const delta=await git(['diff','--name-only','--no-renames','-z',input.base,commit]);await verifyChangedManifests(c.directory,input.base,delta.split('\0').filter(Boolean),git);}

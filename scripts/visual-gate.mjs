@@ -5,7 +5,8 @@ import {join,resolve,dirname} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createServer} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
-import {requiresVisualGate,visualReferencePath,visualViewports,prototypeReferencePath,visualSummary} from '@agent/contracts';
+import {requiresVisualGate,visualReferencePath,visualViewports,prototypeReferencePath,visualSummary,visualEdgePolicy} from '@agent/contracts';
+import {comparePixelPayload} from './visual-pixels.mjs';
 // Expose only fixed stages and controlled error categories, never raw app
 // logs or arbitrary URLs. stderr is separate from the JSON evidence.
 const knownVisualErrors=new Set(['Invalid host input','Invalid visual scenarios','Symlink reference','Invalid visual asset','Visual runtime requires dev:api and dev:web','App process exited','App did not start','Visual page unavailable','Visual font or stylesheet unavailable','Screenshot dimensions mismatch','npm CLI unavailable','Visual state did not stabilize','Visual scenario did not open dialog','Visual rendering is not reproducible']);
@@ -155,12 +156,7 @@ async function capture(browser,root,files,scenario,viewport,isReference,fonts){
  }finally{await context.close()}
 }
 export async function compareImages(page,a,b,width,height){
- return page.evaluate(async ({a,b,width,height})=>{
-  const decode=async s=>{const img=new Image();img.src='data:image/png;base64,'+s;await img.decode();if(img.width!==width||img.height!==height)throw Error('Screenshot dimensions mismatch');const c=document.createElement('canvas');c.width=width;c.height=height;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0);return ctx.getImageData(0,0,width,height)};
-  const x=await decode(a),y=await decode(b),c=document.createElement('canvas');c.width=width;c.height=height;const ctx=c.getContext('2d'),d=ctx.createImageData(width,height);let differentPixels=0;
-  for(let i=0;i<x.data.length;i+=4){const mismatch=x.data[i]!==y.data[i]||x.data[i+1]!==y.data[i+1]||x.data[i+2]!==y.data[i+2]||x.data[i+3]!==y.data[i+3];if(mismatch){differentPixels++;d.data.set([255,0,90,255],i)}else d.data.set([Math.round(x.data[i]*.35),Math.round(x.data[i+1]*.35),Math.round(x.data[i+2]*.35),255],i)}
-  ctx.putImageData(d,0,0);return {differentPixels,diff:c.toDataURL('image/png').split(',')[1]};
- },{a:a.toString('base64'),b:b.toString('base64'),width,height});
+ return page.evaluate(comparePixelPayload,{a:a.toString('base64'),b:b.toString('base64'),width,height,policy:visualEdgePolicy});
 }
 async function run(input,setStage=()=>{}){
  setStage('input');
@@ -195,18 +191,18 @@ async function run(input,setStage=()=>{}){
    setStage('actual');const b=await capture(browser,root,files,scenario,viewport,false,fonts);
    setStage('compare');const result=await compareImages(compare,a,b,viewport.width,viewport.height),prefix=scenario.id+'-'+viewport.width+'x'+viewport.height;
    await Promise.all([writeFile(join(dir,prefix+'-reference.png'),a),writeFile(join(dir,prefix+'-actual.png'),b),writeFile(join(dir,prefix+'-diff.png'),Buffer.from(result.diff,'base64'))]);
-   results.push({scenario:scenario.id,...viewport,differentPixels:result.differentPixels,totalPixels:viewport.width*viewport.height});
+   results.push({scenario:scenario.id,...viewport,differentPixels:result.differentPixels,effectivePixels:result.effectivePixels,totalPixels:viewport.width*viewport.height});
    if(result.differentPixels>0){
     // Fresh sessions for both sides. Preserve first pair and repeat; never
     // subtract baseline noise or choose whichever screenshot matches best.
     setStage('reference');const a2=await capture(browser,root,files,scenario,viewport,true,fonts);
     setStage('actual');const b2=await capture(browser,root,files,scenario,viewport,false,fonts);
     setStage('compare');const aa=await compareImages(compare,a,a2,viewport.width,viewport.height),bb=await compareImages(compare,b,b2,viewport.width,viewport.height),ab=await compareImages(compare,a2,b2,viewport.width,viewport.height);
-    rechecks.push({scenario:scenario.id,width:viewport.width,referencePixels:aa.differentPixels,actualPixels:bb.differentPixels,differentPixels:ab.differentPixels});
+    rechecks.push({scenario:scenario.id,width:viewport.width,referencePixels:aa.differentPixels,actualPixels:bb.differentPixels,differentPixels:ab.differentPixels,effectivePixels:ab.effectivePixels});
     await Promise.all([writeFile(join(dir,prefix+'-reference-repeat.png'),a2),writeFile(join(dir,prefix+'-actual-repeat.png'),b2),writeFile(join(dir,prefix+'-diff-repeat.png'),Buffer.from(ab.diff,'base64')),writeFile(join(dir,prefix+'-reference-repro.png'),Buffer.from(aa.diff,'base64')),writeFile(join(dir,prefix+'-actual-repro.png'),Buffer.from(bb.diff,'base64'))]);
    }
   }
-  setStage('write-report');const evidence={schema:2,artifactId,results,rechecks};await writeFile(join(dir,'report.json'),JSON.stringify(evidence,null,2));
+  setStage('write-report');const evidence={schema:3,artifactId,results,rechecks};await writeFile(join(dir,'report.json'),JSON.stringify(evidence,null,2));
   if(visualSummary(evidence).unstable.length)throw Error('Visual rendering is not reproducible');
   return evidence;
  }finally{await browser.close().catch(()=>{});for(const child of children)stop(child)}

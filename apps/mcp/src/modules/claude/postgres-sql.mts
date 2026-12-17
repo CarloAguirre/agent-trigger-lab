@@ -16,7 +16,7 @@ async function readSql(root:string,path:string){
  // This SQL-only interface deliberately does not support psql metacommands,
  // backslash escapes or explicit transaction control.
  if(!Buffer.from(sql,'utf8').equals(bytes)||!sql.trim()||/[\0\\]/.test(sql)||/(?:^|;)\s*(?:COMMIT|ROLLBACK|START\s+TRANSACTION|BEGIN\s*(?:;|TRANSACTION|WORK))\b/i.test(sql))throw invalid();
- return sql;
+ return sql.replace(/\r\n/g,'\n');
 }
 export async function readSqlInventory(root:string,git:(args:string[])=>Promise<string>):Promise<SqlInventory>{
  const raw=await git(['ls-files','-z','--cached','--others','--exclude-standard','--',migrationDirectory,seedPath]);

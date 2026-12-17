@@ -184,7 +184,8 @@ async function run(input,setStage=()=>{}){
   // Starting together can race on the same TypeScript output.
   for(const [script,label,url] of [['dev:api','api',apiOrigin+'/api/health'],['dev:web','web',webOrigin+'/']]){
    setStage('start-'+label);
-   const child=spawn(process.execPath,[npm,'--ignore-scripts','run',script],{cwd:root,env:process.env,shell:false,windowsHide:true,detached:false,stdio:'ignore'});
+   const {DATABASE_URL:_db,TEST_DATABASE_URL:_testDb,...publicEnv}=process.env;
+   const child=spawn(process.execPath,[npm,'--ignore-scripts','run',script],{cwd:root,env:script==='dev:api'?process.env:publicEnv,shell:false,windowsHide:true,detached:false,stdio:'ignore'});
    child.on('error',()=>{});children.push(child);
    setStage('ready-'+label);await ready(url,children);
   }

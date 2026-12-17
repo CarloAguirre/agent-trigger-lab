@@ -1,0 +1,5 @@
+# Verification without an artificial commit
+
+For an original EDT description consisting exactly of `ACC_VERIFY_EXISTING: build,test` (or `ACC_VERIFY_EXISTING: build,test,visual`), the plan retains the exact marker as objective and validation, with acceptance `npm run build`, `npm test` (plus `Pixel Perfect` for visual). Only this explicitly mechanical contract can use the unchanged-SHA path. All existing functional activities retain their original criteria and normal workflow; ACC must not infer eligibility from a green build or a generic verification title.
+
+ACC runs install/build/test and any required visual/DB gates. When successful it stores activity-bound evidence without invoking Claude, creating a commit or pushing. Failed checks can enter the normal authorized correction path. The backend independently checks the original EDT and reviewed plan, the exact proof and branch. Distinct activities sharing a SHA have separate local journal keys. No empty integration PR if the project made no changes. Existing final SHA validation is retained for development commits. Native Windows integration remains to be exercised.

@@ -1,13 +1,13 @@
 import {mkdirSync,lstatSync,readFileSync,openSync,writeFileSync,fsyncSync,closeSync,renameSync,unlinkSync} from 'node:fs';
 import {join} from 'node:path';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {validClaudeLocalScope,matchesClaudeLocalEvidence,type ClaudeLocalScope,type ClaudeLocalEvidence} from '@agent/contracts';
 // Host-owned local evidence journal; outside model workspace, no authorization
 // tokens or mutable acceptance decisions. Never use a proof for a different SHA.
 export function createLocalProofStore(root:string){
  function file(scope:ClaudeLocalScope){
   if(!validClaudeLocalScope(scope))throw Error('Invalid local evidence scope');
-  return join(root,scope.projectId+'-'+scope.commit+'.json');
+  return join(root,scope.projectId+'-'+scope.commit+(scope.verificationOnly?'-verify-'+createHash('sha256').update(JSON.stringify([scope.proposalHash,scope.activityId])).digest('hex'):'')+'.json');
  }
  function read(scope:ClaudeLocalScope):ClaudeLocalEvidence|null{
   const path=file(scope);

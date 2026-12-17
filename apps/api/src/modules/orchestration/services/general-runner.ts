@@ -6,7 +6,7 @@ import {createFileRunnerStore} from '../repositories/file-runner.store.js';
 import {randomUUID} from 'node:crypto';
 import {createVerifiedDraftPr} from '../domain/integration-pr.js';
 import {verifyRefs,verifyInitialRefs,verifyScopedCommit,selectCiRun,verifyCiJobs,verifyRepairRun} from '../domain/general-verification.js';
-import {selectParallelWave,isRepository,isSha,validPaths,matchesClaudeLocalEvidence,validExecutionProfile,executionProfileOf,prototypeSourceAuthority,requiresVisualGate,validVisualEvidence,validPostgresEvidence,type ExecutionProfile} from '@agent/contracts';
+import {existingVerification,selectParallelWave,isRepository,isSha,validPaths,matchesClaudeLocalEvidence,validExecutionProfile,executionProfileOf,prototypeSourceAuthority,requiresVisualGate,validVisualEvidence,validPostgresEvidence,type ExecutionProfile} from '@agent/contracts';
 import {verifyReviewedPlan,assertLocalCdPolicy,initialGeneralState,transitionGeneral,chooseGeneralActivity,remainingGeneralPlan,nextGeneralInfo as nextInfo,humanResolutionPatch} from '../domain/general-state.js';
 import {workspaceView} from '@agent/contracts/workspace-view';
 import {workspaceDetails,validWorkspaceDetails} from '@agent/contracts/workspace-details';
@@ -149,10 +149,12 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
   const p=await checked(s),n=await choose(s,p);
   const agents=p.plan.activities.filter(a=>a.mode==='AGENT');
   if(s.integrationPrRequired&&!s.integrationPr&&agents.length>0&&agents.every(a=>s.history.some(h=>h.activityId===a.id&&h.conclusion==='success'))){
-   if(!s.lastCommit||s.lastCommit===s.base)fail('No hay SHA final verificado para integración');
+   if(!s.lastCommit)fail('No hay SHA final verificado para integración');
+   if(s.lastCommit!==s.base){
    const assertCurrent=async()=>{requireAllowed(s.projectId);const currentState=await read(s.projectId);if(!currentState||currentState.phase!=='COMPLETED'||currentState.executionId!==s.executionId||currentState.lastCommit!==s.lastCommit)fail('Integración detenida o estado cambió');await checked(s);await checkRefs(s,s.lastCommit);requireAllowed(s.projectId)};
    const proof=await createVerifiedDraftPr(gh,{repository:s.repository,baseBranch:s.baseBranch,branch:s.branch,base:s.base,head:s.lastCommit,proposalHash:s.proposalHash,projectId:s.projectId},assertCurrent,now);
    await assertCurrent();s=await save(s,{...s,integrationPr:proof});
+   }
   }
   const next=await move(s,n.phase,{next:nextInfo(n),message:n.message|| (n.phase==='PROJECT_COMPLETED'?'Todas las actividades registradas; revisa la evidencia funcional.':'Siguiente actividad lista.')});
   if(n.phase!=='NEXT_READY'){await publishView(next,p);await revoke(s.projectId);return {runner:next}}
@@ -168,29 +170,32 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
    const session=await sessionStatus(id);if(!await current(s))return;
    if(session.contextObservation&&JSON.stringify(session.contextObservation)!==JSON.stringify(s.contextObservation)){s=await save(s,{...s,contextObservation:session.contextObservation})}requireActivity(s);
    const head=await checkRefs(s);if(!await current(s))return;
-   if(head===s.activityBase){
+   const original=(await projects.get(id)).activities.find(x=>x.id===s.activityId);
+   const verification=s.claudeLocalRequired&&original?existingVerification({...a,description:original.description}):null;
+   const sameScope=head===s.activityBase&&verification?{projectId:id,activityId:s.activityId,proposalHash:s.proposalHash,repository:s.repository,branch:s.branch,base:s.activityBase,commit:head,verificationOnly:true as const}:null;
+   const sameProof=sameScope&&claudeLocal?await claudeLocal.check(sameScope):null;if(!await current(s))return;
+   if(head===s.activityBase&&!sameProof){
     if(s.commit)fail('La rama retrocedió');
     if(s.reconcileOnly||['STOPPED','EXPIRED'].includes(session.phase)||now()>=s.expiresAt){const evidence=shutdownObservation(session.contextObservation);const reason=now()>=s.expiresAt?(evidence&&typeof evidence.claimed==='number'&&typeof evidence.requests==='number'&&evidence.claimed<evidence.requests?'DISPATCH_UNCONFIRMED: contexto no recuperado.':'COMMIT_TIMEOUT: sin commit verificable durante la autorización.'):(session.reason||session.phase);await finish(s,'STOPPED',{message:'Sin commit nuevo. Sesión detenida: '+reason+'. Reanuda explícitamente.'});return}
     schedule(id);return;
    }
    if(s.commit&&head!==s.commit)fail('La rama cambió durante CI');
-   const c=await api(s.repository,'commits/'+head);if(!await current(s))return;
-   verifyScopedCommit(s,head,c);
-   tickets.delete(id);const waiting=s.commit?s:await move(s,'WAITING_CI',{commit:head,message:'Commit localizado; verificando CI.'});
+   if(!sameProof){const c=await api(s.repository,'commits/'+head);if(!await current(s))return;verifyScopedCommit(s,head,c);}
+   tickets.delete(id);const waiting=s.commit?s:await move(s,'WAITING_CI',{commit:head,message:sameProof?'SHA existente; verificando evidencia local.':'Commit localizado; verificando CI.'});
    await publishView(waiting,p);if(!await current(s))return;
    if(s.claudeLocalRequired){
     if(!claudeLocal)fail('Claude local no disponible');
-    const scope={projectId:id,activityId:s.activityId,proposalHash:s.proposalHash,repository:s.repository,branch:s.branch,base:s.activityBase,commit:head};
-    const proof=await claudeLocal.check(scope);if(!await current(s))return;
+    const scope=sameProof&&sameScope?sameScope:{projectId:id,activityId:s.activityId,proposalHash:s.proposalHash,repository:s.repository,branch:s.branch,base:s.activityBase,commit:head};
+    const proof=sameProof??await claudeLocal.check(scope);if(!await current(s))return;
     if(!proof){if(now()>=s.expiresAt||s.reconcileOnly){await finish(waiting,'BLOCKED',{message:'Commit conservado; evidencia local exacta no disponible. Revisión requerida.'});return}schedule(id);return}
     if(!matchesClaudeLocalEvidence(proof,scope)||proof.completedAt>s.expiresAt||proof.completedAt>now())fail('Evidencia Claude local no corresponde al commit autorizado');
     const finalVisual=requiresVisualGate(p.context.repository.paths)&&p.plan.activities.filter(a=>a.mode==='AGENT'&&!s.history.some(h=>h.activityId===a.id&&h.conclusion==='success')).length===1;
     if(s.postgresRequired===true&&!validPostgresEvidence(proof.postgres))fail('Falta evidencia PostgreSQL del SHA definitivo');
     if(!s.postgresRequired&&proof.postgres!==undefined)fail('Evidencia PostgreSQL no autorizada');
-    if(finalVisual&&!validVisualEvidence(proof.visual))fail('Falta evidencia Pixel Perfect del SHA definitivo');
+    if((finalVisual||verification?.visual)&&!validVisualEvidence(proof.visual))fail('Falta evidencia Pixel Perfect del SHA definitivo');
     await checkRefs(s,head);if(!await current(s))return;await checked(s);
     const entry:GeneralCiHistory={activityId:s.activityId,wbs:s.wbs,title:s.title,base:s.activityBase,commit:head,runId:null,conclusion:'success',scopeVerified:true,claudeLocal:proof};
-    const done=await move(waiting,'COMPLETED',{lastCommit:head,commit:head,runId:null,conclusion:'success',history:[...s.history,entry],claudeLocal:proof,message:'Alcance, build y test locales verificados para el SHA publicado; aceptación funcional pendiente.'});
+    const done=await move(waiting,'COMPLETED',{lastCommit:head,commit:head,runId:null,conclusion:'success',history:[...s.history,entry],claudeLocal:proof,message:proof.verificationOnly?'Validaciones explícitas aprobadas sobre el SHA existente; sin cambios ni commit adicional.':'Alcance, build y test locales verificados para el SHA publicado; aceptación funcional pendiente.'});
     detach(id);await publishView(done,p);await revoke(id,false);if((await read(id))?.phase==='COMPLETED'&&allowed(id))await advance(done);return;
    }
    const runs=await api(s.repository,'actions/workflows/'+s.workflowId+'/runs?event=push&head_sha='+head+'&branch='+encodeURIComponent(s.branch)+'&per_page=100');

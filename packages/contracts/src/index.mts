@@ -21,6 +21,7 @@ export * from './policies/taskflow-scope.mjs';
 
 export * from './policies/project-policy.mjs';
 export * from './policies/parallel-policy.mjs';
+export * from './policies/verification-policy.mjs';
 
 export type * from './dtos/workspace.mjs';
 

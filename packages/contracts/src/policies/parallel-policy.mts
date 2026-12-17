@@ -1,3 +1,4 @@
+import {existingVerification} from './verification-policy.mjs';
 import {validPaths,selectGeneral} from './project-policy.mjs';
 import type {ProjectDetail} from '../dtos/projects.mjs';
 import type {ValidatedPlan} from '../dtos/planning.mjs';
@@ -14,7 +15,7 @@ export function parallelBarrier(paths:readonly string[]){
 }
 function eligible(a:unknown):a is ParallelTask{
  const t=object(a);
- return typeof t.id==='string'&&t.id.length>0&&t.id.length<=200&&t.mode==='AGENT'&&typeof t.wbs==='string'&&typeof t.title==='string'&&typeof t.description==='string'&&Array.isArray(t.dependencies)&&t.dependencies.every(x=>typeof x==='string')&&Array.isArray(t.blockers)&&t.blockers.length===0&&validPaths(t.paths)&&!parallelBarrier(t.paths);
+ return !existingVerification(t)&&typeof t.id==='string'&&t.id.length>0&&t.id.length<=200&&t.mode==='AGENT'&&typeof t.wbs==='string'&&typeof t.title==='string'&&typeof t.description==='string'&&Array.isArray(t.dependencies)&&t.dependencies.every(x=>typeof x==='string')&&Array.isArray(t.blockers)&&t.blockers.length===0&&validPaths(t.paths)&&!parallelBarrier(t.paths);
 }
 export function validParallelActivities(primary:unknown,siblings:unknown,capacity=5):siblings is ParallelTask[]{
  if(!Number.isInteger(capacity)||capacity<2||capacity>5||!eligible(primary)||!Array.isArray(siblings)||!siblings.length||siblings.length>=capacity||!siblings.every(eligible))return false;

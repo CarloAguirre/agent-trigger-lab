@@ -16,6 +16,7 @@ interface Dependencies{
  globalMode?:boolean;
  assertOwned():void;
  dispatchClaude?:(launchId:string,bootstrap:string)=>Promise<void>;
+ drainClaude?:(launchId:string)=>Promise<void>;
  execution?:{stop(id:string):Promise<UnifiedLaunchStatus>;expire(id:string):Promise<UnifiedLaunchStatus>;observe?(id:string):Promise<UnifiedLaunchStatus>};
 }
 export interface UnifiedLocalPort{
@@ -28,6 +29,7 @@ export interface UnifiedLocalPort{
 // current-project fence even if config changes during the GitHub reads.
 export function createUnifiedLocalService(d:Dependencies):UnifiedLocalPort{
  let issuing=false;
+ const stopping=new Map<string,Promise<UnifiedLaunchStatus>>();
  function id(value:string){if(!unifiedId(value))throw Error('Proyecto inválido')}
  async function activeRecord(){
   d.assertOwned();const record=await d.active();if(!record)return null;
@@ -44,6 +46,7 @@ export function createUnifiedLocalService(d:Dependencies):UnifiedLocalPort{
   if(!validLaunchSelection(request)||d.globalMode!==true&&Object.hasOwn(request,'profile')||d.globalMode===true&&!Object.hasOwn(request,'profile'))throw Error('Selecciona un agente y perfil de ejecución');
   const selection=Object.hasOwn(request,'profile')?request as {profile:ExecutionProfile}:undefined;
   if(issuing)throw Error('Ya se está preparando una solicitud');
+  if(stopping.size)throw Error('ACC está finalizando la pausa; vuelve a consultar el estado');
   issuing=true;
   try{
    d.assertOwned();
@@ -74,7 +77,16 @@ export function createUnifiedLocalService(d:Dependencies):UnifiedLocalPort{
  async function stop(projectId:string,launchId:string){
   id(projectId);id(launchId);d.assertOwned();
   const s=await d.lifecycle.get(launchId);if(s.projectId!==projectId)throw Error('Solicitud no disponible');
-  d.assertOwned();return (d.execution??d.lifecycle).stop(launchId);
+  d.assertOwned();
+  const pending=stopping.get(launchId);if(pending)return pending;
+  const task=(async()=>{
+   // Revoke first. The local host drains only this launch and may persist
+   // private recovery refs; no new activity can be dispatched during drain.
+   const result=await (d.execution??d.lifecycle).stop(launchId);
+   if(d.drainClaude&&(s.profile?.agent==='CLAUDE'||!d.globalMode&&d.dispatchClaude))await d.drainClaude(launchId);
+   return result;
+  })().finally(()=>{stopping.delete(launchId)});
+  stopping.set(launchId,task);return task;
  }
  return {issue,active,stop};
 }

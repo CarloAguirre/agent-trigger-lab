@@ -113,7 +113,12 @@ export async function createPostgresRuntime(options:Options){
    if(!logTimer){logTimer=setInterval(()=>{void collector.drain()},1000);logTimer.unref?.()}
    void collector.drain();
   }:undefined;
-  const unifiedLocal=createUnifiedLocalService({lifecycle,execution,dispatchClaude,globalMode:options.globalMode,recoverySource:(id,revision)=>unifiedLaunches.recoverySource(id,revision),runner:id=>general.get(id),active:()=>unifiedLaunches.active(),project:id=>projects.get(id),current:id=>current.get(id),prepare:(project,config)=>preparePlannerState(project,config,{...options.integrationOptions,generic:true}),assertOwned:()=>owned.assertOwned(),assertIdle:async (id,profile)=>{
+  const drainClaude=dispatchClaude?async(launchId:string)=>{
+   owned.assertOwned();const r=await fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+options.unifiedBridgeKey},body:JSON.stringify({action:'stop',launchId}),redirect:'error',signal:AbortSignal.timeout(90000)});
+   if(!r.ok||(await r.json())?.stopped!==true)throw Error('Pausa local no confirmada');
+   await collector.drain();
+  }:undefined;
+  const unifiedLocal=createUnifiedLocalService({lifecycle,execution,dispatchClaude,drainClaude,globalMode:options.globalMode,recoverySource:(id,revision)=>unifiedLaunches.recoverySource(id,revision),runner:id=>general.get(id),active:()=>unifiedLaunches.active(),project:id=>projects.get(id),current:id=>current.get(id),prepare:(project,config)=>preparePlannerState(project,config,{...options.integrationOptions,generic:true}),assertOwned:()=>owned.assertOwned(),assertIdle:async (id,profile)=>{
    if(options.globalMode&&profile?.agent==='CLAUDE')localCd?.claudeBinding((await current.get(id)).integrations.github?.repository);
    if(localCd&&(options.globalMode?profile?.localCd:true))localCd.assertReady((await current.get(id)).integrations.github?.repository);
    const prior=await general.get(id);if(!options.globalMode&&prior&&(prior.claudeLocalRequired===true)!==!!claudeLocal)throw Error('El proyecto fue iniciado en otro modo de ejecución');

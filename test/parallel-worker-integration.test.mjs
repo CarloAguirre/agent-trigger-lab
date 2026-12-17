@@ -10,7 +10,7 @@ import {executable,runCommand} from '../apps/mcp/dist/modules/claude/process.mjs
 import {matchesClaudeLocalEvidence} from '@agent/contracts';
 // Real Git worktrees, real npm install/build/test, mocked provider invocations.
 // Remote is a fixture-only bare repository; no GitHub or paid model traffic.
-test('two writers overlap; each candidate is validated locally then integrated and pushed in order without more AI',{timeout:180000},async t=>{
+test('two writers overlap; each candidate is validated locally then integrated and pushed in order without more AI',{timeout:240000},async t=>{
  const root=await realpath(await mkdtemp(join(tmpdir(),'acc-wave-'))),repo=join(root,'repo'),remote=join(root,'remote.git');
  t.after(()=>rm(root,{recursive:true,force:true}));await mkdir(repo);
  const gitPath=await executable('git'),nodePath=await executable('node');
@@ -68,4 +68,34 @@ test('two writers overlap; each candidate is validated locally then integrated a
  assert.ok(matchesClaudeLocalEvidence(proofs[2],{projectId,activityId:'verify',proposalHash:input.proposalHash,repository,branch,base:second.commit,commit:second.commit,verificationOnly:true}));
  assert.equal(run(repo,['rev-parse','HEAD']),second.commit);assert.equal(run(remote,['rev-parse','refs/heads/'+branch]),second.commit);
  assert.ok(events.some(([m,a])=>a==='verify'&&m.includes('sin Claude, sin commit, sin push')));
+ // Stop during an actual worker invocation: Git/npm are real, only Claude
+ // is mocked. Resume must see the existing bytes and no premature push.
+ const pauseTask={...task('a'),id:'pause',wbs:'pause'};
+ const pausedInput={...secondInput,base:second.commit,activityId:'pause',activity:pauseTask,paths:pauseTask.paths,expiresAt:Date.now()+120000};
+ const abort=new AbortController(),pauseEvents=[];let writerCalls=0;
+ const pauseCommand=async(file,args,o)=>{
+  if(!args.includes('--print'))return command(file,args,o);
+  writerCalls++;
+  if(writerCalls===1){
+   await writeFile(join(o.cwd,'src/a.ts'),'partial output');
+   abort.abort();throw Error('Command cancelled');
+  }
+  assert.equal(await readFile(join(o.cwd,'src/a.ts'),'utf8'),'partial output');
+  assert.match(o.input,/Implementación interrumpida por Stop/);
+  await writeFile(join(o.cwd,'src/a.ts'),'finished output');
+  return {code:0,stdout:JSON.stringify({type:'result',subtype:'success',is_error:false,session_id:args[args.indexOf('--session-id')+1],result:'done'}),stderr:''};
+ };
+ const pauseWorker=createClaudeWorker(repo,pauseCommand,async name=>name==='claude'?nodePath:executable(name));
+ const onPauseProof=p=>proofs.push(p),pauseEmit=m=>pauseEvents.push(m);
+ await assert.rejects(pauseWorker.develop(pausedInput,abort.signal,authorize,onPauseProof,pauseEmit),/Command cancelled/);
+ assert.equal(run(remote,['rev-parse','refs/heads/'+branch]),second.commit);
+ assert.equal(proofs.length,3);
+ assert.ok(pauseEvents.some(m=>m.includes('Checkpoint de pausa persistido')));
+ assert.equal(await readFile(join(repo,'src/a.ts'),'utf8'),'partial output');
+ const resumed=await pauseWorker.develop({...pausedInput,expiresAt:Date.now()+120000},new AbortController().signal,authorize,onPauseProof,pauseEmit);
+ assert.equal(writerCalls,2);assert.equal(proofs.length,4);
+ assert.equal(run(remote,['rev-parse','refs/heads/'+branch]),resumed.commit);
+ assert.equal(await readFile(join(repo,'src/a.ts'),'utf8'),'finished output');
+ assert.equal(run(repo,['rev-parse','main']),base);
+
 });

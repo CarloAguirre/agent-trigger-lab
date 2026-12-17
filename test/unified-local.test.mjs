@@ -104,3 +104,16 @@ test('One Play accepts an abandoned legacy context but never replaces an existin
 test('Global Play routes selected provider, persists immutable profile and never gives Claude a Desktop prompt',async()=>{const dispatched=[];const f=fixture({globalMode:true,execution:{stop:async()=>{throw Error('unused')},expire:async()=>{throw Error('unused')}},dispatchClaude:async(...a)=>dispatched.push(a)});await assert.rejects(()=>f.service.issue(id));await assert.rejects(()=>f.service.issue(id,{profile:{agent:'CLAUDE',localCd:true,integrationPr:false}}));const profile={agent:'CLAUDE',localCd:false,integrationPr:true};await assert.rejects(()=>f.service.issue(id,{profile,workspace:'C:/repo'}));const r=await f.service.issue(id,{profile});assert.equal(r.prompt,'');assert.deepEqual(r.status.profile,profile);assert.deepEqual(f.records.get(r.status.launchId).profile,profile);assert.equal(dispatched.length,1);assert.equal(dispatched[0].length,2);assert.ok(!JSON.stringify(f.records.get(r.status.launchId)).includes('C:/repo'));});
 
 test('Global Desktop Play does not dispatch to Claude and retains one prompt',async()=>{const f=fixture({globalMode:true,execution:{stop:async()=>{throw Error('unused')},expire:async()=>{throw Error('unused')}},dispatchClaude:async()=>{throw Error('wrong agent')}});const profile={agent:'DESKTOP',localCd:true,integrationPr:false};const r=await f.service.issue(id,{profile});assert.match(r.prompt,/open_project_workspace_v81/);assert.deepEqual(r.status.profile,profile);});
+
+test('Dashboard Stop revokes then drains the exact Claude launch before allowing another Play',async()=>{
+ let release,entered;const waiting=new Promise(r=>release=r),started=new Promise(r=>entered=r);
+ const f=fixture({globalMode:true,dispatchClaude:async()=>{},drainClaude:async launchId=>{
+  assert.equal(f.records.get(launchId).phase,'STOPPED');entered();await waiting;
+ }});
+ const profile={agent:'CLAUDE',localCd:false,integrationPr:true};
+ const issued=await f.service.issue(id,{profile});
+ const stopped=f.service.stop(id,issued.status.launchId);
+ await started;
+ await assert.rejects(f.service.issue(id,{profile}),/finalizando la pausa/);
+ release();assert.equal((await stopped).phase,'STOPPED');
+});

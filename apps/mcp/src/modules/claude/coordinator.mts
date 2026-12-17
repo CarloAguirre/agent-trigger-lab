@@ -26,7 +26,7 @@ export function createClaudeCoordinator(client:UnifiedLinkClient,activity:Bridge
  const journal=createLocalProofStore(proofRoot);
  const proofKey=(s:import('@agent/contracts').ClaudeLocalScope)=>JSON.stringify([s.projectId,s.proposalHash,s.activityId,s.base,s.commit,s.verificationOnly===true]);
  function evidence(scope:unknown){if(!validClaudeLocalScope(scope))throw Error('Invalid local evidence scope');const p=proofs.get(proofKey(scope));return matchesClaudeLocalEvidence(p,scope)?structuredClone(p):journal.read(scope)}
- let active:{controller:AbortController;completion:Promise<void>}|null=null;
+ let active:{launchId:string;controller:AbortController;completion:Promise<void>}|null=null;
  async function run(launchId:string,bootstrap:string,controller:AbortController,selectedWorker:ClaudeWorker,emit:ProgressSink,folder?:string){
   const signal=controller.signal;let session:string|undefined,token:string|undefined,monitor:ReturnType<typeof setInterval>|undefined,checking=false,finished=false,normal=false;
   let binding:UnifiedLaunchStatus|undefined;let stage='link';let currentEmit=emit;let published:{activityId:string;commit:string}|undefined;
@@ -111,6 +111,7 @@ export function createClaudeCoordinator(client:UnifiedLinkClient,activity:Bridge
    log('Claude Code: stopped at '+stage+' · '+message);currentEmit('[ACC] Detenido en '+stage+' · '+message);
   }finally{
    finished=true;if(monitor)clearInterval(monitor);
+   if(signal.aborted)currentEmit('[ACC] Pausa · procesos de esta ejecución finalizados');
    if(token&&!normal)try{activity.sessionCall({action:'stop',code:token},2)}catch{}
    if(session&&(!normal||token&&!published))try{await client.stop!(launchId,session)}catch{/* revoked or ambiguous: never replay */}
   }
@@ -119,11 +120,11 @@ export function createClaudeCoordinator(client:UnifiedLinkClient,activity:Bridge
   if(active||!exact(value,typeof worker==='function'?['launchId','bootstrap','workspace']:['launchId','bootstrap'])||!unifiedId(value.launchId)||!unifiedSecret(value.bootstrap))throw Error('Local Claude launch unavailable');
   if(typeof worker==='function'&&(typeof value.workspace!=='string'||!isAbsolute(value.workspace)||value.workspace.length>1000||/[\x00-\x1f]/.test(value.workspace)))throw Error('Invalid paired workspace');
   const selectedWorker=typeof worker==='function'?worker(value.workspace as string):worker;
-  const controller=new AbortController(),job={controller,completion:Promise.resolve()};
+  const controller=new AbortController(),job={launchId:value.launchId,controller,completion:Promise.resolve()};
   active=job;
   job.completion=run(value.launchId,value.bootstrap,controller,selectedWorker,progress.begin(value.launchId),typeof value.workspace==='string'?value.workspace:undefined).finally(()=>{if(active===job)active=null});
   return {accepted:true};
  }
- async function stop(){const job=active;if(job){job.controller.abort();await job.completion}}
+ async function stop(launchId?:string){const job=active;if(job&&(!launchId||job.launchId===launchId)){job.controller.abort();await job.completion}}
  return {start,stop,evidence,progress:progress.read,busy:()=>active!==null};
 }

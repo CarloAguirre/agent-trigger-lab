@@ -26,7 +26,7 @@ export async function prepareParallelWave({folder,primary,capacity,signal,author
  // integrate only it now. Never pay twice for already-validated candidates.
  const existing=await withParallelGit(folder,current,signal,authorize,git=>findParallelCandidate(current,git));
  if(existing)return true;
- if(!siblings?.length)return false;
+ if(!siblings?.length){emit('[ACC] Ejecución individual autorizada',primary.activityId);return false;}
  const items:ClaudeActivity[]=[current,...siblings.map(a=>({...current,activityId:a.id,activity:a as unknown as Record<string,unknown>,paths:a.paths}))];
  const serializeValidation=createValidationQueue(),prepared:{input:ClaudeActivity;directory:string;stage:CandidateStage}[]=[];
  for(const input of items){

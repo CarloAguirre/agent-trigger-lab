@@ -42,6 +42,11 @@ export function createActivityLogRepository(db:DataSource){
   const events=rows.map(r=>({...r,at:r.at.getTime()}));
   return {events,cursor:events.at(-1)?.id??after};
  }
+ async function readDevelopment(projectId:string,launchId:string|undefined,after:number){
+  if(!unifiedId(projectId)||launchId!==undefined&&!unifiedId(launchId)||!integer(after))throw Error('Invalid log scope');
+  const rows=await db.query('SELECT id,launch_id AS "launchId",activity_id AS "activityId",seq,at,message FROM '+s+'.acc_activity_log WHERE project_id=$1 AND activity_id IS NOT NULL AND launch_id=COALESCE($2::uuid,(SELECT launch_id FROM '+s+'.acc_activity_log WHERE project_id=$1 AND activity_id IS NOT NULL ORDER BY id DESC LIMIT 1)) AND id>$3 ORDER BY id LIMIT 200',[projectId,launchId??null,after]) as (Omit<ActivityLogRow,'at'>&{at:Date})[];
+  const events=rows.map(r=>({...r,at:r.at.getTime()}));return {events,cursor:events.at(-1)?.id??after};
+ }
  async function usage(projectId:string){
   if(!unifiedId(projectId))throw Error('Invalid log scope');
   const rows=await db.query('SELECT activity_id AS "activityId",message FROM '+s+'.acc_activity_log WHERE project_id=$1 AND message LIKE $2 ORDER BY id LIMIT 10001',[projectId,claudeUsagePrefix+'%']) as {activityId:string|null;message:string}[];
@@ -49,7 +54,7 @@ export function createActivityLogRepository(db:DataSource){
   const time=await db.query('SELECT activity_id AS "activityId",launch_id AS "launchId",at,message FROM '+s+'.acc_activity_log WHERE project_id=$1 AND activity_id IS NOT NULL AND (message=$2 OR message LIKE $3 OR message LIKE $4 OR message LIKE $5 OR message LIKE $6 OR message LIKE $7 OR message=$8 OR message LIKE $9) ORDER BY id LIMIT 10001',[projectId,activityTimeStart,activityTimeEndPrefix+'%','[ACC] Actividad % · desarrollo autorizado','[Git] Push completado · %','[ACC] Commit % publicado; esperando verificación','[ACC] Detenido en local implementation and validation · %',activityTimeStageStart,activityTimeStageEndPrefix+'%']) as {activityId:string;launchId:string;at:Date;message:string}[];
   return {...summarizeClaudeUsage([...rows.slice(0,10000),...detail.slice(0,10000)],rows.length>10000||detail.length>10000),learning:await knowledge.summary(projectId),timing:summarizeActivityTime(time.slice(0,10000).map(row=>({...row,at:row.at.getTime()}))),timingTruncated:time.length>10000};
  }
- return {append,read,usage,initializeKnowledge:knowledge.initialize};
+ return {append,read,readDevelopment,usage,initializeKnowledge:knowledge.initialize};
 }
 // The API collects independently of either UI. Telemetry never grants or
 // advances work. Serialize drains and retain cursor only after durable insert.

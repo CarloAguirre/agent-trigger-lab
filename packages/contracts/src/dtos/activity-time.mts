@@ -8,7 +8,7 @@ export interface ActivityTiming {
  activityId:string;
  elapsedMs:number|null;
  incompleteAttempts:number;
- open?:{launchId:string;startedAt:number};
+ open?:{launchId:string;startedAt:number;stage?:true};
 }
 export interface ActivityTimeRow {activityId:string|null;launchId:string;at:number;message:string}
 type Attempt={launchId:string;legacyStart?:number;start?:number;end?:number;elapsed?:number;invalid?:boolean;stageStart?:number;stageElapsed?:number;stageInvalid?:boolean};
@@ -35,7 +35,7 @@ export function summarizeActivityTime(rows:readonly ActivityTimeRow[]):ActivityT
   let elapsedMs:number|null=null,incompleteAttempts=0,open:ActivityTiming['open'];
   for(const a of launches.values()){
    const staged=a.stageStart!==undefined||a.stageElapsed!==undefined||a.stageInvalid;
-   if(staged){if(!a.stageInvalid&&a.stageElapsed!==undefined)elapsedMs=(elapsedMs??0)+a.stageElapsed;else incompleteAttempts++;}
+   if(staged){if(!a.stageInvalid&&a.stageElapsed!==undefined)elapsedMs=(elapsedMs??0)+a.stageElapsed;else {incompleteAttempts++;if(!a.stageInvalid&&a.stageStart!==undefined&&a.start===undefined&&(!open||a.stageStart>open.startedAt))open={launchId:a.launchId,startedAt:a.stageStart,stage:true};}}
    const start=a.start??(!staged?a.legacyStart:undefined);
    if(staged&&a.start===undefined&&a.elapsed===undefined)continue;
    // New measurements survive missing start events. Historical timestamps

@@ -56,7 +56,7 @@ export function invocationTimeout(phase:'plan'|'review'|'tdd'|'implementation'|'
 export function createActivityEfficiency(mode:ClaudeEfficiency){
  const limits=mode==='ECONOMY'?{output:120000,fresh:350000}:mode==='DEEP'?{output:480000,fresh:1400000}:{output:240000,fresh:700000};
  let output=0,fresh=0,calls=0,partial=false,warned=false,last:{fingerprint:string;failure:string;diagnostic:string}|undefined;
- function observe(message:string){const s=parseClaudeUsage(message);if(!s)return;calls++;if(s.output===null||s.input===null||s.cacheWrite===null)partial=true;output+=s.output??0;fresh+=(s.input??0)+(s.cacheWrite??0);}
+ function observe(message:string){const s=parseClaudeUsage(message);if(!s)return;calls++;if(s.partial||s.output===null||s.input===null||s.cacheWrite===null)partial=true;output+=s.output??0;fresh+=(s.input??0)+(s.cacheWrite??0);}
  function failure(fingerprint:string,failure:string,diagnostic:string){
   const over=output>=limits.output||fresh>=limits.fresh;
   const warn=over&&!warned;if(warn)warned=true;

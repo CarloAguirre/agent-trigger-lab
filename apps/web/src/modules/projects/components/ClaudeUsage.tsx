@@ -16,7 +16,7 @@ function Cells({t}:{t:ClaudeUsageTotals}){
 }
 function subtotal(rows:Row[]){
  const t=emptyClaudeUsage();
- for(const {totals:s} of rows){t.calls+=s.calls;t.failed+=s.failed;for(const k of tokenKeys){t[k].total+=s[k].total;t[k].reported+=s[k].reported}}
+ for(const {totals:s} of rows){t.calls+=s.calls;t.failed+=s.failed;for(const k of tokenKeys){t[k].total+=s[k].total;t[k].reported+=s[k].reported;if(s[k].partial)t[k].partial=true}}
  return t;
 }
 export function ClaudeUsage({project}:{project:ProjectDetail}){

@@ -34,7 +34,7 @@ export async function runReviewTeam(capacity:number,run:SpecialistRunner,emit:Pr
    const result=await run(role,teamSink(emit,id));
    if(typeof result!=='string'||!result.trim())throw Error('Empty specialist response');
    teamState(emit,id,'DONE',role);
-   return {role,advice:result.slice(0,3000)};
+   return {role,advice:result.trim()};
   }catch(error){teamState(emit,id,'FAILED',role);throw error}
  }));
  if(settled.some(x=>x.status==='rejected'))throw Error('Claude specialist review failed; no writes authorized');

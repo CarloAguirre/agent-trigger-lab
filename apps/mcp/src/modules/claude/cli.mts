@@ -34,18 +34,22 @@ export function parseClaudeOutput(stdout:string,planning:boolean):unknown{
 export const claudeHostPolicy='En Claude Code, ACC es el ejecutor autorizado de Git, instalación, build, test, evidencia local y publicación. Tú planificas o editas archivos del alcance; ACC ejecuta los comandos de validación tras tus cambios y antes de avanzar. No solicites permiso rutinario para Bash ni acceso a GitHub Actions: no necesitas ejecutarlos tú. Una comprobación aún no ejecutada se describe en validation/acceptance, no en blockers. Registra blockers solo para impedimentos concretos verificados que ACC y el agente no pueden resolver dentro del alcance; no inventes ni suprimas impedimentos reales. El plan no declara pruebas realizadas. Aplica íntegramente los principios Pstack incluidos; recupera los documentos pertinentes adicionales del catálogo MCP antes de decidir. No confundas selección de contexto con reducción de criterios.';
 export function createClaudeCli(file:string,command:Command=runCommand){
  const methodology=createPstackTools(),writer=createWriterSession();
- return async function run({cwd,paths,planning=false,readOnly=false,phase,efficiency='BALANCED',prompt,repairPrompt,model,signal,deadline,emit=()=>{}}:{cwd:string;paths:string[];planning?:boolean;readOnly?:boolean;phase?:ClaudeUsagePhase;efficiency?:ClaudeEfficiency;prompt:string;repairPrompt?:string;model?:ReviewModel;signal:AbortSignal;deadline:number;emit?:ProgressSink}){
+ return async function run({cwd,paths,planning=false,readOnly=false,phase,efficiency='BALANCED',prompt,repairPrompt,continuationPrompt,activityPaths,model,signal,deadline,emit=()=>{}}:{cwd:string;paths:string[];planning?:boolean;readOnly?:boolean;phase?:ClaudeUsagePhase;efficiency?:ClaudeEfficiency;prompt:string;repairPrompt?:string;continuationPrompt?:string;activityPaths?:readonly string[];model?:ReviewModel;signal:AbortSignal;deadline:number;emit?:ProgressSink}){
   if(deadline<=Date.now()||signal.aborted)throw Error('Claude authorization expired');
   const stream=createClaudeStream(emit,paths);let streamed=false;
   emit('[Pstack] Versión fijada: '+pstackSource.commit);
   const effectivePhase=planning?'plan':readOnly?'review':phase??'implementation';
-  const dispatch=writer.begin({cwd,paths,efficiency,phase:effectivePhase});
+  const dispatch=writer.begin({cwd,paths,efficiency,phase:effectivePhase,activityPaths});
   const selected=phasePstackPaths(Object.keys(bundledPstack),efficiency,effectivePhase);
-  const core=await methodology.coreContext(path=>emit('[Pstack] Documento verificado e incluido en contexto: '+path),selected);
+  const prior=dispatch?.resume&&dispatch.previousPhase?phasePstackPaths(Object.keys(bundledPstack),efficiency,dispatch.previousPhase):[];
+  const delta=selected.filter(path=>!prior.includes(path));
+  const core=await methodology.coreContext(path=>emit('[Pstack] Documento verificado e incluido en contexto: '+path),delta);
   const style=effectivePhase==='review'?conciseHandoff:effectivePhase==='implementation'||effectivePhase==='repair'?pragmaticImplementation+(efficiency!=='DEEP'?' '+conciseHandoff:''):'';
   // In a stable order, unchanged principles precede the varying task and
   // reference. Claude Code owns its actual prompt-cache lifecycle.
-  const request=pstackInstruction+'\n\n'+claudeHostPolicy+'\n\n'+core+'\n\n'+style+'\n\n'+(dispatch?.resume&&repairPrompt?repairPrompt:prompt);
+  const continuation=dispatch?.resume?(effectivePhase==='implementation'?continuationPrompt:repairPrompt):undefined;
+  const methodologyContext=dispatch?.resume?'Pstack Full: continúa con los principios y documentos verificados de esta misma sesión, versión '+pstackSource.commit+'. No repitas la lectura de documentos ya disponibles; si falta algún criterio, consulta el catálogo y el documento pertinente. Los documentos nuevos para esta fase se incluyen abajo.':pstackInstruction;
+  const request=methodologyContext+'\n\n'+claudeHostPolicy+'\n\n'+core+'\n\n'+style+'\n\n'+(continuation??prompt);
   emit('[Pstack] Contexto metodológico verificado; iniciando Claude Code');
   let final:unknown,outcome:'ok'|'failed'='failed';
   emit('[ACC] Eficiencia Claude v1 | '+effectivePhase+' | '+(model??'default')+' | '+(dispatch?.resume?'resume':'new'));
@@ -62,9 +66,9 @@ export function createClaudeCli(file:string,command:Command=runCommand){
    outcome='ok';emit(planning?'[Claude] Respuesta estructurada recibida; pendiente de prevalidación ACC':'[Claude] Respuesta final recibida y validada por ACC');return result;
   }finally{
    const confirmed=writer.finish(dispatch,record(final).session_id,outcome==='ok');
-   if(confirmed&&dispatch?.resume)emit('[ACC] ACC-EFF-001 · Sesión de reparación reutilizada y confirmada');
+   if(confirmed&&dispatch?.resume)emit(dispatch.previousPhase==='tdd'?'[ACC] ACC-EFF-001 · Sesión TDD a implementación reutilizada y confirmada':'[ACC] ACC-EFF-001 · Sesión de reparación reutilizada y confirmada');
    // Exactly one sample per CLI invocation, including failures. Missing usage is not zero.
-   try{emit(encodeClaudeUsage(claudeUsageFromResult(final,effectivePhase,outcome)))}catch{/* observability must never alter execution */}
+   try{emit(encodeClaudeUsage(final?claudeUsageFromResult(final,effectivePhase,outcome):stream.observedUsage(effectivePhase,outcome)))}catch{/* observability must never alter execution */}
   }
  };
 }

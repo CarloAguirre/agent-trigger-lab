@@ -1,4 +1,5 @@
 import {StringDecoder} from 'node:string_decoder';
+import {claudeUsageFromResult,type ClaudeUsageSample,type ClaudeUsagePhase} from '@agent/contracts';
 import {pstackDocuments} from '../methodology/pstack-snapshot.mjs';
 import {record} from '../../shared/security/tickets.mjs';
 export type ProgressSink=(message:string,activityId?:string)=>void;
@@ -34,6 +35,8 @@ const names:Record<string,string>={Read:'Leer archivo',Glob:'Buscar archivos',Gr
 export function createClaudeStream(emit:ProgressSink,paths:readonly string[]=[]){
  const decoder=new StringDecoder('utf8');let pending='',finished=false,result:Record<string,unknown>|undefined,invalid=false;
  const tools=new Map<string,string>();
+ const observed=new Map<string,ReturnType<typeof claudeUsageFromResult>>();
+ const usageKeys=['input','output','cacheRead','cacheWrite'] as const;
  const safeEmit=(m:string)=>{try{emit(m)}catch{/* telemetry never authorizes or interrupts execution */}};
  function line(raw:string){
   if(!raw.trim())return;
@@ -43,7 +46,18 @@ export function createClaudeStream(emit:ProgressSink,paths:readonly string[]=[])
   if(data.type==='result'){result=data;return}
   if(data.type==='system'&&data.subtype==='init'){safeEmit('[Claude] Sesión iniciada');return}
   if(data.type!=='assistant'&&data.type!=='user')return;
-  const content=record(data.message).content;if(!Array.isArray(content))return;
+  const message=record(data.message);
+  // Assistant messages may be repeated while streaming. Keep the maximum
+  // reported value per native message ID, not a sum of repeated fragments.
+  if(data.type==='assistant'&&typeof message.id==='string'&&message.id){
+   const sample=claudeUsageFromResult({type:'result',usage:message.usage},'implementation','failed');
+   if(usageKeys.some(k=>sample[k]!==null)){
+    const old=observed.get(message.id);
+    if(old)for(const k of usageKeys)if(old[k]!==null)sample[k]=Math.max(old[k]!,sample[k]??0);
+    observed.set(message.id,sample);
+   }
+  }
+  const content=message.content;if(!Array.isArray(content))return;
   for(const rawBlock of content){
    const b=record(rawBlock);
    if(data.type==='assistant'&&b.type==='tool_use'&&typeof b.name==='string'&&Object.hasOwn(names,b.name)){
@@ -65,6 +79,14 @@ export function createClaudeStream(emit:ProgressSink,paths:readonly string[]=[])
  function feed(text:string){pending+=text;let i:number;while((i=pending.indexOf('\n'))>=0){line(pending.slice(0,i));pending=pending.slice(i+1)}}
  return {
   write(chunk:Buffer){if(!finished)feed(decoder.write(chunk))},
+  observedUsage(phase:ClaudeUsagePhase,outcome:ClaudeUsageSample['outcome']):ClaudeUsageSample{
+   // Final result is authoritative whenever available. On interruption only
+   // complete parsed message records are counted, explicitly as partial.
+   const sample=claudeUsageFromResult(null,phase,outcome);
+   for(const k of usageKeys){const known=[...observed.values()].flatMap(v=>v[k]===null?[]:[v[k]!]);if(known.length){const sum=known.reduce((n,v)=>n+v,0);if(Number.isSafeInteger(sum)&&sum<=1e12)sample[k]=sum}}
+   if(usageKeys.some(k=>sample[k]!==null))sample.partial=true;
+   return sample;
+  },
   finish(){if(!finished){finished=true;feed(decoder.end());if(pending.trim())line(pending);pending=''}if(invalid||!result)throw Error('Claude stream missing or invalid final result');return result}
  };
 }

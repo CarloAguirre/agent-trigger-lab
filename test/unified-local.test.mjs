@@ -107,7 +107,7 @@ test('Global Desktop Play does not dispatch to Claude and retains one prompt',as
 
 test('Dashboard Stop revokes then drains the exact Claude launch before allowing another Play',async()=>{
  let release,entered;const waiting=new Promise(r=>release=r),started=new Promise(r=>entered=r);
- const f=fixture({globalMode:true,dispatchClaude:async()=>{},drainClaude:async launchId=>{
+ const f=fixture({globalMode:true,execution:{stop:async id=>f.lifecycle.stop(id),expire:async id=>f.lifecycle.expire(id)},dispatchClaude:async()=>{},drainClaude:async launchId=>{
   assert.equal(f.records.get(launchId).phase,'STOPPED');entered();await waiting;
  }});
  const profile={agent:'CLAUDE',localCd:false,integrationPr:true};

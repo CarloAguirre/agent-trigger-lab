@@ -17,8 +17,8 @@ export function UnifiedLaunchControls({projectId,projectName,eligible,blockedRea
   if(!isClaude)setOpen(true);
   if(!launch.prompt&&!launch.status){if(globalModeEnabled)await launch.issue({profile});else await launch.issue();}
  }
- async function stop(){if(window.confirm('¿Detener esta sesión v8.1? Se revocan nuevas actividades; un commit ya iniciado puede terminar.')){if(await launch.stop())setOpen(false)}}
- const phaseLabel=launch.status?(isClaude&&launch.status.phase==='WAITING_LINK'?'Iniciando Claude':labels[launch.status.phase]):runnerPhase?(compactRunnerLabels[runnerPhase]||runnerLabels[runnerPhase]):launch.ready&&eligible&&cd.ready?'Listo para iniciar':'Pendiente';
+ async function stop(){if(window.confirm(isClaude?'¿Pausar el desarrollo? ACC detendrá los agentes y preservará los checkpoints recuperables antes de permitir Reanudar.':'¿Detener esta sesión v8.1? Se revocan nuevas actividades; un commit ya iniciado puede terminar.')){if(await launch.stop())setOpen(false)}}
+ const phaseLabel=launch.stopping?'Deteniendo…':launch.status?(isClaude&&launch.status.phase==='WAITING_LINK'?'Iniciando Claude':labels[launch.status.phase]):runnerPhase?(compactRunnerLabels[runnerPhase]||runnerLabels[runnerPhase]):launch.ready&&eligible&&cd.ready?'Listo para iniciar':'Pendiente';
  const cdRelevant=cd.enabled&&(eligible||!!launch.status);
  const cdHint=cdRelevant&&!cd.connected?(isClaude?'Conecta Claude en VS Code':'Conecta VS Code'):cdRelevant&&!launch.status&&!cd.ready?'CD local ocupado':'';
  const playHint=!launch.status?(blockedReason||(!eligible?'Revisa las integraciones y requisitos del proyecto.':(cdHint==='Conecta VS Code'||cdHint==='Conecta Claude en VS Code')?'Vincula ACC Connector al repositorio de este proyecto.':cdHint)):undefined;
@@ -28,7 +28,7 @@ export function UnifiedLaunchControls({projectId,projectName,eligible,blockedRea
   <Badge>{phaseLabel}</Badge>
 
   {cdHint&&<span className="project-launch-hint" role="status">{cdHint}</span>}
-  <button className="secondary" disabled={!launch.status||launch.busy} onClick={()=>{void stop()}}><Icon name="stop" size={14}/> Stop</button>
+  <button className="secondary" disabled={!launch.status||launch.busy} onClick={()=>{void stop()}}><Icon name="stop" size={14}/> {launch.stopping?'Guardando pausa…':'Stop'}</button>
   <button className="primary" title={playTitle} disabled={!launch.ready||launch.busy||(!launch.status&&(!eligible||!cd.ready))||(!!launch.status&&!launch.prompt)} onClick={()=>{void start()}}><Icon name="play" size={14}/> {launch.prompt?'Ver prompt':recovering?'Reanudar':'Play'}</button>
   {launch.error&&<button className="secondary" title={launch.error} onClick={()=>{void launch.refresh()}}>Consultar estado</button>}
   </span>

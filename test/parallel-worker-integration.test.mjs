@@ -33,7 +33,7 @@ test('two writers overlap; each candidate is validated locally then integrated a
    const sessionId=args[args.indexOf('--session-id')+1];
    return {code:0,stdout:JSON.stringify({type:'result',subtype:'success',is_error:false,session_id:sessionId,result:'done'}),stderr:''};
   }
-  if(file===gitPath&&(args.includes('fetch')||args.includes('push'))){
+  if(file===gitPath&&args.includes('origin')&&(args.includes('fetch')||args.includes('push'))){
    const index=args.indexOf(args.includes('fetch')?'fetch':'push');
    const rewritten=[...args.slice(0,index),'-c','protocol.file.allow=always',...args.slice(index).map(x=>x==='origin'?remote:x)];
    return runCommand(file,rewritten,o);

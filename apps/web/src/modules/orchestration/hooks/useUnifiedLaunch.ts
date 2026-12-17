@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import type {UnifiedLaunchStatus,UnifiedLaunchRequest} from '@agent/contracts';
 import {getUnifiedLaunch,issueUnifiedLaunch,stopUnifiedLaunch} from '../services/unified-launch.service';
 export function useUnifiedLaunch(projectId:string){
- const [status,setStatus]=useState<UnifiedLaunchStatus|null>(null),[prompt,setPrompt]=useState(''),[busy,setBusy]=useState(false),[ready,setReady]=useState(false),[error,setError]=useState('');
+ const [status,setStatus]=useState<UnifiedLaunchStatus|null>(null),[prompt,setPrompt]=useState(''),[busy,setBusy]=useState(false),[stopping,setStopping]=useState(false),[ready,setReady]=useState(false),[error,setError]=useState('');
  const alive=useRef(false),lock=useRef(false);
  function failed(){if(alive.current){setReady(false);setError('No se confirmó el estado de v8.1. Consulta nuevamente antes de continuar.')}}
  async function refresh(){
@@ -18,9 +18,9 @@ export function useUnifiedLaunch(projectId:string){
   catch{failed();return false}finally{lock.current=false;if(alive.current)setBusy(false)}
  }
  async function stop(){
-  if(lock.current||!status)return false;lock.current=true;setBusy(true);
+  if(lock.current||!status)return false;lock.current=true;setBusy(true);setStopping(true);
   try{await stopUnifiedLaunch(projectId,status.launchId);if(!alive.current)return false;setStatus(null);setPrompt('');setReady(true);setError('');return true}
-  catch{failed();return false}finally{lock.current=false;if(alive.current)setBusy(false)}
+  catch{failed();return false}finally{lock.current=false;if(alive.current){setBusy(false);setStopping(false)}}
  }
- return {status,prompt,busy,ready,error,issue,stop,refresh};
+ return {status,prompt,busy,stopping,ready,error,issue,stop,refresh};
 }

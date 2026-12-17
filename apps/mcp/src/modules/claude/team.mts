@@ -14,6 +14,7 @@ export function teamSink(emit:ProgressSink,id:number):ProgressSink{
   // Raw usage must remain present exactly once for the existing project totals.
   // The tagged copy is for attribution only and cannot match the accounting prefix.
   if(message.startsWith(claudeUsagePrefix)){emit(message);emit('[ACC] Agente '+number(id)+' | USAGE | '+message);return}
+  if(message.startsWith('[ACC] Eficiencia Claude v1 | ')||message.startsWith('[ACC] ACC-EFF-001 · '))emit(message);
   const prefix=/^\[[^\]]+\] /.exec(message)?.[0]??'[ACC] ';
   const body=message.startsWith(prefix)?message.slice(prefix.length):message;
   const tagged=prefix+'Agente '+number(id)+' | LOG | ';

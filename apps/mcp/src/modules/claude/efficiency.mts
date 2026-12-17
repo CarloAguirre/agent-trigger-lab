@@ -1,4 +1,5 @@
-import type {ClaudeEfficiency} from '@agent/contracts';
+import {parseClaudeUsage,type ClaudeEfficiency} from '@agent/contracts';
+import type {ReviewModel} from './session.mjs';
 import {teamRoles,validateTeamCapacity} from './team.mjs';
 export type ReviewRole=typeof teamRoles[number];
 // Host-owned, deterministic routing. Never delegates writes or trusts a model
@@ -28,8 +29,14 @@ export function selectReviewRoles(activity:Record<string,unknown>,paths:readonly
  }
  return [...new Set(roles)].slice(0,Math.min(capacity-1,mode==='ECONOMY'?1:capacity-1));
 }
-export const conciseHandoff='Comunicación entre agentes: devuelve únicamente hallazgos accionables, archivo/símbolo, riesgo, evidencia y prueba recomendada; no repitas la EDT ni Pstack. Si no detectas hallazgos, indícalo. No reduzcas el análisis, no ocultes incertidumbre ni resumas código, criterios de aceptación o errores de manera ambigua.';
-export const pragmaticImplementation='Implementación pragmática: reutiliza módulos, contratos, componentes y patrones existentes; elige la solución más pequeña que cumpla íntegramente los requisitos y criterios de aceptación. No crees abstracciones, capas, dependencias o generalizaciones sin necesidad demostrada. No sacrifiques arquitectura Pstack, seguridad, accesibilidad, precisión visual, pruebas, manejo de errores ni mantenibilidad. No es una autorización para recortar alcance.';
+export function selectReviewModel(role:string,activity:Record<string,unknown>,paths:readonly string[],mode:ClaudeEfficiency):ReviewModel|undefined{
+ if(mode==='DEEP'||role==='Seguridad y límites'||role==='Diseño técnico')return;
+ const critical=selectReviewRoles(activity,paths,5,'BALANCED').includes('Seguridad y límites');
+ if(critical)return;
+ return paths.length>=9||selectReviewRoles(activity,paths,5,'BALANCED').includes('Diseño técnico')?'sonnet':'haiku';
+}
+export const conciseHandoff='Comunicación entre agentes: devuelve únicamente hallazgos accionables, archivo/símbolo, riesgo, evidencia y prueba recomendada; no repitas la EDT ni Pstack. Si no detectas hallazgos, indícalo. Usa bullets breves, sin introducciones ni despedidas. Separa hallazgos confirmados de hipótesis; no vuelvas a narrar el trabajo ya registrado. No reduzcas el análisis, no ocultes incertidumbre ni resumas código, criterios de aceptación o errores de manera ambigua.';
+export const pragmaticImplementation='Implementación pragmática: reutiliza módulos, contratos, componentes y patrones existentes; elige la solución más pequeña que cumpla íntegramente los requisitos y criterios de aceptación. No crees abstracciones, capas, dependencias o generalizaciones sin necesidad demostrada. No sacrifiques arquitectura Pstack, seguridad, accesibilidad, precisión visual, pruebas, manejo de errores ni mantenibilidad. Antes de añadir una capa o dependencia, identifica el requisito que la hace necesaria. No es una autorización para recortar alcance.';
 export const phasePstackPaths=(available:readonly string[],mode:ClaudeEfficiency,phase:'plan'|'review'|'tdd'|'implementation'|'repair')=>{
  const all=available.filter(p=>p.startsWith('skills/')).sort();
  if(mode==='DEEP')return all;
@@ -42,5 +49,23 @@ export const phasePstackPaths=(available:readonly string[],mode:ClaudeEfficiency
 export function invocationTimeout(phase:'plan'|'review'|'tdd'|'implementation'|'repair',remainingMs:number){
  // No operational phase cap. The explicit launch deadline and Stop still apply.
  void phase;return remainingMs;
+}
+// Soft thresholds measure reported output and newly processed input (including
+// cache creation). They are not billing or account quota estimates. No deadline
+// changes; only unproductive additional repairs can be blocked.
+export function createActivityEfficiency(mode:ClaudeEfficiency){
+ const limits=mode==='ECONOMY'?{output:120000,fresh:350000}:mode==='DEEP'?{output:480000,fresh:1400000}:{output:240000,fresh:700000};
+ let output=0,fresh=0,calls=0,partial=false,warned=false,last:{fingerprint:string;failure:string;diagnostic:string}|undefined;
+ function observe(message:string){const s=parseClaudeUsage(message);if(!s)return;calls++;if(s.output===null||s.input===null||s.cacheWrite===null)partial=true;output+=s.output??0;fresh+=(s.input??0)+(s.cacheWrite??0);}
+ function failure(fingerprint:string,failure:string,diagnostic:string){
+  const over=output>=limits.output||fresh>=limits.fresh;
+  const warn=over&&!warned;if(warn)warned=true;
+  const same=last?.failure===failure;
+  const unchanged=!!same&&last?.fingerprint===fingerprint;
+  const stagnant=!!same&&last?.diagnostic===diagnostic&&over;
+  last={fingerprint,failure,diagnostic};
+  return {warn,stop:unchanged||stagnant,reason:unchanged?'unchanged':stagnant?'budget-stagnant':null,output,fresh,calls,partial,limits};
+ }
+ return {observe,failure};
 }
 export function cacheReuse(read:number,write:number,input:number):number|null{const total=read+write+input;return total>0?read/total:null}

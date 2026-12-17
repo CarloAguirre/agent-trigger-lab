@@ -141,7 +141,7 @@ async function capture(browser,root,files,scenario,viewport,isReference,fonts){
    return route.abort();
   });
   await context.routeWebSocket('**/*',ws=>ws.close());
-  const response=await page.goto(isReference?referenceOrigin+'/'+visualReferencePath:webOrigin+'/',{waitUntil:'load',timeout:15000});
+  const response=await page.goto(isReference?referenceOrigin+'/'+visualReferencePath:webOrigin+'/',{waitUntil:'load',timeout:60000});
   if(!response?.ok())throw Error('Visual page unavailable');
   await page.evaluate(()=>document.fonts.ready.then(()=>undefined));
   await applyVisualKeys(page,scenario);

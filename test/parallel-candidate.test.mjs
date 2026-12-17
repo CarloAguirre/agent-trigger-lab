@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {registerParallelCandidate,findParallelCandidate,restoreParallelCandidate,createValidationQueue,candidateRef} from '../apps/mcp/dist/modules/claude/parallel-candidate.mjs';
+test('real Git: independently validated candidate is retained and restored over disjoint integration commit, never published',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'acc-parallel-test-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const repo=join(root,'repo'),work=join(root,'candidate');await mkdir(repo);
+ const run=(cwd,args)=>{const out=execFileSync('git',args,{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']});return args.includes('-z')?out:out.trim()};
+ const git=async args=>run(repo,args),candidate=async args=>run(work,args);
+ const projectId='12345678-1234-1234-1234-123456789abc',branch='experiment/project-'+projectId;
+ run(repo,['init','-b',branch]);run(repo,['config','user.name','ACC']);run(repo,['config','user.email','acc@example.invalid']);run(repo,['config','core.autocrlf','false']);
+ await mkdir(join(repo,'src'));await writeFile(join(repo,'src/a.ts'),'a');await writeFile(join(repo,'src/b.ts'),'b');run(repo,['add','.']);run(repo,['commit','-m','base']);
+ const base=await git(['rev-parse','HEAD']),input={projectId,repository:'Example/sandbox',branch,proposalHash:'a'.repeat(64),activityId:'b',paths:['src/b.ts','src/new.ts'],base};
+ run(repo,['worktree','add','--detach',work,base]);await writeFile(join(work,'src/b.ts'),'candidate b');await writeFile(join(work,'src/new.ts'),'new');await candidate(['add','.']);await candidate(['commit','-m','candidate']);
+ const commit=await candidate(['rev-parse','HEAD']);await registerParallelCandidate(input,commit,candidate,async()=>{});
+ assert.equal(await git(['rev-parse',candidateRef(input)]),commit);assert.equal(await git(['rev-parse','HEAD']),base);
+ await writeFile(join(repo,'src/a.ts'),'integrated a');await git(['add','src/a.ts']);await git(['commit','-m','a']);
+ const next={...input,base:await git(['rev-parse','HEAD'])};
+ assert.equal((await findParallelCandidate(next,git)).commit,commit);assert.deepEqual((await restoreParallelCandidate(next,repo,git,async()=>{})).sort(),input.paths);
+ assert.equal(await readFile(join(repo,'src/a.ts'),'utf8'),'integrated a');assert.equal(await readFile(join(repo,'src/b.ts'),'utf8'),'candidate b');assert.equal(await git(['rev-parse','HEAD']),next.base);
+ await git(['add','.']);await git(['commit','-m','integrated b']);
+ await assert.rejects(findParallelCandidate({...next,base:await git(['rev-parse','HEAD'])},git),/no longer matches/);
+ await assert.rejects(registerParallelCandidate({...input,paths:['src/a.ts']},commit,git,async()=>{}),/scope or base/);
+ assert.equal(await findParallelCandidate({...input,activityId:'other'},git),null);
+});
+test('validation queue serializes process/DB gates even with concurrent writers and drains failure',async()=>{
+ const q=createValidationQueue();let active=0,peak=0;const run=(fail=false)=>q(async()=>{active++;peak=Math.max(peak,active);await new Promise(r=>setTimeout(r,10));active--;if(fail)throw Error('fail');return 1});
+ const results=await Promise.allSettled([run(),run(true),run()]);assert.equal(peak,1);assert.deepEqual(results.map(r=>r.status),['fulfilled','rejected','fulfilled']);
+});

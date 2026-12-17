@@ -17,6 +17,7 @@ import {technicalSnapshot} from './technical-context.mjs';
 import {restoreTddCheckpoint,testPath} from './tdd-recovery.mjs';
 import {restoreImplementationCheckpoint} from './implementation-recovery.mjs';
 import {createAutoCheckpoint} from './auto-checkpoint.mjs';
+import {candidateBranch,restoreParallelCandidate,registerParallelCandidate,type CandidateStage} from './parallel-candidate.mjs';
 import {openProjectPostgres,redactDatabaseOutput,type DatabaseEnvironment} from './project-postgres.mjs';
 import {readSqlInventory,postgresInstruction,ProjectMigrationError} from './postgres-sql.mjs';
 import {verifyChangedManifests} from './dependency-policy.mjs';
@@ -51,12 +52,14 @@ async function npmCli(node:string){
 }
 export interface ClaudeWorker {
  plan(input:UnifiedPlanningContext,signal:AbortSignal,deadline:number,emit?:ProgressSink,efficiency?:ClaudeEfficiency,postgres?:boolean):Promise<unknown>;
- develop(input:ClaudeActivity,signal:AbortSignal,authorize:()=>Promise<void>,publishEvidence:(proof:ClaudeLocalEvidence)=>void,emit?:ProgressSink,maxAgents?:number,efficiency?:ClaudeEfficiency,postgres?:boolean):Promise<{commit:string;attempts:number;tdd:string}>;
+ develop(input:ClaudeActivity,signal:AbortSignal,authorize:()=>Promise<void>,publishEvidence:(proof:ClaudeLocalEvidence)=>void,emit?:ProgressSink,maxAgents?:number,efficiency?:ClaudeEfficiency,postgres?:boolean,stage?:CandidateStage,consumeParallel?:boolean):Promise<{commit:string;attempts:number;tdd:string}>;
 }
 export function createClaudeWorker(folder:string,command:Command=runCommand):ClaudeWorker{
  async function tools(){const git=await executable('git'),node=await executable('node'),claude=await executable('claude');return {git,node,claude,npm:await npmCli(node)}}
- async function candidate(repository:string,branch:string,sha:string,deadline:number,signal:AbortSignal,write:boolean,operation:(c:{directory:string;home:string;git:(args:string[],cwd?:string)=>Promise<string>;npm:(args:string[],database?:DatabaseEnvironment)=>Promise<CommandResult>;claude:ReturnType<typeof createClaudeCli>;visualRequired:boolean;visual:(database?:DatabaseEnvironment)=>Promise<VisualEvidence>;checkpoint?:ReturnType<typeof createAutoCheckpoint>;resumeCommit:string|null})=>Promise<unknown>,recovery?:{input:ClaudeActivity;authorize:()=>Promise<void>;emit:ProgressSink}){
+ async function candidate(repository:string,branch:string,sha:string,deadline:number,signal:AbortSignal,write:boolean,operation:(c:{directory:string;home:string;git:(args:string[],cwd?:string)=>Promise<string>;npm:(args:string[],database?:DatabaseEnvironment)=>Promise<CommandResult>;claude:ReturnType<typeof createClaudeCli>;visualRequired:boolean;visual:(database?:DatabaseEnvironment)=>Promise<VisualEvidence>;checkpoint?:ReturnType<typeof createAutoCheckpoint>;resumeCommit:string|null})=>Promise<unknown>,recovery?:{input:ClaudeActivity;authorize:()=>Promise<void>;emit:ProgressSink;stage?:CandidateStage}){
   if(!isRepository(repository)||!isBranch(branch)||!isSha(sha))throw Error('Invalid repository binding');
+  const localBranch=recovery?.stage?.branch??branch;
+  if(recovery?.stage&&localBranch!==candidateBranch(recovery.input))throw Error('Parallel candidate scope or base mismatch');
   const root=await realpath(folder),directory=root,t=await tools(),home=await mkdtemp(join(tmpdir(),'acc-claude-')),hooks=join(home,'empty-hooks'),buildHome=join(home,'build-home');
   try{
    await mkdir(hooks);await mkdir(buildHome);
@@ -66,9 +69,9 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
    const npm=async(args:string[],database?:DatabaseEnvironment)=>{const result=await command(t.node,[t.npm,...args],{cwd:directory,env:{...validationEnvironment(buildHome),...database},signal,timeout:remaining(deadline,signal),maxBytes:2*1024*1024});return database?{...result,stdout:redactDatabaseOutput(result.stdout,database),stderr:redactDatabaseOutput(result.stderr,database)}:result};
    if(resolve(await git(['rev-parse','--show-toplevel']))!==resolve(root))throw Error('Open the repository root');
    if(repositoryFromOrigin(await git(['remote','get-url','origin']))!==repository||repositoryFromOrigin(await git(['remote','get-url','--push','origin']))!==repository)throw Error('GitHub origin differs from ACC');
-   const checkpoint=recovery?createAutoCheckpoint(recovery.input,root,args=>git(args),args=>git(args,root,join(home,'checkpoint-index')),recovery.authorize):undefined;
+   const checkpoint=recovery?createAutoCheckpoint({...recovery.input,branch:localBranch},root,args=>git(args),args=>git(args,root,join(home,'checkpoint-index')),recovery.authorize):undefined;
    const dirty=await git(['status','--porcelain=v1','--untracked-files=all']);
-   if(dirty&&(!checkpoint||await git(['branch','--show-current'])!==branch))throw Error('Local workspace contains uncommitted changes; preserve them before Play');
+   if(dirty&&(!checkpoint||await git(['branch','--show-current'])!==localBranch))throw Error('Local workspace contains uncommitted changes; preserve them before Play');
    const head=await git(['rev-parse','HEAD']);
    const resumeCommit=head!==sha&&checkpoint&&!dirty?await checkpoint.recoverCommit():null;
    if(head!==sha&&resumeCommit!==head)throw Error('Local HEAD does not match authorized SHA; synchronize before Play');
@@ -78,13 +81,14 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
    if(await git(['rev-parse','--verify','FETCH_HEAD'])!==sha)throw Error('Authorized SHA changed');
    if(dirty){if(!checkpoint||!await checkpoint.preserveRecognizedDirty())throw Error('Local workspace contains uncommitted changes; preserve them before Play');recovery!.emit('[ACC] ACC-EXE-001 · Cambios de checkpoint preservados automáticamente');}
    if(write){
-    const localBranches=await git(['for-each-ref','--format=%(objectname)','refs/heads/'+branch]);
+    const localBranches=await git(['for-each-ref','--format=%(objectname)','refs/heads/'+localBranch]);
     if(localBranches&&localBranches!==(resumeCommit??sha))throw Error('Local integration branch has diverged; preserve local commits');
-    if(await git(['branch','--show-current'])!==branch){
-     if(localBranches)await git(['switch','--no-guess',branch]);
-     else await git(['switch','-c',branch,sha]);
+    if(await git(['branch','--show-current'])!==localBranch){
+     if(recovery?.stage)throw Error('Parallel candidate scope or base mismatch');
+     if(localBranches)await git(['switch','--no-guess',localBranch]);
+     else await git(['switch','-c',localBranch,sha]);
     }
-    if(await git(['branch','--show-current'])!==branch)throw Error('Integration branch not active');
+    if(await git(['branch','--show-current'])!==localBranch)throw Error('Integration branch not active');
    }
    if(await git(['rev-parse','HEAD'])!==(resumeCommit??sha)||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Workspace not clean');
    const native=createClaudeCli(t.claude,command);
@@ -139,19 +143,21 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
    return proposal;
   });
  }
- async function develop(input:ClaudeActivity,signal:AbortSignal,authorize:()=>Promise<void>,publishEvidence:(proof:ClaudeLocalEvidence)=>void,emit:ProgressSink=()=>{},maxAgents=1,efficiency:ClaudeEfficiency='BALANCED',postgres=false){
+ async function develop(input:ClaudeActivity,signal:AbortSignal,authorize:()=>Promise<void>,publishEvidence:(proof:ClaudeLocalEvidence)=>void,emit:ProgressSink=()=>{},maxAgents=1,efficiency:ClaudeEfficiency='BALANCED',postgres=false,stage?:CandidateStage,consumeParallel=false){
   validateTeamCapacity(maxAgents);
+  if(stage&&(maxAgents!==1||consumeParallel))throw Error('Invalid parallel candidate capacity');
   const economy=createActivityEfficiency(efficiency),outerEmit=emit;
   emit=message=>{economy.observe(message);outerEmit(message)};
   if(!validClaudeActivity(input))throw Error('Invalid activity');
-  const deadline=input.expiresAt;
+  const deadline=input.expiresAt,localBranch=stage?.branch??input.branch;
+  const serialize=stage?.serializeValidation??(async<T,>(operation:()=>Promise<T>)=>operation());
   try{return await candidate(input.repository,input.branch,input.base,deadline,signal,true,async c=>{
    emit('[Git] Rama de integración y SHA local verificados');
    const git=(args:string[])=>c.git(args,c.directory);
    // Use NUL-delimited status without trim: git status paths are not parsed by
    // shell. The wrapper trims stdout only, which never strips NUL separators.
    async function inspect(allowed=input.paths){
-    if(await git(['branch','--show-current'])!==input.branch||await git(['rev-parse','HEAD'])!==input.base)throw Error('Agent changed HEAD');
+    if(await git(['branch','--show-current'])!==localBranch||await git(['rev-parse','HEAD'])!==input.base)throw Error('Agent changed HEAD');
     const status=await git(['status','--porcelain=v1','-z','--untracked-files=all','--no-renames']);
     const paths=status?changedPaths(status,allowed):[];
     for(const path of paths){
@@ -162,10 +168,10 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
    const packageJson=record(JSON.parse(await readFile(join(c.directory,'package.json'),'utf8'))),scripts=record(packageJson.scripts);
    if(typeof scripts.build!=='string'||typeof scripts.test!=='string')throw Error('Claude local validation requires npm build/test scripts');
    const profile=npmValidationProfile(existsSync(join(c.directory,'package-lock.json')));
-   const pg=postgres?await openProjectPostgres({projectId:input.projectId,repository:input.repository,root:c.directory,signal,deadline,authorize,emit,command}):null;
+   const pg=postgres?await serialize(()=>openProjectPostgres({projectId:input.projectId,repository:input.repository,root:c.directory,signal,deadline,authorize,emit,command})):null;
    const sqlInventory=()=>readSqlInventory(c.directory,git);
    const validationDb=async<T,>(operation:(environment?:DatabaseEnvironment)=>Promise<T>):Promise<T>=>pg?pg.withValidation(await sqlInventory(),operation):operation();
-   async function npmStep(args:string[],test=false){return test?validationDb(environment=>c.npm(args,environment)):c.npm(args)}
+   async function npmStep(args:string[],test=false){return serialize(async()=>{await authorize();return test?validationDb(environment=>c.npm(args,environment)):c.npm(args)})}
    let installedManifestFingerprint='',generatedLock:string|null=null;
    async function refreshDependencies(paths:string[],recovered=false){
     if(!pg)return;
@@ -185,7 +191,7 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
    }
    emit('[CI local] Perfil: '+profile);
    if(c.visualRequired&&(!Number.isSafeInteger(input.maxActivities)||Number(input.maxActivities)<1))throw Error('Visual gate activity order unavailable');
-   const finalVisual=c.visualRequired&&input.maxActivities===1;
+   const finalVisual=!stage&&c.visualRequired&&input.maxActivities===1;
    async function compareVisual(){
     await authorize();emit('[ACC] Pixel Perfect · capturando referencia y aplicación');
     let proof:VisualEvidence;
@@ -199,10 +205,11 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
    async function finishCommit(commit:string,attempt:number,tdd:ClaudeTdd){
     if(pg){const delta=await git(['diff','--name-only','--no-renames','-z',input.base,commit]);await verifyChangedManifests(c.directory,input.base,delta.split('\0').filter(Boolean),git);}
     const steps:ClaudeLocalEvidence['steps']=[];
-    for(const name of ['install','build','test'] as const){await authorize();emit('[CI local] '+name+' sobre SHA definitivo');const started=Date.now();const result=await npmStep(name==='install'?npmInstallArgs(profile):name==='build'?['--ignore-scripts','run','build']:['--ignore-scripts','test'],name==='test');if(result.code!==0)emit('[CI local] '+name+' · FAIL sobre SHA definitivo');requireSuccess(result,name+' on committed SHA');if(await git(['branch','--show-current'])!==input.branch||await git(['rev-parse','HEAD'])!==commit||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Committed candidate changed during validation');steps.push({name,exitCode:0,durationMs:Math.max(0,Date.now()-started)});emit('[CI local] '+name+' · PASS sobre SHA definitivo')}
+    for(const name of ['install','build','test'] as const){await authorize();emit('[CI local] '+name+' sobre SHA definitivo');const started=Date.now();const result=await npmStep(name==='install'?npmInstallArgs(profile):name==='build'?['--ignore-scripts','run','build']:['--ignore-scripts','test'],name==='test');if(result.code!==0)emit('[CI local] '+name+' · FAIL sobre SHA definitivo');requireSuccess(result,name+' on committed SHA');if(await git(['branch','--show-current'])!==localBranch||await git(['rev-parse','HEAD'])!==commit||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Committed candidate changed during validation');steps.push({name,exitCode:0,durationMs:Math.max(0,Date.now()-started)});emit('[CI local] '+name+' · PASS sobre SHA definitivo')}
     const finalProof=finalVisual?await compareVisual():undefined;
     if(finalProof?.feedback)throw Error('Pixel Perfect failed on committed SHA; no push');
-    if(await git(['branch','--show-current'])!==input.branch||await git(['rev-parse','HEAD'])!==commit||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Committed candidate changed during validation');
+    if(await git(['branch','--show-current'])!==localBranch||await git(['rev-parse','HEAD'])!==commit||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Committed candidate changed during validation');
+    if(stage){await registerParallelCandidate(input,commit,git,authorize);emit('[ACC] Candidato paralelo validado · '+commit.slice(0,7)+' · sin publicación');teamState(emit,1,'DONE','Candidato listo para integración');return {commit,attempts:attempt,tdd};}
     let databaseProof:ClaudeLocalEvidence['postgres'];
     if(pg){const inventory=await sqlInventory();if(input.maxActivities===1&&!inventory.migrations.length)throw Error('PostgreSQL project requires at least one migration');await authorize();databaseProof=await pg.migrateDevelopment(inventory);}
     await authorize();publishEvidence({...(databaseProof?{postgres:databaseProof}:{}),...(finalProof?{visual:finalProof.proof}:{}),source:'CLAUDE_LOCAL',profile,projectId:input.projectId,activityId:input.activityId,proposalHash:input.proposalHash,repository:input.repository,branch:input.branch,base:input.base,commit,completedAt:Date.now(),attempts:attempt,tdd,steps});
@@ -212,7 +219,7 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
     await git(['fetch','--no-tags','--no-recurse-submodules','origin','refs/heads/'+input.branch]);
     if(await git(['rev-parse','--verify','FETCH_HEAD'])!==input.base)throw Error('Remote activity base changed');
     await authorize();
-    if(await git(['branch','--show-current'])!==input.branch||await git(['rev-parse','HEAD'])!==commit||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Workspace changed before push');
+    if(await git(['branch','--show-current'])!==localBranch||await git(['rev-parse','HEAD'])!==commit||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Workspace changed before push');
     emit('[Git] Publicando commit verificado');await git(['push','origin',commit+':refs/heads/'+input.branch]);emit('[Git] Push completado · '+commit.slice(0,7));
     teamState(emit,1,'DONE','Commit publicado; evidencia pendiente de ACC');
     return {commit,attempts:attempt,tdd};
@@ -233,7 +240,9 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
    if((await inspect()).length)throw Error('Baseline generated tracked changes');
    await authorize();
    const automatic=await c.checkpoint?.restore('implementation')??[];
-   const recoveredImplementation=automatic.length?automatic:await restoreImplementationCheckpoint(git,c.directory,input.projectId,input.base,input.paths,authorize);
+   const parallel=automatic.length===0&&consumeParallel?await restoreParallelCandidate(input,c.directory,git,authorize):[];
+   if(parallel.length)emit('[ACC] Candidato paralelo recuperado · '+parallel.length+' archivos · validación de integración sin Claude');
+   const recoveredImplementation=automatic.length?automatic:parallel.length?parallel:await restoreImplementationCheckpoint(git,c.directory,input.projectId,input.base,input.paths,authorize);
    if(recoveredImplementation.length){const restored=await inspect();if(restored.length!==recoveredImplementation.length||restored.some(p=>!recoveredImplementation.includes(p)))throw Error('Implementation checkpoint does not match authorized base or scope');emit('[ACC] Implementación recuperada · '+restored.length+' archivos · validación sin Claude');await refreshDependencies(restored,true);}
    const roles=recoveredImplementation.length?[]:selectReviewRoles(input.activity,input.paths,maxAgents,efficiency);
    emit('[ACC] Asignación adaptativa · '+roles.length+' especialistas / '+maxAgents+' cupos · '+efficiency);
@@ -314,7 +323,7 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
     return await finishCommit(commit,attempt,tdd);
    }
    throw Error(finalVisual?'Local build/test or Pixel Perfect failed after bounded repair attempts; no push':'Local build/test failed after bounded repair attempts; no push');
-  },{input,authorize,emit}) as {commit:string;attempts:number;tdd:string};}catch(error){teamState(emit,1,'FAILED','Ejecución detenida');throw error}
+  },{input,authorize,emit,stage}) as {commit:string;attempts:number;tdd:string};}catch(error){teamState(emit,1,'FAILED','Ejecución detenida');throw error}
  }
  return {plan,develop};
 }

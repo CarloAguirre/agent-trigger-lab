@@ -34,7 +34,7 @@ export function validateUnifiedScope(input:unknown):UnifiedLaunchScope{
 // New files are allowed only under conventional, observed source/test roots.
 const sourceFile=/\.(?:[cm]?[jt]sx?|py|java|kt|cs|go|rs|rb|php|vue|svelte|sql|css|scss|html)$/i;
 const sourceRoot=/^(?:src|test|tests|__tests__|lib|app)$/i;
-export function deriveUnifiedScope(context:PlanningContext):UnifiedLaunchScope{
+export function deriveUnifiedScope(context:PlanningContext,postgres=false):UnifiedLaunchScope{
  assertContext(context);
  const maxAgentActivities=context.activities.filter(a=>a.scope==='DEVELOPMENT').length;
  if(maxAgentActivities<1||maxAgentActivities>100)throw Error('No hay actividades de desarrollo elegibles');
@@ -53,6 +53,8 @@ export function deriveUnifiedScope(context:PlanningContext):UnifiedLaunchScope{
    files.add(path);
   }
  }
+ // Explicit opt-in for existing dependency manifests, not arbitrary CI configuration.
+ if(postgres){for(const path of inventory)if(safePath(path)&&/^(?:package(?:-lock)?\.json|(?:apps|packages)\/[A-Za-z0-9_.-]+\/package\.json)$/.test(path))files.add(path)}
  const roots=[...directories].sort();
  const minimal=roots.filter(d=>!roots.some(parent=>parent!==d&&d.startsWith(parent+'/')));
  return validateUnifiedScope({files:[...files].filter(p=>!minimal.some(d=>p.startsWith(d+'/'))).sort(),directories:minimal,maxAgentActivities});

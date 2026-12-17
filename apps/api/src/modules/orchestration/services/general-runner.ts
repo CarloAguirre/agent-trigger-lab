@@ -6,7 +6,7 @@ import {createFileRunnerStore} from '../repositories/file-runner.store.js';
 import {randomUUID} from 'node:crypto';
 import {createVerifiedDraftPr} from '../domain/integration-pr.js';
 import {verifyRefs,verifyInitialRefs,verifyScopedCommit,selectCiRun,verifyCiJobs,verifyRepairRun} from '../domain/general-verification.js';
-import {isRepository,isSha,validPaths,matchesClaudeLocalEvidence,validExecutionProfile,executionProfileOf,prototypeSourceAuthority,requiresVisualGate,validVisualEvidence,type ExecutionProfile} from '@agent/contracts';
+import {isRepository,isSha,validPaths,matchesClaudeLocalEvidence,validExecutionProfile,executionProfileOf,prototypeSourceAuthority,requiresVisualGate,validVisualEvidence,validPostgresEvidence,type ExecutionProfile} from '@agent/contracts';
 import {verifyReviewedPlan,assertLocalCdPolicy,initialGeneralState,transitionGeneral,chooseGeneralActivity,nextGeneralInfo as nextInfo,humanResolutionPatch} from '../domain/general-state.js';
 import {workspaceView} from '@agent/contracts/workspace-view';
 import {workspaceDetails,validWorkspaceDetails} from '@agent/contracts/workspace-details';
@@ -173,6 +173,8 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
     if(!proof){if(now()>=s.expiresAt||s.reconcileOnly){await finish(waiting,'BLOCKED',{message:'Commit conservado; evidencia local exacta no disponible. Revisión requerida.'});return}schedule(id);return}
     if(!matchesClaudeLocalEvidence(proof,scope)||proof.completedAt>s.expiresAt||proof.completedAt>now())fail('Evidencia Claude local no corresponde al commit autorizado');
     const finalVisual=requiresVisualGate(p.context.repository.paths)&&p.plan.activities.filter(a=>a.mode==='AGENT'&&!s.history.some(h=>h.activityId===a.id&&h.conclusion==='success')).length===1;
+    if(s.postgresRequired===true&&(!validPostgresEvidence(proof.postgres)||(p.plan.activities.filter(a=>a.mode==='AGENT'&&!s.history.some(h=>h.activityId===a.id&&h.conclusion==='success')).length===1&&proof.postgres.migrationCount<1)))fail('Falta evidencia PostgreSQL del SHA definitivo');
+    if(!s.postgresRequired&&proof.postgres!==undefined)fail('Evidencia PostgreSQL no autorizada');
     if(finalVisual&&!validVisualEvidence(proof.visual))fail('Falta evidencia Pixel Perfect del SHA definitivo');
     await checkRefs(s,head);if(!await current(s))return;await checked(s);
     const entry:GeneralCiHistory={activityId:s.activityId,wbs:s.wbs,title:s.title,base:s.activityBase,commit:head,runId:null,conclusion:'success',scopeVerified:true,claudeLocal:proof};
@@ -221,7 +223,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
    if(g.branch===branch)fail('La rama de trabajo coincide con la base');
    const [base,workflow]=await Promise.all([api(g.repository,'branches/'+encodeURIComponent(g.branch)),api(g.repository,'actions/workflows/'+g.workflow.id)]);
    verifyInitialRefs({base:g.baseSha,workflowPath:g.workflow.path},base,workflow);
-   let s=await save(null,{...initialGeneralState(project,g,p.plan.proposalHash,randomUUID(),now),...(selected.localCd?{localCdRequired:true as const}:{}),...(selected.agent==='CLAUDE'?{claudeLocalRequired:true as const}:{}),...(selected.integrationPr?{integrationPrRequired:true as const}:{}),...(selected.maxAgents?{maxAgents:selected.maxAgents}:{}),...(selected.efficiency?{efficiency:selected.efficiency}:{})});
+   let s=await save(null,{...initialGeneralState(project,g,p.plan.proposalHash,randomUUID(),now),...(selected.localCd?{localCdRequired:true as const}:{}),...(selected.agent==='CLAUDE'?{claudeLocalRequired:true as const}:{}),...(selected.integrationPr?{integrationPrRequired:true as const}:{}),...(selected.maxAgents?{maxAgents:selected.maxAgents}:{}),...(selected.efficiency?{efficiency:selected.efficiency}:{}),...(selected.postgres?{postgresRequired:true as const}:{})});
    requireAllowed(id);live.set(id,s.executionId);
    try{
     const r=await gh(['api','repos/'+g.repository+'/git/refs','--method','POST','-f','ref=refs/heads/'+branch,'-f','sha='+g.baseSha]);

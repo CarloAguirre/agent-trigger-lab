@@ -37,9 +37,11 @@ export function validVisualEvidence(value:unknown,requirePass=true):value is Vis
  }
  return !requirePass||visualSummary(value as VisualEvidence).pass;
 }
+export interface PostgresEvidence {schema:1;engine:'postgresql';migrationCount:number;migrationHash:string;seeded:boolean;developmentReady:true;validation:'isolated-database'}
 export interface ClaudeLocalEvidence extends ClaudeLocalScope {
  source:'CLAUDE_LOCAL';profile:'npm-build-test'|'npm-build-test-unlocked';completedAt:number;attempts:number;tdd:ClaudeTdd;
  visual?:VisualEvidence;
+ postgres?:PostgresEvidence;
  steps:{name:'install'|'build'|'test';exitCode:0;durationMs:number}[];
 }
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
@@ -47,7 +49,8 @@ const scopeKeys=['projectId','activityId','proposalHash','repository','branch','
 const exact=(v:Record<string,unknown>,keys:readonly string[])=>Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 function scope(v:Record<string,unknown>){return unifiedId(v.projectId)&&typeof v.activityId==='string'&&v.activityId.length>0&&v.activityId.length<=300&&unifiedSecret(v.proposalHash)&&isRepository(v.repository)&&v.branch==='experiment/project-'+v.projectId&&isSha(v.base)&&isSha(v.commit)&&v.base!==v.commit}
 export function validClaudeLocalScope(v:unknown):v is ClaudeLocalScope{const x=object(v);return exact(x,scopeKeys)&&scope(x)}
+export function validPostgresEvidence(v:unknown):v is PostgresEvidence{const x=object(v);return exact(x,['schema','engine','migrationCount','migrationHash','seeded','developmentReady','validation'])&&x.schema===1&&x.engine==='postgresql'&&typeof x.migrationCount==='number'&&Number.isSafeInteger(x.migrationCount)&&x.migrationCount>=0&&x.migrationCount<=100&&unifiedSecret(x.migrationHash)&&typeof x.seeded==='boolean'&&x.developmentReady===true&&x.validation==='isolated-database'}
 export function validClaudeLocalEvidence(v:unknown):v is ClaudeLocalEvidence{
- const x=object(v);return exact(x,[...scopeKeys,'source','profile','completedAt','attempts','tdd','steps',...(Object.hasOwn(x,'visual')?['visual']:[])])&&(!Object.hasOwn(x,'visual')||validVisualEvidence(x.visual))&&scope(x)&&x.source==='CLAUDE_LOCAL'&&(x.profile==='npm-build-test'||x.profile==='npm-build-test-unlocked')&&typeof x.completedAt==='number'&&Number.isSafeInteger(x.completedAt)&&x.completedAt>0&&typeof x.attempts==='number'&&Number.isSafeInteger(x.attempts)&&x.attempts>=1&&x.attempts<=3&&['not-applicable','test-first-red','test-first-green','no-test-first-change','recovered-unverified'].includes(String(x.tdd))&&Array.isArray(x.steps)&&x.steps.length===3&&x.steps.every((s,i)=>{const step=object(s);return exact(step,['name','exitCode','durationMs'])&&step.name===['install','build','test'][i]&&step.exitCode===0&&typeof step.durationMs==='number'&&Number.isSafeInteger(step.durationMs)&&step.durationMs>=0});
+ const x=object(v);return exact(x,[...scopeKeys,'source','profile','completedAt','attempts','tdd','steps',...(Object.hasOwn(x,'visual')?['visual']:[]),...(Object.hasOwn(x,'postgres')?['postgres']:[])])&&(!Object.hasOwn(x,'postgres')||validPostgresEvidence(x.postgres))&&(!Object.hasOwn(x,'visual')||validVisualEvidence(x.visual))&&scope(x)&&x.source==='CLAUDE_LOCAL'&&(x.profile==='npm-build-test'||x.profile==='npm-build-test-unlocked')&&typeof x.completedAt==='number'&&Number.isSafeInteger(x.completedAt)&&x.completedAt>0&&typeof x.attempts==='number'&&Number.isSafeInteger(x.attempts)&&x.attempts>=1&&x.attempts<=3&&['not-applicable','test-first-red','test-first-green','no-test-first-change','recovered-unverified'].includes(String(x.tdd))&&Array.isArray(x.steps)&&x.steps.length===3&&x.steps.every((s,i)=>{const step=object(s);return exact(step,['name','exitCode','durationMs'])&&step.name===['install','build','test'][i]&&step.exitCode===0&&typeof step.durationMs==='number'&&Number.isSafeInteger(step.durationMs)&&step.durationMs>=0});
 }
 export function matchesClaudeLocalEvidence(v:unknown,s:ClaudeLocalScope):v is ClaudeLocalEvidence{return validClaudeLocalEvidence(v)&&validClaudeLocalScope(s)&&scopeKeys.every(k=>v[k]===s[k])}

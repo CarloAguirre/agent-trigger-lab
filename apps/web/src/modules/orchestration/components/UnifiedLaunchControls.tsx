@@ -22,7 +22,7 @@ export function UnifiedLaunchControls({projectId,projectName,eligible,blockedRea
  const cdRelevant=cd.enabled&&(eligible||!!launch.status);
  const cdHint=cdRelevant&&!cd.connected?(isClaude?'Conecta Claude en VS Code':'Conecta VS Code'):cdRelevant&&!launch.status&&!cd.ready?'CD local ocupado':'';
  const playHint=!launch.status?(blockedReason||(!eligible?'Revisa las integraciones y requisitos del proyecto.':(cdHint==='Conecta VS Code'||cdHint==='Conecta Claude en VS Code')?'Vincula ACC Connector al repositorio de este proyecto.':cdHint)):undefined;
- const playTitle=playHint||(unifiedExecutionEnabled?'Autorizar planificación y ejecución de actividades AGENT en rama aislada con CI, sin merge ni despliegue.':'Autorizar planificación con EDT, GitHub y Pstack configurados. Esta vista previa no modifica repositorios.');
+ const playTitle=playHint||(profile.postgres?'Autorizar rama aislada, PostgreSQL local por proyecto, migraciones y CI; sin merge ni despliegue.':unifiedExecutionEnabled?'Autorizar planificación y ejecución de actividades AGENT en rama aislada con CI, sin merge ni despliegue.':'Autorizar planificación con EDT, GitHub y Pstack configurados. Esta vista previa no modifica repositorios.');
  return <>
   <span className="project-launch-actions" role="group" aria-label="Control de ejecución" title={playHint||undefined}>
   <Badge>{phaseLabel}</Badge>

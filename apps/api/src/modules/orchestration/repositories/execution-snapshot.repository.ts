@@ -43,7 +43,7 @@ function noCredentialKeys(value:unknown):void{
 }
 function projectState(s:RunnerState,plan:PlannerState){
  noCredentialKeys(s);
- object(s,'schema projectId executionId repository baseBranch base branch workflowId workflowPath proposalHash phase history resolutions audit lastCommit activityId wbs title paths activityBase commit runId conclusion expiresAt next message reconcileOnly contextObservation repairBase repairEvidence repairAttempts contractVerified resolvedBlockers dependencyReview localCdRequired localCd claudeLocalRequired claudeLocal integrationPrRequired integrationPr maxAgents efficiency');
+ object(s,'schema projectId executionId repository baseBranch base branch workflowId workflowPath proposalHash phase history resolutions audit lastCommit activityId wbs title paths activityBase commit runId conclusion expiresAt next message reconcileOnly contextObservation repairBase repairEvidence repairAttempts contractVerified resolvedBlockers dependencyReview localCdRequired localCd claudeLocalRequired claudeLocal integrationPrRequired integrationPr maxAgents efficiency postgresRequired');
  if(!uuid(s.projectId)||!uuid(s.executionId)||!hash(s.proposalHash)||!sha(s.base)||!phase(s.phase)||!Number.isSafeInteger(s.workflowId)||Number(s.workflowId)<=0||!(s.schema===undefined||s.schema===2))throw Error('Invalid runner snapshot');
  const engine=s.schema===2?2:1,c=plan.context;
  if(!plan.plan||plan.plan.proposalHash!==s.proposalHash||c.projectId!==s.projectId||c.schema!==engine||
@@ -59,6 +59,7 @@ function projectState(s:RunnerState,plan:PlannerState){
   if(!sha(v.commit)||!(v.runId==null||typeof v.runId==='string'&&/^\d+$/.test(v.runId))||!(v.conclusion==null||text(v.conclusion)))throw Error('Invalid CI evidence');
   const local=origin==='history'&&s.claudeLocalRequired===true&&v.runId===null&&v.conclusion==='success'&&matchesClaudeLocalEvidence(v.claudeLocal,{projectId:s.projectId,activityId:id,proposalHash:s.proposalHash,repository:s.repository,branch:s.branch,base:String(v.base),commit:String(v.commit)});
   if(origin!=='current'&&(!v.runId||!v.conclusion)&&!local)throw Error('Incomplete recorded CI evidence');
+  if(origin==='history'&&local&&((s.postgresRequired===true)!==!!(v.claudeLocal as {postgres?:unknown}).postgres))throw Error('Invalid PostgreSQL history evidence');
   if(origin==='history'&&(s.claudeLocalRequired===true?!local:v.claudeLocal!==undefined))throw Error('Invalid Claude local history evidence');
   verification.push({position,origin,activityId:id,commit:v.commit,runId:(v.runId??null) as string|null,conclusion:(v.conclusion??null) as string|null,at:v.at===undefined?null:date(v.at)});
  }
@@ -77,8 +78,10 @@ function projectState(s:RunnerState,plan:PlannerState){
  if(s.integrationPr!==undefined&&(s.integrationPrRequired!==true||!validIntegrationPrEvidence(s.integrationPr)||s.integrationPr.head!==s.lastCommit||s.integrationPr.base!==s.base))throw Error('Invalid integration PR evidence');
  if(s.claudeLocalRequired!==undefined&&(s.claudeLocalRequired!==true||s.schema!==2||s.localCdRequired!==undefined))throw Error('Invalid Claude local policy');
  if(s.maxAgents!==undefined&&(s.schema!==2||s.claudeLocalRequired!==true||typeof s.maxAgents!=='number'||!Number.isInteger(s.maxAgents)||s.maxAgents<2||s.maxAgents>5))throw Error('Invalid Claude team capacity');
+ if(s.postgresRequired!==undefined&&(s.schema!==2||s.claudeLocalRequired!==true||s.postgresRequired!==true))throw Error('Invalid PostgreSQL infrastructure policy');
  if(s.efficiency!==undefined&&(s.schema!==2||s.claudeLocalRequired!==true||!['ECONOMY','DEEP'].includes(String(s.efficiency))))throw Error('Invalid Claude efficiency profile');
  if(s.claudeLocal!=null&&(s.claudeLocalRequired!==true||!matchesClaudeLocalEvidence(s.claudeLocal,{projectId:s.projectId,activityId:String(s.activityId),proposalHash:s.proposalHash,repository:s.repository,branch:s.branch,base:String(s.activityBase),commit:String(s.commit)})||s.runId!==null))throw Error('Invalid current Claude evidence');
+ if(s.claudeLocal!=null&&((s.postgresRequired===true)!==!!(s.claudeLocal as {postgres?:unknown}).postgres))throw Error('Invalid PostgreSQL current evidence');
  if(s.localCdRequired!==undefined&&(s.localCdRequired!==true||s.schema!==2))throw Error('Invalid local CD policy');
  if(s.localCd!=null&&(!validLocalCdEvidence(s.localCd)||s.localCd.commit!==s.commit||s.localCd.runId!==s.runId||s.schema!==2))throw Error('Invalid local CD current evidence');
  if(s.commit!=null)verify({activityId:s.activityId,commit:s.commit,runId:s.runId,conclusion:s.conclusion},0,'current');

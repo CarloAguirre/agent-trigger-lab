@@ -243,3 +243,14 @@ test('Explicit draft PR integration waits for all verified agent activities and 
 });
 
 test('Global runner selects verification policy from Play without enabling all gates indiscriminately',async t=>{const h=harness(t,config,{projectProfiles:true,integrationPr:true,claudeLocal:{check:async()=>{throw Error('Claude must not be called for Desktop')}},localCd:{cancel(){},check(){throw Error('CD not selected')}}});await assert.rejects(()=>h.r.start(project,config),/Perfil requerido/);const start=await h.r.start(project,config,{agent:'DESKTOP',localCd:false,integrationPr:false});h.activate(start.ticket);h.setHead(head);const next=await h.until(s=>s?.phase==='WAITING_COMMIT'&&s.activityId==='beta');assert.equal(next.history[0].runId,'100');assert.equal(next.claudeLocalRequired,undefined);assert.equal(next.localCdRequired,undefined);assert.equal(next.integrationPrRequired,undefined);});
+
+test('PostgreSQL availability does not require migrations even on the final development activity',async t=>{
+ const h=harness(t,config,{projectProfiles:true,claudeDeadline:async()=>Date.now()+60000,claudeLocal:{check:async scope=>({...scope,source:'CLAUDE_LOCAL',profile:'npm-build-test-unlocked',completedAt:Date.now(),attempts:1,tdd:'recovered-unverified',steps:['install','build','test'].map(name=>({name,exitCode:0,durationMs:5})),postgres:{schema:1,engine:'postgresql',migrationCount:0,migrationHash:'a'.repeat(64),seeded:false,developmentReady:true,validation:'isolated-database'}})}});
+ const start=await h.r.start(project,config,{agent:'CLAUDE',localCd:false,integrationPr:false,postgres:true});assert.equal(start.runner.postgresRequired,true);
+ const token=h.activate(start.ticket);h.setHead(head);
+ const next=await h.until(s=>s?.phase==='WAITING_COMMIT'&&s.activityId==='beta');
+ assert.equal(next.history[0].claudeLocal.postgres.migrationCount,0);
+ const ready=h.b.sessionCall({action:'poll',code:token},2);assert.equal(ready.activityId,'beta');h.b.claim(ready.ticket,2);h.setHead(h.second);
+ const paused=await h.until(s=>s?.phase==='HUMAN_REQUIRED');assert.equal(paused.history.length,2);assert.equal(paused.history[1].claudeLocal.postgres.migrationCount,0);
+ const done=await h.r.resolveHuman(project,config,{proposalHash:state.plan.proposalHash,activityId:'qa',evidence:'Acceptance verified'});assert.equal(done.phase,'PROJECT_COMPLETED');
+});

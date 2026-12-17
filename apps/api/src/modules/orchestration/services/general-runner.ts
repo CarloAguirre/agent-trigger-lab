@@ -180,7 +180,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
     if(!proof){if(now()>=s.expiresAt||s.reconcileOnly){await finish(waiting,'BLOCKED',{message:'Commit conservado; evidencia local exacta no disponible. Revisión requerida.'});return}schedule(id);return}
     if(!matchesClaudeLocalEvidence(proof,scope)||proof.completedAt>s.expiresAt||proof.completedAt>now())fail('Evidencia Claude local no corresponde al commit autorizado');
     const finalVisual=requiresVisualGate(p.context.repository.paths)&&p.plan.activities.filter(a=>a.mode==='AGENT'&&!s.history.some(h=>h.activityId===a.id&&h.conclusion==='success')).length===1;
-    if(s.postgresRequired===true&&(!validPostgresEvidence(proof.postgres)||(p.plan.activities.filter(a=>a.mode==='AGENT'&&!s.history.some(h=>h.activityId===a.id&&h.conclusion==='success')).length===1&&proof.postgres.migrationCount<1)))fail('Falta evidencia PostgreSQL del SHA definitivo');
+    if(s.postgresRequired===true&&!validPostgresEvidence(proof.postgres))fail('Falta evidencia PostgreSQL del SHA definitivo');
     if(!s.postgresRequired&&proof.postgres!==undefined)fail('Evidencia PostgreSQL no autorizada');
     if(finalVisual&&!validVisualEvidence(proof.visual))fail('Falta evidencia Pixel Perfect del SHA definitivo');
     await checkRefs(s,head);if(!await current(s))return;await checked(s);

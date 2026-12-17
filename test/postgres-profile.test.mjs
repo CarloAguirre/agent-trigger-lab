@@ -24,5 +24,6 @@ test('only host-generated database observations are classified as operational kn
 test('database evidence permits no secret fields or fabricated flags',()=>{
  const p={schema:1,engine:'postgresql',migrationCount:1,migrationHash:'a'.repeat(64),seeded:false,developmentReady:true,validation:'isolated-database'};
  assert.equal(validPostgresEvidence(p),true);
+ assert.equal(validPostgresEvidence({...p,migrationCount:0}),true);
  for(const patch of [{databaseUrl:'secret'},{migrationCount:-1},{developmentReady:false},{validation:'shared'}])assert.equal(validPostgresEvidence({...p,...patch}),false);
 });

@@ -214,7 +214,7 @@ export function createClaudeWorker(folder:string,command:Command=runCommand,reso
     if(await git(['branch','--show-current'])!==localBranch||await git(['rev-parse','HEAD'])!==commit||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Committed candidate changed during validation');
     if(stage){await registerParallelCandidate(input,commit,git,authorize);emit('[ACC] Candidato paralelo validado · '+commit.slice(0,7)+' · sin publicación');teamState(emit,1,'DONE','Candidato listo para integración');return {commit,attempts:attempt,tdd};}
     let databaseProof:ClaudeLocalEvidence['postgres'];
-    if(pg){const inventory=await sqlInventory();if(input.maxActivities===1&&!inventory.migrations.length)throw Error('PostgreSQL project requires at least one migration');await authorize();databaseProof=await pg.migrateDevelopment(inventory);}
+    if(pg){const inventory=await sqlInventory();await authorize();databaseProof=await pg.migrateDevelopment(inventory);}
     await authorize();publishEvidence({...(databaseProof?{postgres:databaseProof}:{}),...(finalProof?{visual:finalProof.proof}:{}),source:'CLAUDE_LOCAL',profile,projectId:input.projectId,activityId:input.activityId,proposalHash:input.proposalHash,repository:input.repository,branch:input.branch,base:input.base,commit,completedAt:Date.now(),attempts:attempt,tdd,steps});
     // Normal fast-forward push only; backend checks parent, paths and exact local proof.
     await authorize();

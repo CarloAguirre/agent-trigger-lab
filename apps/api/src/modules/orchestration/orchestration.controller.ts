@@ -12,6 +12,8 @@ export class OrchestrationController {
  constructor(private readonly orchestration:OrchestrationService){}
  @Get()
  get(@Param('id') id:string){return this.orchestration.get(id);}
+ @Get('visual/:artifact/:scenario/:width/:kind')
+ visualImage(@Param('id') id:string,@Param('artifact') artifact:string,@Param('scenario') scenario:string,@Param('width') width:string,@Param('kind') kind:string){return this.orchestration.visualImage(id,artifact,scenario,width,kind);}
  @Post('start')
  @HttpCode(200)
  start(@Param('id') id:string,@Body() _data:EmptyRunnerDto){return this.orchestration.start(id);}

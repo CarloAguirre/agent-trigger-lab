@@ -14,6 +14,7 @@ function reject(res:ServerResponse,error:string){
 }
 export function createOrchestrationRoutes(handler:Handler){
  return (req:RequestWithBody,res:ServerResponse):boolean=>{
+  if(req.method==='GET'&&/^\/api\/projects\/[a-f0-9-]{36}\/runner\/visual\/[a-f0-9-]{36}\/[a-z][a-z0-9-]{0,39}\/(?:1440|768|390)\/(?:reference|actual|diff)$/.test(req.url??'')){handler(req,res);return true;}
   const match=route.exec(req.url??'');
   if(!match)return false;
   const action=match[1];

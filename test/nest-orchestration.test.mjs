@@ -63,6 +63,9 @@ test('Nest runner HTTP preserves approval, ticket visibility, CI repair and huma
  }
  const writes=()=>calls.filter(a=>a.includes('POST')).length;
  assert.equal((await req('',{auth:false})).status,401);
+ const gallery=basePath+'/visual/12345678-1234-1234-1234-123456789abc/initial/1440/diff';
+ assert.equal((await req('',{path:gallery,auth:false})).status,401);
+ assert.equal((await req('',{path:gallery})).status,404);
  assert.equal((await req('start',{data:{},origin:null})).status,403);
  assert.equal((await req('start',{data:{},host:'evil.example'})).status,403);
  assert.equal((await req('start',{data:{extra:true}})).status,400);

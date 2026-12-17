@@ -1,5 +1,6 @@
-import {BadRequestException,Inject,Injectable} from '@nestjs/common';
+import {BadRequestException,NotFoundException,Inject,Injectable} from '@nestjs/common';
 import type {RunnerActionResponse,RunnerStatusResponse,ResolveHumanRequest,ReviewDependenciesRequest} from '@agent/contracts';
+import {readVisualEvidenceImage} from './services/visual-evidence.service.js';
 import {ORCHESTRATION_PORT,type OrchestrationPort} from './orchestration.port.js';
 
 @Injectable()
@@ -26,6 +27,13 @@ export class OrchestrationService {
     : (phase==='NONE'?await engine.getTicket(id):undefined);
    return {runner:await engine.get(id),ticket,session:phase,sessionInfo:typeof session==='object'?session:undefined};
   }catch{throw new BadRequestException({error:'Invalid request or local state unavailable'});}
+ }
+
+ async visualImage(id:string,artifact:string,scenario:string,width:string,kind:string){
+  const {engine}=await this.load(id);
+  const result=await readVisualEvidenceImage(await engine.get(id),id,artifact,scenario,width,kind);
+  if(!result)throw new NotFoundException({error:'Captura visual no disponible'});
+  return result;
  }
 
  private async action(id:string,action:'start'|'resume'|'stop'|'repair'|'resolve-human'|'review-dependencies',data?:ResolveHumanRequest|ReviewDependenciesRequest):Promise<RunnerActionResponse>{

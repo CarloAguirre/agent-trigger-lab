@@ -4,7 +4,7 @@ import {join,dirname,resolve} from 'node:path';
 import {tmpdir,homedir} from 'node:os';
 import {createHash,randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {isRepository,isSha,isBranch,validPaths,unifiedId,unifiedSecret,requiresVisualGate,validVisualEvidence,visualSummary,prototypeSourceAuthority,type ClaudeEfficiency,type VisualEvidence,type UnifiedPlanningContext,type ClaudeLocalEvidence,type ClaudeTdd} from '@agent/contracts';
+import {isRepository,isSha,isBranch,validPaths,unifiedId,unifiedSecret,requiresVisualGate,validVisualEvidence,visualSummary,prototypeSourceAuthority,type ParallelTask,type ClaudeEfficiency,type VisualEvidence,type UnifiedPlanningContext,type ClaudeLocalEvidence,type ClaudeTdd} from '@agent/contracts';
 import {planningSourceAuthority} from '@agent/contracts/planning';
 import {prevalidateClaudePlan,planningContractInstruction,planningRejectionReason} from './plan-prevalidation.mjs';
 import {record} from '../../shared/security/tickets.mjs';
@@ -24,7 +24,7 @@ import {verifyChangedManifests} from './dependency-policy.mjs';
 import {knowledgeContext,knowledgeReference,repairKnownVisualFailure} from './knowledge.mjs';
 import {runCommand,executable,userEnvironment,validationEnvironment,diagnostic,type Command,type CommandResult} from './process.mjs';
 
-export interface ClaudeActivity {schema:2;projectId:string;proposalHash:string;repository:string;branch:string;base:string;activityId:string;paths:string[];expiresAt:number;activity:Record<string,unknown>;maxActivities?:number}
+export interface ClaudeActivity {schema:2;projectId:string;proposalHash:string;repository:string;branch:string;base:string;activityId:string;paths:string[];expiresAt:number;activity:Record<string,unknown>;maxActivities?:number;parallelActivities?:ParallelTask[]}
 export function validClaudeActivity(value:unknown):value is ClaudeActivity{
  const c=record(value),a=record(c.activity);
  return c.schema===2&&unifiedId(c.projectId)&&unifiedSecret(c.proposalHash)&&isRepository(c.repository)&&c.branch==='experiment/project-'+c.projectId&&isSha(c.base)&&typeof c.activityId==='string'&&a.id===c.activityId&&a.mode==='AGENT'&&validPaths(c.paths)&&JSON.stringify(c.paths)===JSON.stringify(a.paths)&&typeof c.expiresAt==='number'&&Number.isSafeInteger(c.expiresAt)&&c.expiresAt>Date.now();
@@ -77,8 +77,8 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
    if(head!==sha&&resumeCommit!==head)throw Error('Local HEAD does not match authorized SHA; synchronize before Play');
    if(write&&!/^experiment\/project-[a-f0-9-]{36}$/.test(branch))throw Error('Only the authorized isolated branch may be edited');
    // Fetch verifies remote identity; it does not import changes into the working tree.
-   await git(['fetch','--no-tags','--no-recurse-submodules','origin','refs/heads/'+branch]);
-   if(await git(['rev-parse','--verify','FETCH_HEAD'])!==sha)throw Error('Authorized SHA changed');
+   const verifyRemote=async()=>{await git(['fetch','--no-tags','--no-recurse-submodules','origin','refs/heads/'+branch]);if(await git(['rev-parse','--verify','FETCH_HEAD'])!==sha)throw Error('Authorized SHA changed')};
+   if(recovery?.stage)await recovery.stage.serializeValidation(verifyRemote);else await verifyRemote();
    if(dirty){if(!checkpoint||!await checkpoint.preserveRecognizedDirty())throw Error('Local workspace contains uncommitted changes; preserve them before Play');recovery!.emit('[ACC] ACC-EXE-001 · Cambios de checkpoint preservados automáticamente');}
    if(write){
     const localBranches=await git(['for-each-ref','--format=%(objectname)','refs/heads/'+localBranch]);
@@ -229,7 +229,7 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
     emit('[ACC] ACC-EXE-001 · Commit local recuperado; validación sin Claude');
     return await finishCommit(c.resumeCommit,1,'recovered-unverified');
    }
-   await authorize();emit('[CI local] Instalando dependencias');requireSuccess(await c.npm(npmInstallArgs(profile)),'Install');emit('[CI local] Instalación aprobada');
+   await authorize();emit('[CI local] Instalando dependencias');requireSuccess(await npmStep(npmInstallArgs(profile)),'Install');emit('[CI local] Instalación aprobada');
    async function checks(){
     for(const args of [['--ignore-scripts','run','build'],['--ignore-scripts','test']]){
      const name=args.includes('build')?'Build':'Test';emit('[CI local] '+name+' en ejecución');let result:CommandResult;try{result=await npmStep(args,name==='Test')}catch(e){if(e instanceof ProjectMigrationError){emit('[CI local] Migración PostgreSQL · FAIL');return {ok:false,feedback:e.message,failure:'',step:'Migration'}}throw e}emit('[CI local] '+name+' · '+(result.code===0?'PASS':'FAIL'));if(result.code!==0){const raw=result.stdout+'\n'+result.stderr;return {ok:false,feedback:diagnostic(raw),failure:raw,step:name};}

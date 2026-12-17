@@ -6,8 +6,8 @@ import {createFileRunnerStore} from '../repositories/file-runner.store.js';
 import {randomUUID} from 'node:crypto';
 import {createVerifiedDraftPr} from '../domain/integration-pr.js';
 import {verifyRefs,verifyInitialRefs,verifyScopedCommit,selectCiRun,verifyCiJobs,verifyRepairRun} from '../domain/general-verification.js';
-import {isRepository,isSha,validPaths,matchesClaudeLocalEvidence,validExecutionProfile,executionProfileOf,prototypeSourceAuthority,requiresVisualGate,validVisualEvidence,validPostgresEvidence,type ExecutionProfile} from '@agent/contracts';
-import {verifyReviewedPlan,assertLocalCdPolicy,initialGeneralState,transitionGeneral,chooseGeneralActivity,nextGeneralInfo as nextInfo,humanResolutionPatch} from '../domain/general-state.js';
+import {selectParallelWave,isRepository,isSha,validPaths,matchesClaudeLocalEvidence,validExecutionProfile,executionProfileOf,prototypeSourceAuthority,requiresVisualGate,validVisualEvidence,validPostgresEvidence,type ExecutionProfile} from '@agent/contracts';
+import {verifyReviewedPlan,assertLocalCdPolicy,initialGeneralState,transitionGeneral,chooseGeneralActivity,remainingGeneralPlan,nextGeneralInfo as nextInfo,humanResolutionPatch} from '../domain/general-state.js';
 import {workspaceView} from '@agent/contracts/workspace-view';
 import {workspaceDetails,validWorkspaceDetails} from '@agent/contracts/workspace-details';
 import type {ProjectDetail,Integrations,RunnerState,GeneralRunnerState,GeneralSelection,GeneralCiHistory,GeneralRepairEvidence,RunnerPhase,RunnerSessionInfo,ResolveHumanRequest,RunnerActionResponse} from '@agent/contracts';
@@ -117,7 +117,14 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
   const id=s.projectId;
   if(!await current(s)||!validPaths(a.paths))fail('Actividad fuera del alcance revisado');requireActivity(s);
   const context={schema:2,projectId:id,edtSha:p.context.edtSha,proposalHash:s.proposalHash,repository:s.repository,branch:s.branch,base:s.activityBase,baseBranch:s.baseBranch,workflowId:s.workflowId,activityId:a.id,wbs:String(a.wbs||a.id),activity:a,paths:a.paths,maxActivities:p.plan.activities.filter(x=>x.mode==='AGENT'&&!s.history.some(y=>y.activityId===x.id)).length,...(s.claudeLocalRequired&&claudeDeadline?{executionMode:'CLAUDE'}:{}),expiresAt:s.expiresAt,methodology:p.context.methodology,...(s.repairEvidence?{repairEvidence:s.repairEvidence}:{}),restrictions:['Un único commit directo sobre el SHA base indicado. Solo archivos exactos revisados.','Preserva rama base, workflow, pruebas y datos. No despliegues ni debilites verificaciones. No ejecutes otra actividad. Respeta todas las confirmaciones del host y GitHub.','Si el alcance es insuficiente o surge un impedimento, detente e informa; no amplíes permisos.',prototypeSourceAuthority]};
-  requireAllowed(id);const result=await bridge({action:'start',context});if(!await current(s)){await revoke(id);fail('Solicitud cancelada')}
+  const parallel=s.parallelRequired===true?selectParallelWave(await projects.get(id),remainingGeneralPlan(s,p),s.history,s.maxAgents??1):[];
+  if(parallel.length>1&&parallel[0].id!==a.id)fail('Parallel activity order differs from reviewed plan');
+  const siblings=parallel.slice(1);
+  // Preserve the existing bounded bridge envelope; omit siblings rather than
+  // truncate activity acceptance criteria or change authorization.
+  while(siblings.length&&Buffer.byteLength(JSON.stringify({...context,parallelActivities:siblings}))>19000)siblings.pop();
+  const dispatch={...context,...(siblings.length?{parallelActivities:siblings}:{})};
+  requireAllowed(id);const result=await bridge({action:'start',context:dispatch});if(!await current(s)){await revoke(id);fail('Solicitud cancelada')}
   const ticket=object(result).ticket;if(typeof ticket!=='string'||!/^[a-f0-9]{64}$/.test(ticket))fail('MCP no confirmó solicitud');
   const waiting=await move(s,'WAITING_COMMIT',{message:'Actividad reservada; esperando entrega del panel y commit verificable.'});await publishView(waiting,p);try{const details=workspaceDetails(await projects.get(id),p.plan,waiting);if(validWorkspaceDetails(details))await bridge({action:'workspace-details',details})}catch{/* optional view; never changes authorization */}if(!await current(waiting))fail('Solicitud cancelada');tickets.set(id,ticket);schedule(id);return {runner:waiting,ticket}
  }
@@ -223,7 +230,7 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
    if(g.branch===branch)fail('La rama de trabajo coincide con la base');
    const [base,workflow]=await Promise.all([api(g.repository,'branches/'+encodeURIComponent(g.branch)),api(g.repository,'actions/workflows/'+g.workflow.id)]);
    verifyInitialRefs({base:g.baseSha,workflowPath:g.workflow.path},base,workflow);
-   let s=await save(null,{...initialGeneralState(project,g,p.plan.proposalHash,randomUUID(),now),...(selected.localCd?{localCdRequired:true as const}:{}),...(selected.agent==='CLAUDE'?{claudeLocalRequired:true as const}:{}),...(selected.integrationPr?{integrationPrRequired:true as const}:{}),...(selected.maxAgents?{maxAgents:selected.maxAgents}:{}),...(selected.efficiency?{efficiency:selected.efficiency}:{}),...(selected.postgres?{postgresRequired:true as const}:{})});
+   let s=await save(null,{...initialGeneralState(project,g,p.plan.proposalHash,randomUUID(),now),...(selected.localCd?{localCdRequired:true as const}:{}),...(selected.agent==='CLAUDE'?{claudeLocalRequired:true as const}:{}),...(selected.integrationPr?{integrationPrRequired:true as const}:{}),...(selected.maxAgents?{maxAgents:selected.maxAgents}:{}),...(selected.efficiency?{efficiency:selected.efficiency}:{}),...(selected.postgres?{postgresRequired:true as const}:{}),...(selected.parallel?{parallelRequired:true as const}:{})});
    requireAllowed(id);live.set(id,s.executionId);
    try{
     const r=await gh(['api','repos/'+g.repository+'/git/refs','--method','POST','-f','ref=refs/heads/'+branch,'-f','sha='+g.baseSha]);

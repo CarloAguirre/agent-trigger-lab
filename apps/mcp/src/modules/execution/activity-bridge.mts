@@ -1,6 +1,6 @@
 import {randomBytes} from 'node:crypto';
 import {PILOT_EDT,pilotBase} from '@agent/contracts/pilot-targets';
-import {stages,isRepository,isSha,validPaths,type WorkspaceView,type WorkspaceDetails} from '@agent/contracts';
+import {validParallelActivities,stages,isRepository,isSha,validPaths,type WorkspaceView,type WorkspaceDetails} from '@agent/contracts';
 import {contextWarningThreshold,observePayload,contextObservation} from '@agent/contracts/context-observation';
 import {validWorkspaceDetails} from '@agent/contracts/workspace-details';
 import {validWorkspaceView} from '@agent/contracts/workspace-view';
@@ -23,6 +23,7 @@ function activityScope(value:unknown,now:number):ActivityScope{
   if(c.executionMode!==undefined&&c.executionMode!=='CLAUDE')throw Error('Invalid activity scope');
   const activityId=c.activityId,maxActivities=c.maxActivities;
   if(!isRepository(repository)||!hex(c.edtSha)||!hex(c.proposalHash)||c.branch!=='experiment/project-'+projectId||typeof activityId!=='string'||activityId.length===0||activityId.length>200||a.id!==activityId||a.mode!=='AGENT'||!validPaths(c.paths)||JSON.stringify(c.paths)!==JSON.stringify(a.paths)||typeof maxActivities!=='number'||!Number.isSafeInteger(maxActivities)||maxActivities<=0||maxActivities>100)throw Error('Invalid activity scope');
+  if(c.parallelActivities!==undefined&&(c.executionMode!=='CLAUDE'||!validParallelActivities(a,c.parallelActivities)||c.parallelActivities.length>=maxActivities))throw Error('Invalid parallel activity scope');
   return {projectId,repository,proposalHash:c.proposalHash,context:c,protocol:2,activityKey:activityId,expiresAt,maxActivities};
  }
  const wbs=c.wbs;

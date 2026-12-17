@@ -56,4 +56,13 @@ test('two writers overlap; each candidate is validated locally then integrated a
  assert.equal(await readFile(join(repo,'src/a.ts'),'utf8'),'implemented src/a.ts');assert.equal(await readFile(join(repo,'src/b.ts'),'utf8'),'implemented src/b.ts');
  assert.ok(matchesClaudeLocalEvidence(proofs[1],{projectId,activityId:'b',proposalHash:input.proposalHash,repository,branch,base:first.commit,commit:second.commit}));
  assert.ok(events.some(([m,a])=>a==='b'&&m.includes('Agente 02 | RUNNING')));
+ // Real Git and npm checks on a mechanical activity: no Claude, no new
+ // commit, no push. Evidence is distinct even though the SHA already exists.
+ const marker='ACC_VERIFY_EXISTING: build,test',verification={...task('a'),id:'verify',wbs:'verify',description:marker,objective:marker,validation:marker,acceptance:['npm run build','npm test']};
+ const verificationInput={...secondInput,activityId:'verify',activity:verification,paths:verification.paths,base:second.commit};
+ const verified=await worker(repo).develop(verificationInput,signal,authorize,p=>proofs.push(p),m=>emit(m,'verify'),2,'BALANCED',false);
+ assert.equal(verified.commit,second.commit);assert.equal(verified.attempts,0);assert.equal(modelCalls.length,2);assert.equal(proofs.length,3);
+ assert.ok(matchesClaudeLocalEvidence(proofs[2],{projectId,activityId:'verify',proposalHash:input.proposalHash,repository,branch,base:second.commit,commit:second.commit,verificationOnly:true}));
+ assert.equal(run(repo,['rev-parse','HEAD']),second.commit);assert.equal(run(remote,['rev-parse','refs/heads/'+branch]),second.commit);
+ assert.ok(events.some(([m,a])=>a==='verify'&&m.includes('sin Claude, sin commit, sin push')));
 });

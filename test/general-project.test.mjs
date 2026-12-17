@@ -254,3 +254,26 @@ test('PostgreSQL availability does not require migrations even on the final deve
  const paused=await h.until(s=>s?.phase==='HUMAN_REQUIRED');assert.equal(paused.history.length,2);assert.equal(paused.history[1].claudeLocal.postgres.migrationCount,0);
  const done=await h.r.resolveHuman(project,config,{proposalHash:state.plan.proposalHash,activityId:'qa',evidence:'Acceptance verified'});assert.equal(done.phase,'PROJECT_COMPLETED');
 });
+
+test('explicit mechanical activities verify the same SHA without artificial commits or shared evidence',async t=>{
+ const marker='ACC_VERIFY_EXISTING: build,test';
+ const imported=structuredClone(project),reviewedContext=structuredClone(ctx),reviewedProposal=structuredClone(proposal);
+ for(const i of [0,1]){
+  imported.activities[i].description=marker;reviewedContext.activities[i].description=marker;
+  Object.assign(reviewedProposal.activities[i],{objective:marker,validation:marker,acceptance:['npm run build','npm test']});
+ }
+ const reviewed={...state,context:reviewedContext,plan:validatePlan(reviewedContext,reviewedProposal)},allowed=new Set(),queries=[];
+ const h=harness(t,config,{projects:{get:()=>imported},planner:{get:()=>reviewed},projectProfiles:true,claudeDeadline:async()=>Date.now()+60000,claudeLocal:{check:async scope=>{
+  queries.push(scope);if(!allowed.has(scope.activityId))return null;
+  assert.equal(scope.verificationOnly,true);assert.equal(scope.commit,base);assert.equal(scope.base,base);
+  return {...scope,source:'CLAUDE_LOCAL',profile:'npm-build-test',completedAt:Date.now(),attempts:0,tdd:'not-applicable',steps:['install','build','test'].map(name=>({name,exitCode:0,durationMs:1}))};
+ }}});
+ const start=await h.r.start(imported,config,{agent:'CLAUDE',localCd:false,integrationPr:true});const token=h.activate(start.ticket);allowed.add('alpha');
+ const next=await h.until(s=>s?.phase==='WAITING_COMMIT'&&s.activityId==='beta');
+ assert.equal(next.history[0].commit,base);assert.equal(next.history[0].claudeLocal.verificationOnly,true);
+ const ready=h.b.sessionCall({action:'poll',code:token},2);assert.equal(ready.activityId,'beta');h.b.claim(ready.ticket,2);allowed.add('beta');
+ const paused=await h.until(s=>s?.phase==='HUMAN_REQUIRED');assert.equal(paused.history.length,2);assert.equal(paused.history[1].claudeLocal.verificationOnly,true);assert.equal(paused.lastCommit,base);
+ const done=await h.r.resolveHuman(imported,config,{proposalHash:reviewed.plan.proposalHash,activityId:'qa',evidence:'Reviewed'});assert.equal(done.phase,'PROJECT_COMPLETED');
+ assert.ok(queries.some(x=>x.activityId==='alpha')&&queries.some(x=>x.activityId==='beta'));
+ assert.equal(h.calls.filter(a=>a[1].includes('/commits/')||a[1].includes('/pulls')).length,0);
+});

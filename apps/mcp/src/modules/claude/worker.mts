@@ -227,7 +227,6 @@ export function createClaudeWorker(folder:string,command:Command=runCommand,reso
     if(unchanged&&(!verification||stage||attempt!==0||tdd!=='not-applicable'))throw Error('Existing SHA verification not authorized');
     let databaseProof:ClaudeLocalEvidence['postgres'];
     if(pg){const inventory=await sqlInventory();await authorize();databaseProof=await pg.migrateDevelopment(inventory);}
-    await authorize();publishEvidence({...(databaseProof?{postgres:databaseProof}:{}),...(visual?{visual}:{}),...(unchanged?{verificationOnly:true as const}:{}),source:'CLAUDE_LOCAL',profile,projectId:input.projectId,activityId:input.activityId,proposalHash:input.proposalHash,repository:input.repository,branch:input.branch,base:input.base,commit,completedAt:Date.now(),attempts:attempt,tdd,steps});
     // Normal fast-forward push only; backend checks parent, paths and exact local proof.
     await authorize();
     if(repositoryFromOrigin(await git(['remote','get-url','--push','origin']))!==input.repository)throw Error('Origin changed');
@@ -235,6 +234,7 @@ export function createClaudeWorker(folder:string,command:Command=runCommand,reso
     if(await git(['rev-parse','--verify','FETCH_HEAD'])!==input.base)throw Error('Remote activity base changed');
     await authorize();
     if(await git(['branch','--show-current'])!==localBranch||await git(['rev-parse','HEAD'])!==commit||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Workspace changed before push');
+    await authorize();publishEvidence({...(databaseProof?{postgres:databaseProof}:{}),...(visual?{visual}:{}),...(unchanged?{verificationOnly:true as const}:{}),source:'CLAUDE_LOCAL',profile,projectId:input.projectId,activityId:input.activityId,proposalHash:input.proposalHash,repository:input.repository,branch:input.branch,base:input.base,commit,completedAt:Date.now(),attempts:attempt,tdd,steps});
     if(unchanged){emit('[ACC] SHA existente verificado · sin Claude, sin commit, sin push');teamState(emit,1,'DONE','Evidencia de verificación local');return {commit,attempts:attempt,tdd};}
     emit('[Git] Publicando commit verificado');await git(['push','origin',commit+':refs/heads/'+input.branch]);emit('[Git] Push completado · '+commit.slice(0,7));
     teamState(emit,1,'DONE','Commit publicado; evidencia pendiente de ACC');

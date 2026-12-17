@@ -25,7 +25,8 @@ export function observeKnowledge(message:string):KnowledgeObservation|null{
  // URLs, source code, credentials or arbitrary diagnostic text as knowledge.
  const make=(ruleId:OperationalRuleId,kind:KnowledgeObservation['kind'],code:string,outcome:OperationalOutcome):KnowledgeObservation=>({ruleId,version:1,kind,code,outcome});
  if(/^\[ACC\] Implementación recuperada · \d+ archivos · validación sin Claude$/.test(message))return make('ACC-EXE-001','application','IMPLEMENTATION_RECOVERED','recovered');
- if(/^\[ACC\] ACC-EXE-001 · (?:Checkpoint de implementación (?:registrado|actualizado)|Cambios de checkpoint preservados automáticamente)$/.test(message))return make('ACC-EXE-001','application','IMPLEMENTATION_CHECKPOINT','recorded');
+ if(message==='[ACC] ACC-EXE-001 · Commit local recuperado; validación sin Claude')return make('ACC-EXE-001','application','LOCAL_COMMIT_RECOVERED','recovered');
+ if(/^\[ACC\] ACC-EXE-001 · (?:Checkpoint de implementación (?:registrado|actualizado)|Cambios de checkpoint preservados automáticamente|Commit local preservado para recuperación)$/.test(message))return make('ACC-EXE-001','application','IMPLEMENTATION_CHECKPOINT','recorded');
  if(message==='[ACC] ACC-EXE-002 · Evidencia persistida antes del push')return make('ACC-EXE-002','application','PROOF_PERSISTED','recorded');
  if(message==='[ACC] ACC-TDD-001 · Checkpoint de pruebas registrado')return make('ACC-TDD-001','application','TDD_CHECKPOINT','recorded');
  if(/^\[TDD\] Recuperadas \d+ pruebas\/archivos parciales del respaldo explícito; no se repite la invocación TDD$/.test(message))return make('ACC-TDD-001','application','TDD_RECOVERED','recovered');

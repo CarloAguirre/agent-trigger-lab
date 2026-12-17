@@ -7,6 +7,7 @@ import {testPath} from './tdd-recovery.mjs';
 type Git=(args:string[])=>Promise<string>;
 type Phase='tdd'|'implementation';
 const invalid=()=>Error('Automatic checkpoint does not match authorized scope or local changes');
+class CheckpointUnsupported extends Error{}
 const split=(s:string)=>s?(s.endsWith('\0')?s.slice(0,-1).split('\0'):(()=>{throw invalid()})()):[];
 export function autoCheckpointPrefix(input:ClaudeActivity){
  const digest=createHash('sha256').update(JSON.stringify([input.repository,input.branch,input.proposalHash,input.activityId,input.paths])).digest('hex');
@@ -27,15 +28,16 @@ export function createAutoCheckpoint(input:ClaudeActivity,root:string,git:Git,in
  async function currentPaths(allowed:readonly string[]){
   if(await git(['branch','--show-current'])!==input.branch||await git(['rev-parse','HEAD'])!==input.base)throw invalid();
   const rows=split(await git(['status','--porcelain=v1','-z','--untracked-files=all','--no-renames']));
-  const paths=rows.map(row=>{if(!/^(?: M|\?\?) /.test(row))throw invalid();return row.slice(3)});
+  const paths=rows.map(row=>{if(!/^(?: M| D|\?\?) /.test(row))throw invalid();return row.slice(3)});
   if(!paths.length)return [];
   if(!validPaths(paths)||paths.some(p=>!allowed.includes(p)))throw invalid();
+  if(rows.some(row=>row.startsWith(' D ')))throw new CheckpointUnsupported('Deletion not supported by automatic checkpoint');
   for(const p of paths)await regular(p);
   return paths;
  }
  async function entry(tree:string,path:string){
   const value=await git(['--literal-pathspecs','ls-tree','-r','-z',tree,'--',path]);
-  if(value&&!/^100644 blob [a-f0-9]{40}\t[^\r\n\0]+\0$/.test(value))throw invalid();
+  if(value&&!/^100644 blob [a-f0-9]{40}\t[^\r\n\0]+\0$/.test(value))throw new CheckpointUnsupported('Nonregular Git mode not supported by automatic checkpoint');
   return value;
  }
  async function treePaths(tree:string,allowed:readonly string[]){
@@ -60,7 +62,8 @@ export function createAutoCheckpoint(input:ClaudeActivity,root:string,git:Git,in
  }
  async function save(phase:Phase){
   await authorize();
-  const candidate=await snapshot(phase==='tdd'?input.paths.filter(testPath):input.paths);
+  let candidate:Awaited<ReturnType<typeof snapshot>>;
+  try{candidate=await snapshot(phase==='tdd'?input.paths.filter(testPath):input.paths)}catch(e){if(e instanceof CheckpointUnsupported)return false;throw e}
   if(!candidate)return false;
   const old=await lookup(phase);
   await authorize();
@@ -97,5 +100,26 @@ export function createAutoCheckpoint(input:ClaudeActivity,root:string,git:Git,in
   if(!candidate||candidate.tree!==known.tree)throw invalid();
   return known.paths;
  }
- return {save,restore,preserveRecognizedDirty};
+ async function checkedCommit(commit:string){
+  if(!isSha(commit)||await git(['branch','--show-current'])!==input.branch||await git(['rev-parse','HEAD'])!==commit||await git(['show','-s','--format=%P',commit])!==input.base||await git(['status','--porcelain=v1','--untracked-files=all']))throw invalid();
+  const known=await lookup('implementation');
+  if(!known)return false;
+  if(await git(['rev-parse',commit+'^{tree}'])!==known.tree)throw invalid();
+  return true;
+ }
+ async function markCommit(commit:string){
+  if(!await checkedCommit(commit))return false;
+  const old=await git(['for-each-ref','--format=%(objectname)',prefix+'/commit']);
+  if(old&&old!==commit)throw invalid();
+  await authorize();
+  if(!old)await git(['update-ref',prefix+'/commit',commit,'0'.repeat(40)]);
+  return true;
+ }
+ async function recoverCommit(){
+  const commit=await git(['for-each-ref','--format=%(objectname)',prefix+'/commit']);
+  if(!commit)return null;
+  if(!await checkedCommit(commit))throw invalid();
+  return commit;
+ }
+ return {save,restore,preserveRecognizedDirty,markCommit,recoverCommit};
 }

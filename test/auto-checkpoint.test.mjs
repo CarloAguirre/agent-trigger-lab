@@ -24,4 +24,7 @@ test('checkpoint saves a real Git tree without modifying working tree; resume pr
  await writeFile(join(work,'a.ts'),'edited');assert.equal(await checkpoint.preserveRecognizedDirty(),true);assert.equal(run(['status','--short']),'');
  assert.deepEqual((await checkpoint.restore('implementation')).sort(),['a.test.ts','a.ts']);assert.equal(await readFile(join(work,'a.ts'),'utf8'),'edited');assert.equal(await readFile(join(work,'a.test.ts'),'utf8'),'test');
  await writeFile(join(work,'outside.ts'),'foreign');await assert.rejects(checkpoint.save('implementation'),/Automatic checkpoint/);
+ await rm(join(work,'outside.ts'));run(['add','a.ts','a.test.ts']);run(['commit','-m','approved']);const commit=run(['rev-parse','HEAD']);
+ assert.equal(await checkpoint.markCommit(commit),true);assert.equal(await checkpoint.recoverCommit(),commit);
+ await writeFile(join(work,'a.ts'),'unreviewed edit');await assert.rejects(checkpoint.recoverCommit(),/Automatic checkpoint/);
 });

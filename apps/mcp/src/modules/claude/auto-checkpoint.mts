@@ -1,0 +1,101 @@
+import {createHash} from 'node:crypto';
+import {lstat} from 'node:fs/promises';
+import {join} from 'node:path';
+import {isSha,validPaths} from '@agent/contracts';
+import type {ClaudeActivity} from './worker.mjs';
+import {testPath} from './tdd-recovery.mjs';
+type Git=(args:string[])=>Promise<string>;
+type Phase='tdd'|'implementation';
+const invalid=()=>Error('Automatic checkpoint does not match authorized scope or local changes');
+const split=(s:string)=>s?(s.endsWith('\0')?s.slice(0,-1).split('\0'):(()=>{throw invalid()})()):[];
+export function autoCheckpointPrefix(input:ClaudeActivity){
+ const digest=createHash('sha256').update(JSON.stringify([input.repository,input.branch,input.proposalHash,input.activityId,input.paths])).digest('hex');
+ return 'refs/acc/auto-checkpoint/'+input.projectId+'/'+input.base+'/'+digest;
+}
+// A temporary index is exclusively owned by ACC. Saving a checkpoint never
+// changes the actual index, HEAD, working files, or user's stash.
+export function createAutoCheckpoint(input:ClaudeActivity,root:string,git:Git,indexGit:Git,authorize:()=>Promise<void>){
+ const prefix=autoCheckpointPrefix(input),ref=(p:Phase)=>prefix+'/'+p;
+ async function regular(path:string,absent=false){
+  let current=root;const parts=path.split('/');
+  for(let i=0;i<parts.length;i++){
+   current=join(current,parts[i]);let st;
+   try{st=await lstat(current)}catch(e){if(absent&&(e as NodeJS.ErrnoException).code==='ENOENT')return;throw invalid()}
+   if(st.isSymbolicLink()||(i===parts.length-1?!st.isFile():!st.isDirectory()))throw invalid();
+  }
+ }
+ async function currentPaths(allowed:readonly string[]){
+  if(await git(['branch','--show-current'])!==input.branch||await git(['rev-parse','HEAD'])!==input.base)throw invalid();
+  const rows=split(await git(['status','--porcelain=v1','-z','--untracked-files=all','--no-renames']));
+  const paths=rows.map(row=>{if(!/^(?: M|\?\?) /.test(row))throw invalid();return row.slice(3)});
+  if(!paths.length)return [];
+  if(!validPaths(paths)||paths.some(p=>!allowed.includes(p)))throw invalid();
+  for(const p of paths)await regular(p);
+  return paths;
+ }
+ async function entry(tree:string,path:string){
+  const value=await git(['--literal-pathspecs','ls-tree','-r','-z',tree,'--',path]);
+  if(value&&!/^100644 blob [a-f0-9]{40}\t[^\r\n\0]+\0$/.test(value))throw invalid();
+  return value;
+ }
+ async function treePaths(tree:string,allowed:readonly string[]){
+  if(!isSha(tree))throw invalid();
+  const paths=split(await git(['diff','--name-only','--no-renames','-z',input.base,tree]));
+  if(!validPaths(paths)||paths.some(p=>!allowed.includes(p)))throw invalid();
+  for(const p of paths){await entry(input.base,p);if(!await entry(tree,p))throw invalid()}
+  return paths;
+ }
+ async function snapshot(allowed:readonly string[]){
+  const paths=await currentPaths(allowed);if(!paths.length)return null;
+  await indexGit(['read-tree',input.base]);
+  await indexGit(['--literal-pathspecs','add','--',...paths]);
+  const tree=await indexGit(['write-tree']);
+  const verified=await treePaths(tree,allowed);
+  if(verified.length!==paths.length||verified.some(p=>!paths.includes(p)))throw invalid();
+  return {tree,paths};
+ }
+ async function lookup(phase:Phase){
+  const tree=await git(['for-each-ref','--format=%(objectname)',ref(phase)]);if(!tree)return null;
+  return {tree,paths:await treePaths(tree,phase==='tdd'?input.paths.filter(testPath):input.paths)};
+ }
+ async function save(phase:Phase){
+  await authorize();
+  const candidate=await snapshot(phase==='tdd'?input.paths.filter(testPath):input.paths);
+  if(!candidate)return false;
+  const old=await lookup(phase);
+  await authorize();
+  await git(['update-ref',ref(phase),candidate.tree,old?.tree??'0'.repeat(40)]);
+  return true;
+ }
+ async function preserveRecognizedDirty(){
+  // Only a fresh Play can perform this. Unknown edits, staged files, deletes,
+  // mode changes and divergent branches are never automatically adopted.
+  const candidate=await snapshot(input.paths);if(!candidate)return false;
+  const known=await lookup('implementation')??await lookup('tdd');
+  if(!known||known.tree!==candidate.tree)throw invalid();
+  await authorize();
+  // Retain an additional stash, never pop/drop or reset. Exact pathspecs only.
+  const old=await git(['for-each-ref','--format=%(objectname)','refs/stash']);
+  await git(['--literal-pathspecs','stash','push','--include-untracked','-m','ACC automatic checkpoint '+input.base.slice(0,7),'--',...candidate.paths]);
+  const stash=await git(['for-each-ref','--format=%(objectname)','refs/stash']);
+  if(!isSha(stash)||stash===old||await git(['status','--porcelain=v1','--untracked-files=all']))throw invalid();
+  const parents=(await git(['rev-list','--parents','-n','1',stash])).split(' ');
+  if(parents.length!==4||parents[1]!==input.base||await git(['diff','--name-only','-z',input.base,parents[2]]))throw invalid();
+  for(const p of candidate.paths){
+   const original=await entry(input.base,p),saved=await entry(original?stash:parents[3],p);
+   if(saved!==await entry(candidate.tree,p))throw invalid();
+  }
+  return true;
+ }
+ async function restore(phase:Phase){
+  const known=await lookup(phase);if(!known)return [];
+  if((await currentPaths(input.paths)).length)throw invalid();
+  for(const p of known.paths)await regular(p,!await entry(input.base,p));
+  await authorize();
+  await git(['--literal-pathspecs','restore','--source='+known.tree,'--worktree','--',...known.paths]);
+  const candidate=await snapshot(input.paths);
+  if(!candidate||candidate.tree!==known.tree)throw invalid();
+  return known.paths;
+ }
+ return {save,restore,preserveRecognizedDirty};
+}

@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {createAutoCheckpoint} from '../apps/mcp/dist/modules/claude/auto-checkpoint.mjs';
+test('checkpoint saves a real Git tree without modifying working tree; resume preserves only exact known dirty changes',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'acc-auto-')),index=join(root,'index-private');
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const work=join(root,'repo');await mkdir(work);
+ const run=(args,extra={})=>{const s=execFileSync('git',args,{cwd:work,env:{...process.env,...extra},encoding:'utf8',stdio:['ignore','pipe','pipe']});return args.includes('-z')?s:s.trim()};
+ const git=async args=>run(args),indexGit=async args=>run(args,{GIT_INDEX_FILE:index});
+ const projectId='12345678-1234-1234-1234-123456789abc',branch='experiment/project-'+projectId;
+ run(['init','-b',branch]);run(['config','user.email','test@example.invalid']);run(['config','user.name','Test']);run(['config','core.autocrlf','false']);
+ await writeFile(join(work,'a.ts'),'base');run(['add','a.ts']);run(['commit','-m','base']);
+ const base=run(['rev-parse','HEAD']),input={projectId,repository:'Example/sandbox',branch,base,proposalHash:'a'.repeat(64),activityId:'a',paths:['a.ts','a.test.ts']};
+ const checkpoint=createAutoCheckpoint(input,work,git,indexGit,async()=>{});
+ await writeFile(join(work,'a.ts'),'edited');await writeFile(join(work,'a.test.ts'),'test');
+ assert.equal(await checkpoint.save('implementation'),true);
+ assert.equal(run(['rev-parse','HEAD']),base);assert.equal(run(['diff','--cached','--name-only']),'');
+ assert.equal(await readFile(join(work,'a.ts'),'utf8'),'edited');assert.equal(run(['stash','list']),'');
+ await writeFile(join(work,'a.ts'),'user edit');await assert.rejects(checkpoint.preserveRecognizedDirty(),/Automatic checkpoint/);assert.equal(await readFile(join(work,'a.ts'),'utf8'),'user edit');
+ await writeFile(join(work,'a.ts'),'edited');assert.equal(await checkpoint.preserveRecognizedDirty(),true);assert.equal(run(['status','--short']),'');
+ assert.deepEqual((await checkpoint.restore('implementation')).sort(),['a.test.ts','a.ts']);assert.equal(await readFile(join(work,'a.ts'),'utf8'),'edited');assert.equal(await readFile(join(work,'a.test.ts'),'utf8'),'test');
+ await writeFile(join(work,'outside.ts'),'foreign');await assert.rejects(checkpoint.save('implementation'),/Automatic checkpoint/);
+});

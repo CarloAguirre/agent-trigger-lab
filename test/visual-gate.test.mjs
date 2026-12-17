@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
-import {visualScenarios,visualFailure,visualActivity,stableVisualCapture,applyVisualKeys,assertVisualScenario} from '../scripts/visual-gate.mjs';
+import {visualScenarios,visualFailure,visualActivity,stableVisualCapture,applyVisualKeys,assertVisualScenario,visualFontCache} from '../scripts/visual-gate.mjs';
 import {visualViewports,validVisualEvidence,requiresVisualGate,visualSummary} from '@agent/contracts';
 test('visual scenarios are bounded declarative keyboard inputs and initial is mandatory',()=>{
  assert.deepEqual(visualScenarios(null),[{id:'initial',keys:[]}]);
@@ -71,4 +71,19 @@ test('shortcuts sends semantic question mark and requires a visible open dialog'
  await assert.rejects(assertVisualScenario(page,scenario),/did not open dialog/);
  count=1;await assert.rejects(assertVisualScenario(page,scenario),/did not open dialog/);
  visible=true;await assertVisualScenario(page,scenario);
+});
+
+test('visual fonts retry temporary failure and share exact successful bytes across sessions',async()=>{
+ const cache=visualFontCache({wait:async()=>{}});let calls=0,disposed=0;const received=[];
+ const route=()=>({request:()=>({url:()=> 'https://fonts.googleapis.com/css2?family=Inter',method:()=> 'GET',resourceType:()=> 'stylesheet',headers:()=>({'user-agent':'Chromium','authorization':'secret','cookie':'private'})}),
+ fetch:async options=>{calls++;assert.equal(options.maxRedirects,0);assert.deepEqual(options.headers,{'user-agent':'Chromium'});if(calls===1)throw Error('network failure');return {status:()=>200,headers:()=>({'content-type':'text/css','access-control-allow-origin':'*','set-cookie':'ignored'}),body:async()=>Buffer.from('@font-face{}'),dispose:async()=>{disposed++}}},
+ fulfill:async value=>received.push(value),abort:async()=>{throw Error('unexpected abort')}});
+ await cache(route());await cache(route());
+ assert.equal(calls,2);assert.equal(disposed,1);assert.equal(received.length,2);assert.deepEqual(received[0],received[1]);assert.equal(received[0].body.toString(),'@font-face{}');assert.equal(received[0].headers['set-cookie'],undefined);
+});
+test('visual font cache never fulfills failed or invalid resource and refuses other origins',async()=>{
+ const cache=visualFontCache({wait:async()=>{}});let calls=0,aborted=0;
+ const route={request:()=>({url:()=> 'https://fonts.gstatic.com/s/test/font.woff2',method:()=> 'GET',resourceType:()=> 'font',headers:()=>({})}),fetch:async()=>{calls++;return {status:()=>200,headers:()=>({'content-type':'text/html'}),dispose:async()=>{}}},fulfill:async()=>assert.fail('must not fulfill'),abort:async()=>{aborted++}};
+ await cache(route);assert.equal(calls,3);assert.equal(aborted,1);
+ await assert.rejects(cache({...route,request:()=>({...route.request(),url:()=> 'https://example.com/font.woff2'})}),/font or stylesheet unavailable/);assert.equal(calls,3);
 });

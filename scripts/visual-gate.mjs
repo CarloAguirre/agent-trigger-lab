@@ -39,6 +39,46 @@ function stop(child){
 }
 const types={html:'text/html',css:'text/css',js:'text/javascript',json:'application/json',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',svg:'image/svg+xml',webp:'image/webp'};
 function fontRequest(url,request){return request.method()==='GET'&&url.protocol==='https:'&&((url.hostname==='fonts.googleapis.com'&&url.pathname==='/css2'&&request.resourceType()==='stylesheet')||(url.hostname==='fonts.gstatic.com'&&url.pathname.startsWith('/s/')&&request.resourceType()==='font'))}
+// ACC-VIS-005: exact external font resources are shared only within this
+// gate invocation. Contexts remain independent; no fallback or stale disk
+// cache, no redirects to additional hosts, no forwarded credentials.
+export function visualFontCache({wait=delay}={}){
+ const resources=new Map();let bytes=0;
+ return async route=>{
+  const request=route.request(),url=new URL(request.url());
+  if(!fontRequest(url,request))throw Error('Visual font or stylesheet unavailable');
+  const incoming=request.headers(),headers={};
+  for(const k of ['user-agent','accept','accept-language'])if(incoming[k])headers[k]=incoming[k];
+  const key=JSON.stringify([url.href,headers]);
+  if(!resources.has(key)){
+   if(resources.size>=128)throw Error('Visual font or stylesheet unavailable');
+   const load=async()=>{
+    for(let attempt=0;attempt<3;attempt++){
+     let response;
+     try{
+      response=await route.fetch({headers,timeout:8000,maxRedirects:0,maxRetries:0});
+      if(response.status()!==200)throw Error('Font request failed');
+      const originalHeaders=response.headers(),type=String(originalHeaders['content-type']??'').split(';')[0].trim().toLowerCase();
+      const valid=request.resourceType()==='stylesheet'?type==='text/css':/^(?:font\/[a-z0-9.+-]+|application\/(?:font-[a-z0-9.+-]+|x-font-[a-z0-9.+-]+|octet-stream|vnd.ms-fontobject))$/.test(type);
+      if(!valid)throw Error('Invalid font resource type');
+      const body=await response.body();
+      if(!body.length||body.length>4*1024*1024||bytes+body.length>24*1024*1024)throw Error('Font resource limit');
+      bytes+=body.length;
+      const retained={'content-type':originalHeaders['content-type']};
+      for(const name of ['access-control-allow-origin','cross-origin-resource-policy'])if(originalHeaders[name])retained[name]=originalHeaders[name];
+      return {status:200,headers:retained,body};
+     }catch{
+      if(attempt<2)await wait(250*(attempt+1));
+     }finally{if(response)await response.dispose().catch(()=>{})}
+    }
+    throw Error('Visual font or stylesheet unavailable');
+   };
+   resources.set(key,load());
+  }
+  try{await route.fulfill(await resources.get(key))}
+  catch{resources.delete(key);await route.abort('failed').catch(()=>{})}
+ };
+}
 // A completed navigation's networkidle is not a post-interaction barrier.
  // Track actual requests and require a quiet period after the last key and
  // last request event, then verify the page against itself, never against the
@@ -83,7 +123,7 @@ export async function assertVisualScenario(page,scenario){
   if(await dialog.count()!==1||!await dialog.first().isVisible())throw Error('Visual scenario did not open dialog');
  }
 }
-async function capture(browser,root,files,scenario,viewport,isReference){
+async function capture(browser,root,files,scenario,viewport,isReference,fonts){
  const context=await browser.newContext({viewport,deviceScaleFactor:1,locale:'es-CL',timezoneId:'America/Santiago',colorScheme:'dark',reducedMotion:'reduce',serviceWorkers:'block'});
  try{
   const page=await context.newPage();page.setDefaultTimeout(5000);let failed=false;const activity=visualActivity(page);
@@ -92,7 +132,7 @@ async function capture(browser,root,files,scenario,viewport,isReference){
   await page.clock.setFixedTime(new Date('2026-01-15T15:00:00Z'));
   await context.route('**/*',async route=>{
    const req=route.request(),url=new URL(req.url());
-   if(fontRequest(url,req))return route.continue();
+   if(fontRequest(url,req))return fonts(route);
    if(!isReference&&(url.origin===webOrigin||url.origin===apiOrigin))return route.continue();
    if(isReference&&url.origin===referenceOrigin&&req.method()==='GET'){
     const path=decodeURIComponent(url.pathname).slice(1);
@@ -148,18 +188,18 @@ async function run(input,setStage=()=>{}){
    child.on('error',()=>{});children.push(child);
    setStage('ready-'+label);await ready(url,children);
   }
-  const compare=await browser.newPage(),results=[],rechecks=[];
+  const compare=await browser.newPage(),results=[],rechecks=[],fonts=visualFontCache();
   for(const viewport of visualViewports)for(const scenario of scenarios){
-   setStage('reference');const a=await capture(browser,root,files,scenario,viewport,true);
-   setStage('actual');const b=await capture(browser,root,files,scenario,viewport,false);
+   setStage('reference');const a=await capture(browser,root,files,scenario,viewport,true,fonts);
+   setStage('actual');const b=await capture(browser,root,files,scenario,viewport,false,fonts);
    setStage('compare');const result=await compareImages(compare,a,b,viewport.width,viewport.height),prefix=scenario.id+'-'+viewport.width+'x'+viewport.height;
    await Promise.all([writeFile(join(dir,prefix+'-reference.png'),a),writeFile(join(dir,prefix+'-actual.png'),b),writeFile(join(dir,prefix+'-diff.png'),Buffer.from(result.diff,'base64'))]);
    results.push({scenario:scenario.id,...viewport,differentPixels:result.differentPixels,totalPixels:viewport.width*viewport.height});
    if(result.differentPixels>0){
     // Fresh sessions for both sides. Preserve first pair and repeat; never
     // subtract baseline noise or choose whichever screenshot matches best.
-    setStage('reference');const a2=await capture(browser,root,files,scenario,viewport,true);
-    setStage('actual');const b2=await capture(browser,root,files,scenario,viewport,false);
+    setStage('reference');const a2=await capture(browser,root,files,scenario,viewport,true,fonts);
+    setStage('actual');const b2=await capture(browser,root,files,scenario,viewport,false,fonts);
     setStage('compare');const aa=await compareImages(compare,a,a2,viewport.width,viewport.height),bb=await compareImages(compare,b,b2,viewport.width,viewport.height),ab=await compareImages(compare,a2,b2,viewport.width,viewport.height);
     rechecks.push({scenario:scenario.id,width:viewport.width,referencePixels:aa.differentPixels,actualPixels:bb.differentPixels,differentPixels:ab.differentPixels});
     await Promise.all([writeFile(join(dir,prefix+'-reference-repeat.png'),a2),writeFile(join(dir,prefix+'-actual-repeat.png'),b2),writeFile(join(dir,prefix+'-diff-repeat.png'),Buffer.from(ab.diff,'base64')),writeFile(join(dir,prefix+'-reference-repro.png'),Buffer.from(aa.diff,'base64')),writeFile(join(dir,prefix+'-actual-repro.png'),Buffer.from(bb.diff,'base64'))]);

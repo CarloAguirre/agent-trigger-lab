@@ -4,6 +4,8 @@ import type {ClaudeActivity,ClaudeWorker} from './worker.mjs';
 import type {ProgressSink} from './progress.mjs';
 import type {Command} from './process.mjs';
 import {teamState} from './team.mjs';
+import {activateAuthorizedBranch} from './branch-activation.mjs';
+import {createAutoCheckpoint} from './auto-checkpoint.mjs';
 type Options={folder:string;primary:ClaudeActivity;capacity:number;signal:AbortSignal;authorize:()=>Promise<void>;worker:(folder:string)=>ClaudeWorker;emit:ProgressSink;efficiency:ClaudeEfficiency;postgres:boolean;command?:Command;worktreeRoot?:string};
 export function parallelSlotSink(emit:ProgressSink,activityId:string,slot:number,wbs:string):ProgressSink{
  const id=String(slot).padStart(2,'0');
@@ -28,6 +30,15 @@ export async function prepareParallelWave({folder,primary,capacity,signal,author
  const existing=await withParallelGit(folder,current,signal,authorize,git=>findParallelCandidate(current,git),command);
  if(existing)return true;
  if(!siblings?.length){emit('[ACC] Ejecución individual autorizada',primary.activityId);return false;}
+ // A clean checkout from main must be positioned before worktree preparation.
+ // If the current activity has unfinished or committed recovery state, let
+ // the ordinary worker reconcile it first, without launching a new wave.
+ const ready=await withParallelGit(folder,current,signal,authorize,async(git,root)=>{
+  const checkpoint=createAutoCheckpoint(current,root,git,git,authorize);
+  if(await activateAuthorizedBranch(git,current,authorize,commit=>checkpoint.isRecoverableCommit(commit)))emit('[Git] Rama experimental autorizada activada automáticamente',primary.activityId);
+  return await git(['rev-parse','HEAD'])===current.base&&!await git(['status','--porcelain=v1','--untracked-files=all']);
+ },command);
+ if(!ready){emit('[ACC] Recuperación individual antes de iniciar otra tanda',primary.activityId);return false;}
  const items:ClaudeActivity[]=[current,...siblings.map(a=>({...current,activityId:a.id,activity:a as unknown as Record<string,unknown>,paths:a.paths}))];
  const serializeValidation=createValidationQueue(),prepared:{input:ClaudeActivity;directory:string;stage:CandidateStage}[]=[];
  for(const input of items){

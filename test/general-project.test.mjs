@@ -263,7 +263,7 @@ test('explicit mechanical activities verify the same SHA without artificial comm
   Object.assign(reviewedProposal.activities[i],{objective:marker,validation:marker,acceptance:['npm run build','npm test']});
  }
  const reviewed={...state,context:reviewedContext,plan:validatePlan(reviewedContext,reviewedProposal)},allowed=new Set(),queries=[];
- const h=harness(t,config,{projects:{get:()=>imported},planner:{get:()=>reviewed},projectProfiles:true,claudeDeadline:async()=>Date.now()+60000,claudeLocal:{check:async scope=>{
+ const h=harness(t,config,{projects:{get:()=>imported},planner:{get:()=>reviewed},projectProfiles:true,integrationPr:true,claudeDeadline:async()=>Date.now()+60000,claudeLocal:{check:async scope=>{
   queries.push(scope);if(!allowed.has(scope.activityId))return null;
   assert.equal(scope.verificationOnly,true);assert.equal(scope.commit,base);assert.equal(scope.base,base);
   return {...scope,source:'CLAUDE_LOCAL',profile:'npm-build-test',completedAt:Date.now(),attempts:0,tdd:'not-applicable',steps:['install','build','test'].map(name=>({name,exitCode:0,durationMs:1}))};

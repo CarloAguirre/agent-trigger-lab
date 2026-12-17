@@ -22,7 +22,7 @@ test('two writers overlap; each candidate is validated locally then integrated a
  await writeFile(join(repo,'test/basic.test.mjs'),"import test from 'node:test';test('baseline',()=>{});");
  await writeFile(join(repo,'package.json'),JSON.stringify({name:'acc-parallel-fixture',version:'1.0.0',scripts:{build:'node --check test/basic.test.mjs',test:'node --test test/basic.test.mjs'}}));
  run(repo,['add','.']);run(repo,['commit','-m','base']);const base=run(repo,['rev-parse','HEAD']);
- run(repo,['push',remote,'HEAD:refs/heads/'+branch]);run(repo,['remote','add','origin','https://github.com/'+repository+'.git']);
+ run(repo,['branch','main',base]);run(repo,['push',remote,'HEAD:refs/heads/'+branch]);run(repo,['remote','add','origin','https://github.com/'+repository+'.git']);
  const events=[],proofs=[],modelCalls=[];let peak=0,active=0,release;const rendezvous=new Promise(r=>release=r);
  const command=async(file,args,o)=>{
   if(args.includes('--print')){
@@ -49,8 +49,10 @@ test('two writers overlap; each candidate is validated locally then integrated a
  assert.equal(run(remote,['rev-parse','refs/heads/'+branch]),base);assert.equal(await readFile(join(repo,'src/a.ts'),'utf8'),'a');
  const first=await worker(repo).develop(input,signal,authorize,p=>proofs.push(p),m=>emit(m,'a'),2,'BALANCED',false,undefined,true);
  const secondInput={...input,activityId:'b',paths:task('b').paths,activity:task('b'),base:first.commit,maxActivities:1};delete secondInput.parallelActivities;
+ run(repo,['switch','main']);assert.equal(run(repo,['rev-parse','HEAD']),base);
  assert.equal(await prepareParallelWave({...opts,primary:secondInput}),true);
  const second=await worker(repo).develop(secondInput,signal,authorize,p=>proofs.push(p),m=>emit(m,'b'),2,'BALANCED',false,undefined,true);
+ assert.equal(run(repo,['branch','--show-current']),branch);assert.equal(run(repo,['rev-parse','main']),base);
  assert.equal(modelCalls.length,2);assert.equal(proofs.length,2);assert.equal(run(repo,['show','-s','--format=%P',first.commit]),base);assert.equal(run(repo,['show','-s','--format=%P',second.commit]),first.commit);
  assert.equal(run(remote,['rev-parse','refs/heads/'+branch]),second.commit);
  assert.equal(await readFile(join(repo,'src/a.ts'),'utf8'),'implemented src/a.ts');assert.equal(await readFile(join(repo,'src/b.ts'),'utf8'),'implemented src/b.ts');
@@ -60,6 +62,7 @@ test('two writers overlap; each candidate is validated locally then integrated a
  // commit, no push. Evidence is distinct even though the SHA already exists.
  const marker='ACC_VERIFY_EXISTING: build,test',verification={...task('a'),id:'verify',wbs:'verify',description:marker,objective:marker,validation:marker,acceptance:['npm run build','npm test']};
  const verificationInput={...secondInput,activityId:'verify',activity:verification,paths:verification.paths,base:second.commit};
+ run(repo,['switch','main']);
  const verified=await worker(repo).develop(verificationInput,signal,authorize,p=>proofs.push(p),m=>emit(m,'verify'),2,'BALANCED',false);
  assert.equal(verified.commit,second.commit);assert.equal(verified.attempts,0);assert.equal(modelCalls.length,2);assert.equal(proofs.length,3);
  assert.ok(matchesClaudeLocalEvidence(proofs[2],{projectId,activityId:'verify',proposalHash:input.proposalHash,repository,branch,base:second.commit,commit:second.commit,verificationOnly:true}));

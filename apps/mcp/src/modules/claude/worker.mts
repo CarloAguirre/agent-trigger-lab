@@ -18,6 +18,7 @@ import {verifiedProjectMemory,memoryPrompt} from './project-memory.mjs';
 import {restoreTddCheckpoint,testPath} from './tdd-recovery.mjs';
 import {restoreImplementationCheckpoint} from './implementation-recovery.mjs';
 import {createAutoCheckpoint} from './auto-checkpoint.mjs';
+import {activateAuthorizedBranch} from './branch-activation.mjs';
 import {candidateBranch,restoreParallelCandidate,registerParallelCandidate,type CandidateStage} from './parallel-candidate.mjs';
 import {openProjectPostgres,redactDatabaseOutput,type DatabaseEnvironment} from './project-postgres.mjs';
 import {readSqlInventory,postgresInstruction,ProjectMigrationError} from './postgres-sql.mjs';
@@ -71,12 +72,15 @@ export function createClaudeWorker(folder:string,command:Command=runCommand,reso
    if(resolve(await git(['rev-parse','--show-toplevel']))!==resolve(root))throw Error('Open the repository root');
    if(repositoryFromOrigin(await git(['remote','get-url','origin']))!==repository||repositoryFromOrigin(await git(['remote','get-url','--push','origin']))!==repository)throw Error('GitHub origin differs from ACC');
    const checkpoint=recovery?createAutoCheckpoint({...recovery.input,branch:localBranch},root,args=>git(args),args=>git(args,root,join(home,'checkpoint-index')),recovery.authorize):undefined;
+   if(write&&!/^experiment\/project-[a-f0-9-]{36}$/.test(branch))throw Error('Only the authorized isolated branch may be edited');
+   if(write&&recovery&&!recovery.stage){
+    if(await activateAuthorizedBranch(args=>git(args),recovery.input,recovery.authorize,commit=>checkpoint!.isRecoverableCommit(commit)))recovery.emit('[Git] Rama experimental autorizada activada automáticamente');
+   }
    const dirty=await git(['status','--porcelain=v1','--untracked-files=all']);
    if(dirty&&(!checkpoint||await git(['branch','--show-current'])!==localBranch))throw Error('Local workspace contains uncommitted changes; preserve them before Play');
    const head=await git(['rev-parse','HEAD']);
    const resumeCommit=head!==sha&&checkpoint&&!dirty?await checkpoint.recoverCommit():null;
    if(head!==sha&&resumeCommit!==head)throw Error('Local HEAD does not match authorized SHA; synchronize before Play');
-   if(write&&!/^experiment\/project-[a-f0-9-]{36}$/.test(branch))throw Error('Only the authorized isolated branch may be edited');
    // Fetch verifies remote identity; it does not import changes into the working tree.
    const verifyRemote=async()=>{await git(['fetch','--no-tags','--no-recurse-submodules','origin','refs/heads/'+branch]);if(await git(['rev-parse','--verify','FETCH_HEAD'])!==sha)throw Error('Authorized SHA changed')};
    if(recovery?.stage)await recovery.stage.serializeValidation(verifyRemote);else await verifyRemote();
@@ -86,8 +90,9 @@ export function createClaudeWorker(folder:string,command:Command=runCommand,reso
     if(localBranches&&localBranches!==(resumeCommit??sha))throw Error('Local integration branch has diverged; preserve local commits');
     if(await git(['branch','--show-current'])!==localBranch){
      if(recovery?.stage)throw Error('Parallel candidate scope or base mismatch');
-     if(localBranches)await git(['switch','--no-guess',localBranch]);
-     else await git(['switch','-c',localBranch,sha]);
+     // Normal integration already activated above; never switch an isolated
+     // parallel worktree or fall back to an unverified branch.
+     throw Error('Integration branch not active');
     }
     if(await git(['branch','--show-current'])!==localBranch)throw Error('Integration branch not active');
    }

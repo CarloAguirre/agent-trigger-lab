@@ -100,12 +100,20 @@ export function createAutoCheckpoint(input:ClaudeActivity,root:string,git:Git,in
   if(!candidate||candidate.tree!==known.tree)throw invalid();
   return known.paths;
  }
- async function checkedCommit(commit:string){
-  if(!isSha(commit)||await git(['branch','--show-current'])!==input.branch||await git(['rev-parse','HEAD'])!==commit||await git(['show','-s','--format=%P',commit])!==input.base||await git(['status','--porcelain=v1','--untracked-files=all']))throw invalid();
+ async function checkedCommitTree(commit:string){
+  if(!isSha(commit)||await git(['show','-s','--format=%P',commit])!==input.base)throw invalid();
   const known=await lookup('implementation');
   if(!known)return false;
   if(await git(['rev-parse',commit+'^{tree}'])!==known.tree)throw invalid();
   return true;
+ }
+ async function checkedCommit(commit:string){
+  if(await git(['branch','--show-current'])!==input.branch||await git(['rev-parse','HEAD'])!==commit||await git(['status','--porcelain=v1','--untracked-files=all']))throw invalid();
+  return checkedCommitTree(commit);
+ }
+ async function isRecoverableCommit(commit:string){
+  const recorded=await git(['for-each-ref','--format=%(objectname)',prefix+'/commit']);
+  return recorded===commit&&await checkedCommitTree(commit);
  }
  async function markCommit(commit:string){
   if(!await checkedCommit(commit))return false;
@@ -121,5 +129,5 @@ export function createAutoCheckpoint(input:ClaudeActivity,root:string,git:Git,in
   if(!await checkedCommit(commit))throw invalid();
   return commit;
  }
- return {save,restore,preserveRecognizedDirty,markCommit,recoverCommit};
+ return {save,restore,preserveRecognizedDirty,markCommit,recoverCommit,isRecoverableCommit};
 }

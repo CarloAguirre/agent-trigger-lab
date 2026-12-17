@@ -31,7 +31,7 @@ test('Global startup enables unified execution and the private process key is no
  assert.doesNotMatch(component,/Directorios permitidos|Archivos exactos|Máximo de actividades|Generar prompt/);
  assert.match(component,/Esta vista previa no modifica repositorios/);
  assert.match(read('apps/web/src/modules/orchestration/services/unified-launch.service.ts'),/path\(id\),selection\)/);
- assert.match(read('apps/api/src/modules/orchestration/services/unified-local.service.ts'),/deriveUnifiedScope\(prepared\.context\)/);
+ assert.match(read('apps/api/src/modules/orchestration/services/unified-local.service.ts'),/deriveUnifiedScope\(prepared\.context,selection\?\.profile\.postgres===true\)/);
  assert.doesNotMatch(read('apps/web/src/modules/orchestration/hooks/useUnifiedLaunch.ts'),/localStorage|sessionStorage/);
 });
 

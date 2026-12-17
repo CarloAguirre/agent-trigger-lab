@@ -178,13 +178,13 @@ async function run(input,setStage=()=>{}){
  // Fail before starting app if ports or browser unavailable.
  setStage('port-3001');await portFree(3001);setStage('port-5174');await portFree(5174);
  setStage('artifacts');const dir=join(outputRoot,artifactId);await mkdir(outputRoot,{recursive:true});await mkdir(dir);
- setStage('chromium');const browser=await chromium.launch({headless:true,chromiumSandbox:true}),children=[];
+ const {DATABASE_URL:_db,TEST_DATABASE_URL:_testDb,...publicEnv}=process.env;
+ setStage('chromium');const browser=await chromium.launch({headless:true,chromiumSandbox:true,env:publicEnv}),children=[];
  try{
   // Start sequentially: both npm scripts can compile the shared contracts.
   // Starting together can race on the same TypeScript output.
   for(const [script,label,url] of [['dev:api','api',apiOrigin+'/api/health'],['dev:web','web',webOrigin+'/']]){
    setStage('start-'+label);
-   const {DATABASE_URL:_db,TEST_DATABASE_URL:_testDb,...publicEnv}=process.env;
    const child=spawn(process.execPath,[npm,'--ignore-scripts','run',script],{cwd:root,env:script==='dev:api'?process.env:publicEnv,shell:false,windowsHide:true,detached:false,stdio:'ignore'});
    child.on('error',()=>{});children.push(child);
    setStage('ready-'+label);await ready(url,children);

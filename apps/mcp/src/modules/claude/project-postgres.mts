@@ -8,7 +8,7 @@ const image='postgres:16',destination='/var/lib/postgresql/data';
 const hex=()=>randomBytes(32).toString('hex');
 const passwordOf=(secret:string)=>createHmac('sha256',secret).update('acc-development-v1').digest('hex');
 const fail=(message:string):never=>{throw Error(message)};
-const asObject=(v:unknown):Record<string,any>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,any>:{};
+const asObject=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 function jsonOne(value:string){try{const a=JSON.parse(value);if(!Array.isArray(a)||a.length!==1)throw Error();return asObject(a[0])}catch{return fail('Project PostgreSQL container identity mismatch')}}
 export function projectPostgresNames(projectId:string){
  if(!unifiedId(projectId))throw Error('Invalid PostgreSQL project binding');
@@ -18,15 +18,15 @@ function labels(projectId:string,repository:string){return {'acc.project':projec
 function sameLabels(value:unknown,expected:Record<string,string>){const l=asObject(value);return Object.entries(expected).every(([k,v])=>l[k]===v)}
 export function validatePostgresContainer(raw:unknown,projectId:string,repository:string){
  const c=asObject(raw),cfg=asObject(c.Config),host=asObject(c.HostConfig),mounts=c.Mounts,names=projectPostgresNames(projectId);
- if(c.Name!=='/'+names.container||cfg.Image!==image||!sameLabels(cfg.Labels,labels(projectId,repository))||host.Privileged!==false||host.NetworkMode!=='bridge'||host.Binds?.length||host.PidMode||host.IpcMode==='host'||!Array.isArray(mounts)||mounts.length!==1||mounts[0].Type!=='volume'||mounts[0].Name!==names.volume||mounts[0].Destination!==destination||mounts[0].RW!==true)fail('Project PostgreSQL container identity mismatch');
- const bindings=asObject(host.PortBindings);
- if(Object.keys(bindings).length!==1||!Array.isArray(bindings['5432/tcp'])||bindings['5432/tcp'].length!==1||bindings['5432/tcp'][0].HostIp!=='127.0.0.1')fail('Project PostgreSQL container identity mismatch');
+ if(c.Name!=='/'+names.container||cfg.Image!==image||!sameLabels(cfg.Labels,labels(projectId,repository))||host.Privileged!==false||host.NetworkMode!=='bridge'||(Array.isArray(host.Binds)&&host.Binds.length>0)||host.PidMode||host.IpcMode==='host'||!Array.isArray(mounts)||mounts.length!==1||asObject(mounts[0]).Type!=='volume'||asObject(mounts[0]).Name!==names.volume||asObject(mounts[0]).Destination!==destination||asObject(mounts[0]).RW!==true)fail('Project PostgreSQL container identity mismatch');
+ const bindings=asObject(host.PortBindings),mapping=bindings['5432/tcp'];
+ if(Object.keys(bindings).length!==1||!Array.isArray(mapping)||mapping.length!==1||asObject(mapping[0]).HostIp!=='127.0.0.1')fail('Project PostgreSQL container identity mismatch');
  const env=Array.isArray(cfg.Env)?cfg.Env.filter((v:unknown):v is string=>typeof v==='string'):[];
  const pass=env.filter((s:string)=>s.startsWith('POSTGRES_PASSWORD='));
  if(pass.length!==1||!/^POSTGRES_PASSWORD=[a-f0-9]{64}$/.test(pass[0])||!env.includes('POSTGRES_USER=acc_admin')||!env.includes('POSTGRES_DB=postgres'))fail('Project PostgreSQL container identity mismatch');
  const published=asObject(asObject(c.NetworkSettings).Ports)['5432/tcp'];
  const running=asObject(c.State).Running===true;
- const port=running&&Array.isArray(published)&&published.length===1&&published[0].HostIp==='127.0.0.1'?Number(published[0].HostPort):0;
+ const port=running&&Array.isArray(published)&&published.length===1&&asObject(published[0]).HostIp==='127.0.0.1'?Number(asObject(published[0]).HostPort):0;
  if(running&&(!Number.isInteger(port)||port<1024||port>65535))fail('Project PostgreSQL container identity mismatch');
  return {secret:pass[0].slice('POSTGRES_PASSWORD='.length),running,port};
 }
@@ -54,7 +54,7 @@ export async function openProjectPostgres({projectId,repository,root,signal,dead
  const run=(args:string[],input?:string,extra?:NodeJS.ProcessEnv)=>call(['--context',context,...args],input,extra);
  async function ok(args:string[],input?:string,extra?:NodeJS.ProcessEnv){const v=await run(args,input,extra);if(v.code!==0)fail('Project PostgreSQL Docker operation failed');return v.stdout.trim()}
  await ok(['info','--format','{{.ServerVersion}}']);
- async function volume(){const v=await run(['volume','inspect',names.volume]);if(v.code!==0)return false;const o=jsonOne(v.stdout);if(o.Name!==names.volume||o.Driver!=='local'||Object.keys(o.Options??{}).length||!sameLabels(o.Labels,expected))fail('Project PostgreSQL volume identity mismatch');return true}
+ async function volume(){const v=await run(['volume','inspect',names.volume]);if(v.code!==0)return false;const o=jsonOne(v.stdout);if(o.Name!==names.volume||o.Driver!=='local'||Object.keys(asObject(o.Options)).length||!sameLabels(o.Labels,expected))fail('Project PostgreSQL volume identity mismatch');return true}
  let found=await run(['container','inspect',names.container]);
  if(found.code!==0){
   if(existingOnly)fail('Project PostgreSQL development container unavailable');
@@ -119,14 +119,15 @@ export async function openProjectPostgres({projectId,repository,root,signal,dead
   const name='acc_t_'+randomBytes(8).toString('hex'),password=hex();
   let created=false;
   try{
-   await roleAndDatabase(name,password);created=true;
+   if(await admin("SELECT (SELECT count(*) FROM pg_roles WHERE rolname='"+name+"') + (SELECT count(*) FROM pg_database WHERE datname='"+name+"');")!=='0')fail('Project PostgreSQL validation database identity mismatch');
+   created=true;await roleAndDatabase(name,password);
    await migrate(inventory,name,password,name,true);
    const connection=url(name,password,name);
    return await operation({DATABASE_URL:connection,TEST_DATABASE_URL:connection});
   }finally{
    // Only dispose the unique ephemeral database allocated in this call. If
    // authorization is gone, leave it intact; never drop the development DB.
-   if(created)try{await admin('DROP DATABASE '+name+' WITH (FORCE);');await admin('DROP ROLE '+name+';')}catch{emit('[ACC] PostgreSQL · base temporal conservada; limpieza pendiente')}
+   if(created)try{await admin('DROP DATABASE IF EXISTS '+name+' WITH (FORCE);');await admin('DROP ROLE IF EXISTS '+name+';')}catch{emit('[ACC] PostgreSQL · base temporal conservada; limpieza pendiente')}
   }
  }
  async function migrateDevelopment(inventory:SqlInventory):Promise<PostgresEvidence>{

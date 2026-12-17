@@ -35,6 +35,7 @@ test('OpenAPI describes native controllers and DTOs without bypassing local HTTP
  assert.equal(doc.components.securitySchemes.localSession.scheme,'bearer');
  const expected={
   '/api/projects':'get','/api/projects/{id}':'get','/api/projects/import':'post',
+  '/api/projects/{id}/runner/visual/{artifact}/{scenario}/{width}/{kind}':'get',
   ...Object.fromEntries(['','/repositories','/health','/options','/github','/chat','/pstack'].map((s,i)=>['/api/projects/{id}/integrations'+s,i<3?'get':'post'])),
   ...Object.fromEntries(['planner','planner/context','planner/proposal','planner/approve','planning-channel/dispatch','planning-channel/sync','planning-channel/cancel'].map((s,i)=>['/api/projects/{id}/'+s,i?'post':'get'])),
   ...Object.fromEntries(['','/start','/resume','/stop','/repair','/resolve-human','/review-dependencies'].map((s,i)=>['/api/projects/{id}/runner'+s,i?'post':'get']))

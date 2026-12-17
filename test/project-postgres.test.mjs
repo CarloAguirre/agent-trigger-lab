@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {readSqlInventory,unappliedMigrations,migrationBatch} from '../apps/mcp/dist/modules/claude/postgres-sql.mjs';
+import {projectPostgresNames,validatePostgresContainer,openProjectPostgres,redactDatabaseOutput} from '../apps/mcp/dist/modules/claude/project-postgres.mjs';
+const id='12345678-1234-1234-1234-123456789abc',repo='Example/sandbox';
+test('container identity rejects foreign project, nonlocal binding, mounts and privileged mode',()=>{
+ const names=projectPostgresNames(id);
+ const c={Name:'/'+names.container,Config:{Image:'postgres:16',Labels:{'acc.project':id,'acc.repository':repo,'acc.kind':'project-postgres-v1'},Env:['POSTGRES_USER=acc_admin','POSTGRES_DB=postgres','POSTGRES_PASSWORD='+'a'.repeat(64)]},HostConfig:{Privileged:false,NetworkMode:'bridge',Binds:null,PortBindings:{'5432/tcp':[{HostIp:'127.0.0.1',HostPort:''}]}},Mounts:[{Type:'volume',Name:names.volume,Destination:'/var/lib/postgresql/data',RW:true}],State:{Running:true},NetworkSettings:{Ports:{'5432/tcp':[{HostIp:'127.0.0.1',HostPort:'55432'}]}}};
+ assert.equal(validatePostgresContainer(c,id,repo).port,55432);
+ for(const patch of [{Name:'/foreign'},{HostConfig:{...c.HostConfig,Privileged:true}},{HostConfig:{...c.HostConfig,PortBindings:{'5432/tcp':[{HostIp:'0.0.0.0'}]}}},{Mounts:[{...c.Mounts[0],Type:'bind'}]}])assert.throws(()=>validatePostgresContainer({...c,...patch},id,repo));
+ assert.throws(()=>validatePostgresContainer(c,id,'Other/repo'));
+ assert.equal(redactDatabaseOutput('connection postgresql://app:abc@127.0.0.1:5432/db abc',{DATABASE_URL:'postgresql://app:abc@127.0.0.1:5432/db'}),'connection [database-url] [redacted]');
+});
+test('migration inventory is ordered, checksummed, append-only, rejects metacommands',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'acc-sql-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const dir='apps/api/src/migrations',a=dir+'/0001_init.sql',b=dir+'/0002_next.sql';
+ await mkdir(join(root,dir),{recursive:true});await writeFile(join(root,a),'CREATE TABLE item(id int PRIMARY KEY);');await writeFile(join(root,b),'ALTER TABLE item ADD COLUMN name text;');
+ const git=async()=>b+'\0'+a+'\0',inventory=await readSqlInventory(root,git);
+ assert.deepEqual(inventory.migrations.map(m=>m.id),['0001_init','0002_next']);
+ assert.equal(unappliedMigrations(inventory,inventory.migrations[0].id+'|'+inventory.migrations[0].sha).length,1);
+ assert.throws(()=>unappliedMigrations(inventory,'0001_init|'+'a'.repeat(64)),/history changed/);
+ assert.match(migrationBatch(inventory.migrations[0]),/INSERT INTO acc_migration.history/);
+ await writeFile(join(root,b),'SELECT 1; \\! whoami');await assert.rejects(readSqlInventory(root,git),/Invalid project/);
+});
+test('real Docker PostgreSQL project database persists independently of validation databases',{skip:process.env.GITHUB_ACTIONS!=='true'&&process.env.ACC_REQUIRE_PROJECT_DB_TESTS!=='1',timeout:180000},async t=>{
+ const projectId=randomUUID(),names=projectPostgresNames(projectId),root=await mkdtemp(join(tmpdir(),'acc-pg-real-'));
+ t.after(async()=>{for(const args of [['rm','-f',names.container],['volume','rm',names.volume]])try{execFileSync('docker',args,{stdio:'ignore'})}catch{};await rm(root,{recursive:true,force:true})});
+ const dir='apps/api/src/migrations',file=dir+'/0001_init.sql',seed='apps/api/src/seed.sql';
+ await mkdir(join(root,dir),{recursive:true});await writeFile(join(root,file),'CREATE TABLE items(id int PRIMARY KEY);');await writeFile(join(root,seed),'INSERT INTO items VALUES (7);');
+ const inventory=await readSqlInventory(root,async()=>file+'\0'+seed+'\0');
+ const options={projectId,repository:repo,root,signal:new AbortController().signal,deadline:Date.now()+170000,authorize:async()=>{}};
+ const pg=await openProjectPostgres(options);
+ const proof=await pg.migrateDevelopment(inventory);assert.equal(proof.migrationCount,1);
+ const query=(env,sql)=>execFileSync('docker',['exec','-i','--user','postgres',names.container,'psql','-X','-qAt','-v','ON_ERROR_STOP=1',env.DATABASE_URL.replace(/127\.0\.0\.1:\d+/,'127.0.0.1:5432'),'-f','-'],{input:sql,encoding:'utf8',stdio:['pipe','pipe','pipe']}).trim();
+ assert.equal(query(pg.development,'SELECT count(*) FROM items;'),'0');
+ query(pg.development,'INSERT INTO items VALUES (42);');
+ await pg.withValidation(inventory,async env=>{assert.equal(query(env,'SELECT id FROM items;'),'7');assert.equal(query(env,'SELECT rolsuper FROM pg_roles WHERE rolname=current_user;'),'f');assert.throws(()=>query(env,'CREATE DATABASE forbidden;'));});
+ const reused=await openProjectPostgres(options);await reused.migrateDevelopment(inventory);assert.equal(query(reused.development,'SELECT id FROM items;'),'42');
+});

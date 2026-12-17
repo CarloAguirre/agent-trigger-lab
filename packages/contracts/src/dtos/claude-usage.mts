@@ -26,7 +26,9 @@ export function parseClaudeUsage(message:string):ClaudeUsageSample|null{
 export type UsageMetric={total:number;reported:number};
 export type ClaudeUsageTotals={calls:number;failed:number}&Record<ClaudeUsageKey,UsageMetric>;
 export interface ClaudeUsageGroup {activityId:string|null;totals:ClaudeUsageTotals}
-export interface ClaudeUsageReport {total:ClaudeUsageTotals;groups:ClaudeUsageGroup[];truncated:boolean;learning?:KnowledgeRuleSummary[]}
+export const claudeEfficiencyPrefix='[ACC] Eficiencia Claude v1 | ';
+export interface ClaudeEfficiencyReport {phases:{phase:ClaudeUsagePhase;totals:ClaudeUsageTotals}[];agents:{slot:number;totals:ClaudeUsageTotals}[];routing:{model:'default'|'sonnet'|'haiku';calls:number}[];resumeRequests:number;resumed:number;stoppedRepairs:number}
+export interface ClaudeUsageReport {total:ClaudeUsageTotals;groups:ClaudeUsageGroup[];truncated:boolean;learning?:KnowledgeRuleSummary[];efficiency?:ClaudeEfficiencyReport}
 export function emptyClaudeUsage():ClaudeUsageTotals{
  return {calls:0,failed:0,input:{total:0,reported:0},output:{total:0,reported:0},cacheRead:{total:0,reported:0},cacheWrite:{total:0,reported:0},costUsd:{total:0,reported:0}};
 }
@@ -35,11 +37,19 @@ function add(t:ClaudeUsageTotals,s:ClaudeUsageSample){
  for(const k of claudeUsageKeys){const v=s[k];if(v!==null){t[k].total+=v;t[k].reported++}}
 }
 export function summarizeClaudeUsage(rows:readonly {activityId:string|null;message:string}[],truncated=false):ClaudeUsageReport{
- const total=emptyClaudeUsage(),groups=new Map<string|null,ClaudeUsageTotals>();
+ const total=emptyClaudeUsage(),groups=new Map<string|null,ClaudeUsageTotals>(),phases=new Map<ClaudeUsagePhase,ClaudeUsageTotals>(),agents=new Map<number,ClaudeUsageTotals>(),routing=new Map<'default'|'sonnet'|'haiku',number>();
+ let resumeRequests=0,resumed=0,stoppedRepairs=0;
+ function append<K>(map:Map<K,ClaudeUsageTotals>,key:K,s:ClaudeUsageSample){let group=map.get(key);if(!group){group=emptyClaudeUsage();map.set(key,group)}add(group,s);}
  for(const row of rows){
-  const s=parseClaudeUsage(row.message);if(!s||(s.phase==='plan')!==(row.activityId===null))continue;
-  let group=groups.get(row.activityId);if(!group){group=emptyClaudeUsage();groups.set(row.activityId,group)}
-  add(group,s);add(total,s);
+  const s=parseClaudeUsage(row.message);
+  if(s){if((s.phase==='plan')!==(row.activityId===null))continue;append(groups,row.activityId,s);append(phases,s.phase,s);add(total,s);continue;}
+  const tagged=/^\[ACC\] Agente 0([1-5]) \| USAGE \| (.+)$/.exec(row.message);
+  if(tagged&&row.activityId!==null){const sample=parseClaudeUsage(tagged[2]);if(sample&&sample.phase!=='plan')append(agents,Number(tagged[1]),sample);continue;}
+  const route=/^\[ACC\] Eficiencia Claude v1 \| (plan|tdd|implementation|review|repair) \| (default|sonnet|haiku) \| (new|resume)$/.exec(row.message);
+  if(route&&(route[1]==='plan')===(row.activityId===null)&&(route[2]==='default'||route[1]==='review')&&(route[3]==='new'||route[1]==='repair')){const model=route[2] as 'default'|'sonnet'|'haiku';routing.set(model,(routing.get(model)??0)+1);if(route[3]==='resume')resumeRequests++;continue;}
+  if(row.activityId!==null&&row.message==='[ACC] ACC-EFF-001 · Sesión de reparación reutilizada y confirmada')resumed++;
+  if(row.activityId!==null&&/^\[ACC\] ACC-EFF-003 · Reparación detenida sin progreso · (?:unchanged|budget-stagnant)$/.test(row.message))stoppedRepairs++;
  }
- return {total,groups:[...groups].map(([activityId,totals])=>({activityId,totals})),truncated};
+ const efficiency={phases:[...phases].map(([phase,totals])=>({phase,totals})),agents:[...agents].sort((a,b)=>a[0]-b[0]).map(([slot,totals])=>({slot,totals})),routing:[...routing].map(([model,calls])=>({model,calls})),resumeRequests,resumed,stoppedRepairs};
+ return {total,groups:[...groups].map(([activityId,totals])=>({activityId,totals})),truncated,efficiency};
 }

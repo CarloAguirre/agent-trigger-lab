@@ -1,7 +1,7 @@
 import type {DataSource} from 'typeorm';
 import {createOperationalKnowledgeRepository} from './operational-knowledge.repository.js';
 import {observeKnowledge} from '@agent/contracts';
-import {unifiedId,claudeUsagePrefix,parseClaudeUsage,summarizeClaudeUsage} from '@agent/contracts';
+import {unifiedId,claudeUsagePrefix,claudeEfficiencyPrefix,parseClaudeUsage,summarizeClaudeUsage} from '@agent/contracts';
 export interface ActivityLogEvent {seq:number;at:number;message:string;activityId:string|null}
 export interface ActivityLogBatch {events:ActivityLogEvent[];cursor:number}
 export interface ActivityLogRow extends ActivityLogEvent {id:number;launchId:string}
@@ -45,7 +45,8 @@ export function createActivityLogRepository(db:DataSource){
  async function usage(projectId:string){
   if(!unifiedId(projectId))throw Error('Invalid log scope');
   const rows=await db.query('SELECT activity_id AS "activityId",message FROM '+s+'.acc_activity_log WHERE project_id=$1 AND message LIKE $2 ORDER BY id LIMIT 10001',[projectId,claudeUsagePrefix+'%']) as {activityId:string|null;message:string}[];
-  return {...summarizeClaudeUsage(rows.slice(0,10000),rows.length>10000),learning:await knowledge.summary(projectId)};
+  const detail=await db.query('SELECT activity_id AS "activityId",message FROM '+s+'.acc_activity_log WHERE project_id=$1 AND (message LIKE $2 OR message LIKE $3 OR message LIKE $4 OR message LIKE $5) ORDER BY id LIMIT 10001',[projectId,'[ACC] Agente __ | USAGE | '+claudeUsagePrefix+'%',claudeEfficiencyPrefix+'%','[ACC] ACC-EFF-001 · %','[ACC] ACC-EFF-003 · Reparación detenida sin progreso · %']) as {activityId:string|null;message:string}[];
+  return {...summarizeClaudeUsage([...rows.slice(0,10000),...detail.slice(0,10000)],rows.length>10000||detail.length>10000),learning:await knowledge.summary(projectId)};
  }
  return {append,read,usage,initializeKnowledge:knowledge.initialize};
 }

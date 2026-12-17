@@ -10,7 +10,7 @@ import {createWriterSession,type ReviewModel,type SessionDispatch} from './sessi
 export const proposalSchema={type:'object',properties:{contextHash:{type:'string'},activities:{type:'array',items:{type:'object',properties:{id:{type:'string'},mode:{type:'string',enum:['AGENT','HUMAN','MIXED','EXTERNAL']},objective:{type:'string'},dependencies:{type:'array',items:{type:'string'}},acceptance:{type:'array',items:{type:'string'}},validation:{type:'string'},blockers:{type:'array',items:{type:'string'}},principles:{type:'array',items:{type:'string'}},paths:{type:'array',items:{type:'string'}}},required:['id','mode','objective','dependencies','acceptance','validation','blockers','principles','paths'],additionalProperties:false}}},required:['contextHash','activities'],additionalProperties:false};
 export function claudeArguments(paths:string[],planning:boolean,readOnly=false,options:{model?:ReviewModel;session?:SessionDispatch}={}){
  if(options.model&&(!readOnly||planning||!['haiku','sonnet'].includes(options.model)))throw Error('Invalid specialist model');
- if(options.session&&(planning||readOnly||! /^[a-f0-9-]{36}$/.test(options.session.id)))throw Error('Invalid writer session');
+ if(options.session&&(planning||readOnly||! /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(options.session.id)))throw Error('Invalid writer session');
  if(planning||readOnly?paths.length!==0:!validPaths(paths))throw Error('Invalid Claude write scope');
  const tools=['Read','Glob','Grep',...(planning||readOnly?[]:['Edit','Write'])];
  // Only the operator's explicitly approved activity paths are pre-authorized.
@@ -45,7 +45,7 @@ export function createClaudeCli(file:string,command:Command=runCommand){
   const style=effectivePhase==='review'?conciseHandoff:effectivePhase==='implementation'||effectivePhase==='repair'?pragmaticImplementation+(efficiency!=='DEEP'?' '+conciseHandoff:''):'';
   // In a stable order, unchanged principles precede the varying task and
   // reference. Claude Code owns its actual prompt-cache lifecycle.
-  const request=dispatch?.resume&&repairPrompt?claudeHostPolicy+'\n'+pragmaticImplementation+'\n'+conciseHandoff+'\n'+repairPrompt:pstackInstruction+'\n\n'+claudeHostPolicy+'\n\n'+core+'\n\n'+style+'\n\n'+prompt;
+  const request=pstackInstruction+'\n\n'+claudeHostPolicy+'\n\n'+core+'\n\n'+style+'\n\n'+(dispatch?.resume&&repairPrompt?repairPrompt:prompt);
   emit('[Pstack] Contexto metodológico verificado; iniciando Claude Code');
   let final:unknown,outcome:'ok'|'failed'='failed';
   emit('[ACC] Eficiencia Claude v1 | '+effectivePhase+' | '+(model??'default')+' | '+(dispatch?.resume?'resume':'new'));

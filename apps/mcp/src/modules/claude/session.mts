@@ -8,7 +8,7 @@ type Binding={cwd:string;paths:readonly string[];efficiency:ClaudeEfficiency;pha
 export function createWriterSession(){
  let previous:SessionDispatch|undefined;
  function begin(b:Binding):SessionDispatch|undefined{
-  if(b.phase!=='implementation'&&b.phase!=='repair')return;
+  if(b.phase!=='implementation'&&b.phase!=='repair'){previous=undefined;return;}
   const key=JSON.stringify([b.cwd,b.paths,b.efficiency]);
   if(b.phase==='repair'&&previous?.key===key)return {...previous,resume:true};
   previous=undefined;

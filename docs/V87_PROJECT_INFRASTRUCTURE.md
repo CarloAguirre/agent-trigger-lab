@@ -21,5 +21,8 @@ Desde la raíz del repositorio objetivo, con rama experiment/project-<id> y árb
 `node <ruta-ACC>/scripts/project-db-dev.mjs`
 El comando explícito del operador verifica el binding existente, arranca el contenedor si estaba detenido e inyecta el entorno solamente al dev:api. No imprime la cadena de conexión ni aplica migraciones nuevas. En otra terminal del proyecto: npm run dev:web. Usar las rutas/puertos del proyecto.
 
+## Aprendizaje operativo
+ACC-DB-001, ACC-DB-002 y ACC-DB-003 se incorporan al catálogo versionado existente y clasifican únicamente eventos del host. No persisten secretos ni texto SQL en las métricas.
+
 ## Validación
 npm run build, npm test. CI Linux ejecuta prueba real Docker: rol sin privilegios, seed temporal, persistencia al reabrir y aislamiento. Para exigirla localmente: ACC_REQUIRE_PROJECT_DB_TESTS=1 (PowerShell: $env:ACC_REQUIRE_PROJECT_DB_TESTS='1'). No hay nueva migración del PostgreSQL de ACC. Los cambios del perfil se almacenan en el estado existente. La siguiente prueba Windows con Claude y EDT completa no está incluida en el desarrollo de esta versión.

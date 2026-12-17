@@ -11,7 +11,7 @@ function Monitor({rows,count,active,launchId,error,activity,planning,loading,ver
  useEffect(()=>{setSelected(n=>Math.min(n,count))},[count]);
  const latest=launchId??rows.at(-1)?.launchId;
  const launchRows=rows.filter(r=>r.launchId===latest);
- const boundary=parallel?launchRows.findLastIndex(r=>r.message.startsWith('[ACC] Tanda paralela autorizada · ')||r.message==='[ACC] Ejecución individual autorizada'):-1;
+ const boundary=parallel?launchRows.reduce((last,r,i)=>r.message.startsWith('[ACC] Tanda paralela autorizada · ')||r.message==='[ACC] Ejecución individual autorizada'?i:last,-1):-1;
  const events=launchRows.slice(Math.max(0,boundary)).map(decodeAgentEvent).filter((e):e is AgentEvent=>e!==null);
  const slots=Array.from({length:count},(_,i)=>{
   const id=i+1,list=events.filter(e=>e.slot===id),state=list.filter(e=>['RUNNING','DONE','FAILED'].includes(e.kind)).at(-1),status=state?.kind??(planning&&active&&id===1?'RUNNING':'IDLE');

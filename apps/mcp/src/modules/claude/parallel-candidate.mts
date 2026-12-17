@@ -94,13 +94,13 @@ export async function withParallelGit<T>(folder:string,input:ClaudeActivity,sign
   await authorize();return await operation(git,root);
  }finally{await rm(home,{recursive:true,force:true})}
 }
-export async function prepareParallelWorktree(folder:string,input:ClaudeActivity,signal:AbortSignal,authorize:()=>Promise<void>,command:Command=runCommand){
+export async function prepareParallelWorktree(folder:string,input:ClaudeActivity,signal:AbortSignal,authorize:()=>Promise<void>,command:Command=runCommand,worktreeRoot=join(homedir(),'.agent-trigger-lab','parallel-worktrees')){
  return withParallelGit(folder,input,signal,authorize,async(git,root)=>{
   if(await git(['rev-parse','HEAD'])!==input.base||await git(['status','--porcelain=v1','--untracked-files=all']))throw invalid();
   await git(['fetch','--no-tags','--no-recurse-submodules','origin','refs/heads/'+input.branch]);
   if(await git(['rev-parse','FETCH_HEAD'])!==input.base)throw invalid();
   const branch=candidateBranch(input),key=binding(input).slice(0,24)+'-'+input.base.slice(0,12);
-  const parent=join(homedir(),'.agent-trigger-lab','parallel-worktrees',input.projectId);
+  const parent=join(worktreeRoot,input.projectId);
   await mkdir(parent,{recursive:true,mode:0o700});
   // Never follow a symlink/junction to a different directory.
   if(resolve(await realpath(parent))!==resolve(parent))throw invalid();

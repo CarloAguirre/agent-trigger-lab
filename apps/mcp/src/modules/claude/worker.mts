@@ -54,8 +54,8 @@ export interface ClaudeWorker {
  plan(input:UnifiedPlanningContext,signal:AbortSignal,deadline:number,emit?:ProgressSink,efficiency?:ClaudeEfficiency,postgres?:boolean):Promise<unknown>;
  develop(input:ClaudeActivity,signal:AbortSignal,authorize:()=>Promise<void>,publishEvidence:(proof:ClaudeLocalEvidence)=>void,emit?:ProgressSink,maxAgents?:number,efficiency?:ClaudeEfficiency,postgres?:boolean,stage?:CandidateStage,consumeParallel?:boolean):Promise<{commit:string;attempts:number;tdd:string}>;
 }
-export function createClaudeWorker(folder:string,command:Command=runCommand):ClaudeWorker{
- async function tools(){const git=await executable('git'),node=await executable('node'),claude=await executable('claude');return {git,node,claude,npm:await npmCli(node)}}
+export function createClaudeWorker(folder:string,command:Command=runCommand,resolveExecutable=executable):ClaudeWorker{
+ async function tools(){const git=await resolveExecutable('git'),node=await resolveExecutable('node'),claude=await resolveExecutable('claude');return {git,node,claude,npm:await npmCli(node)}}
  async function candidate(repository:string,branch:string,sha:string,deadline:number,signal:AbortSignal,write:boolean,operation:(c:{directory:string;home:string;git:(args:string[],cwd?:string)=>Promise<string>;npm:(args:string[],database?:DatabaseEnvironment)=>Promise<CommandResult>;claude:ReturnType<typeof createClaudeCli>;visualRequired:boolean;visual:(database?:DatabaseEnvironment)=>Promise<VisualEvidence>;checkpoint?:ReturnType<typeof createAutoCheckpoint>;resumeCommit:string|null})=>Promise<unknown>,recovery?:{input:ClaudeActivity;authorize:()=>Promise<void>;emit:ProgressSink;stage?:CandidateStage}){
   if(!isRepository(repository)||!isBranch(branch)||!isSha(sha))throw Error('Invalid repository binding');
   const localBranch=recovery?.stage?.branch??branch;

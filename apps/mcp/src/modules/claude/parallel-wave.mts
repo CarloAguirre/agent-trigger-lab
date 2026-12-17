@@ -2,8 +2,9 @@ import {validParallelActivities,activityTimeStageStart,activityTimeStageEndPrefi
 import {createValidationQueue,findParallelCandidate,prepareParallelWorktree,withParallelGit,type CandidateStage} from './parallel-candidate.mjs';
 import type {ClaudeActivity,ClaudeWorker} from './worker.mjs';
 import type {ProgressSink} from './progress.mjs';
+import type {Command} from './process.mjs';
 import {teamState} from './team.mjs';
-type Options={folder:string;primary:ClaudeActivity;capacity:number;signal:AbortSignal;authorize:()=>Promise<void>;worker:(folder:string)=>ClaudeWorker;emit:ProgressSink;efficiency:ClaudeEfficiency;postgres:boolean};
+type Options={folder:string;primary:ClaudeActivity;capacity:number;signal:AbortSignal;authorize:()=>Promise<void>;worker:(folder:string)=>ClaudeWorker;emit:ProgressSink;efficiency:ClaudeEfficiency;postgres:boolean;command?:Command;worktreeRoot?:string};
 export function parallelSlotSink(emit:ProgressSink,activityId:string,slot:number,wbs:string):ProgressSink{
  const id=String(slot).padStart(2,'0');
  return message=>{
@@ -18,21 +19,21 @@ export async function runCandidateWave<T>(items:readonly T[],capacity:number,run
  const settled=await Promise.allSettled(items.map((item,i)=>run(item,i+1)));
  if(settled.some(r=>r.status==='rejected'))throw Error('Parallel candidate failed; worktrees preserved, no publication');
 }
-export async function prepareParallelWave({folder,primary,capacity,signal,authorize,worker,emit,efficiency,postgres}:Options){
+export async function prepareParallelWave({folder,primary,capacity,signal,authorize,worker,emit,efficiency,postgres,command,worktreeRoot}:Options){
  const siblings=primary.parallelActivities;
  if(siblings!==undefined&&!validParallelActivities(primary.activity,siblings,capacity))throw Error('Invalid parallel activity scope');
  const {parallelActivities:_siblings,...current}=primary;
  // If a previous wave prepared this activity (possibly before a restart),
  // integrate only it now. Never pay twice for already-validated candidates.
- const existing=await withParallelGit(folder,current,signal,authorize,git=>findParallelCandidate(current,git));
+ const existing=await withParallelGit(folder,current,signal,authorize,git=>findParallelCandidate(current,git),command);
  if(existing)return true;
  if(!siblings?.length){emit('[ACC] Ejecución individual autorizada',primary.activityId);return false;}
  const items:ClaudeActivity[]=[current,...siblings.map(a=>({...current,activityId:a.id,activity:a as unknown as Record<string,unknown>,paths:a.paths}))];
  const serializeValidation=createValidationQueue(),prepared:{input:ClaudeActivity;directory:string;stage:CandidateStage}[]=[];
  for(const input of items){
-  const found=await withParallelGit(folder,input,signal,authorize,git=>findParallelCandidate(input,git));
+  const found=await withParallelGit(folder,input,signal,authorize,git=>findParallelCandidate(input,git),command);
   if(found)continue;
-  const worktree=await prepareParallelWorktree(folder,input,signal,authorize);
+  const worktree=await prepareParallelWorktree(folder,input,signal,authorize,command,worktreeRoot);
   prepared.push({input,directory:worktree.directory,stage:{branch:worktree.branch,serializeValidation}});
  }
  emit('[ACC] Tanda paralela autorizada · '+items.length+' actividades · '+prepared.length+' implementadores',primary.activityId);
@@ -44,7 +45,7 @@ export async function prepareParallelWave({folder,primary,capacity,signal,author
    const outcome=await worker(directory).develop(input,signal,authorize,()=>{throw Error('Parallel candidate cannot publish evidence')},sink,1,efficiency,postgres,stage,false);
    // Verify durable ref from the controller workspace, not the worker's
    // claim of completion. Existing branch remains untouched.
-   const ref=await withParallelGit(folder,input,signal,authorize,git=>findParallelCandidate(input,git));
+   const ref=await withParallelGit(folder,input,signal,authorize,git=>findParallelCandidate(input,git),command);
    if(!ref||ref.commit!==outcome.commit)throw Error('Parallel candidate scope or base mismatch');
   }catch(e){teamState(sink,1,'FAILED','Candidato conservado; requiere revisión');throw e}
   finally{sink(activityTimeStageEndPrefix+Math.max(0,Math.round(performance.now()-started)))}

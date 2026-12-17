@@ -47,6 +47,17 @@ function harness(t,settings=config,extra={}){
  function activate(ticket){assert.throws(()=>b.sessionCall({action:'arm',code:ticket}));const {token}=b.sessionCall({action:'arm',code:ticket},2);const v=b.sessionCall({action:'poll',code:token},2);assert.equal(v.phase,'READY');assert.equal(b.claim(v.ticket,2).repository,repo);return token}
  return {r,b,calls,until,activate,setHead:v=>remote=v,head,second,repairHead,fail:()=>failed=true,invalid:()=>invalid=true};
 }
+test('parallel profile authorizes only exact ready sibling candidates through real runner and bridge',async t=>{
+ const independent=structuredClone(proposal);independent.activities[1].dependencies=[];
+ const reviewed={...state,plan:validatePlan(ctx,independent)};
+ const h=harness(t,config,{planner:{get:()=>reviewed},projectProfiles:true,claudeLocal:{check:async()=>null},claudeDeadline:async()=>Date.now()+60000});
+ const result=await h.r.start(project,config,{agent:'CLAUDE',localCd:false,integrationPr:false,maxAgents:3,parallel:true});
+ assert.equal(result.runner.parallelRequired,true);assert.equal(result.runner.activityId,'alpha');
+ const token=h.b.sessionCall({action:'arm',code:result.ticket},2).token,ready=h.b.sessionCall({action:'poll',code:token},2);
+ const context=h.b.claim(ready.ticket,2);assert.equal(context.activityId,'alpha');assert.deepEqual(context.parallelActivities.map(a=>[a.id,a.paths]),[['beta',['src/beta.ts']]]);
+ assert.equal(h.b.sessionCall({action:'poll',code:token},2).phase,'WAITING');await h.r.stopConfirmed(id);
+});
+
 test('v7 automatic next activity on arbitrary CI; human QA is separate evidence',async t=>{
  const h=harness(t);const start=await h.r.start(project,config);const token=h.activate(start.ticket);h.setHead(h.head);
  const next=await h.until(s=>s?.phase==='WAITING_COMMIT'&&s.activityId==='beta');assert.equal(next.history[0].commit,head);assert.equal(next.contextObservation.claimed,1);assert.ok(next.contextObservation.estimatedTokens>0);

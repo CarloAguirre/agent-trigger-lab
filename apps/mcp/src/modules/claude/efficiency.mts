@@ -52,19 +52,19 @@ export function invocationTimeout(phase:'plan'|'review'|'tdd'|'implementation'|'
 }
 // Soft thresholds measure reported output and newly processed input (including
 // cache creation). They are not billing or account quota estimates. No deadline
-// changes; only unproductive additional repairs can be blocked.
+// changes; spending is observational only. Stop only on repeated candidates.
 export function createActivityEfficiency(mode:ClaudeEfficiency){
  const limits=mode==='ECONOMY'?{output:120000,fresh:350000}:mode==='DEEP'?{output:480000,fresh:1400000}:{output:240000,fresh:700000};
- let output=0,fresh=0,calls=0,partial=false,warned=false,last:{fingerprint:string;failure:string;diagnostic:string}|undefined;
+ let output=0,fresh=0,calls=0,partial=false,warned=false,last:{fingerprint:string;failure:string;diagnostic:string}|undefined;const seen=new Set<string>();
  function observe(message:string){const s=parseClaudeUsage(message);if(!s)return;calls++;if(s.partial||s.output===null||s.input===null||s.cacheWrite===null)partial=true;output+=s.output??0;fresh+=(s.input??0)+(s.cacheWrite??0);}
  function failure(fingerprint:string,failure:string,diagnostic:string){
   const over=output>=limits.output||fresh>=limits.fresh;
   const warn=over&&!warned;if(warn)warned=true;
   const same=last?.failure===failure;
   const unchanged=!!same&&last?.fingerprint===fingerprint;
-  const stagnant=!!same&&last?.diagnostic===diagnostic&&over;
+  const key=JSON.stringify([fingerprint,failure,diagnostic]),cycle=seen.has(key);seen.add(key);
   last={fingerprint,failure,diagnostic};
-  return {warn,stop:unchanged||stagnant,reason:unchanged?'unchanged':stagnant?'budget-stagnant':null,output,fresh,calls,partial,limits};
+  return {warn,stop:unchanged||cycle,reason:unchanged?'unchanged':cycle?'cycle':null,output,fresh,calls,partial,limits};
  }
  return {observe,failure};
 }

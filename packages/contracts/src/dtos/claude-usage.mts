@@ -49,7 +49,7 @@ export function summarizeClaudeUsage(rows:readonly {activityId:string|null;messa
   const route=/^\[ACC\] Eficiencia Claude v1 \| (plan|tdd|implementation|review|repair) \| (default|sonnet|haiku) \| (new|resume)$/.exec(row.message);
   if(route&&(route[1]==='plan')===(row.activityId===null)&&(route[2]==='default'||route[1]==='review')&&(route[3]==='new'||route[1]==='repair'||route[1]==='implementation')){const model=route[2] as 'default'|'sonnet'|'haiku';routing.set(model,(routing.get(model)??0)+1);if(route[3]==='resume')resumeRequests++;continue;}
   if(row.activityId!==null&&(row.message==='[ACC] ACC-EFF-001 · Sesión de reparación reutilizada y confirmada'||row.message==='[ACC] ACC-EFF-001 · Sesión TDD a implementación reutilizada y confirmada'))resumed++;
-  if(row.activityId!==null&&/^\[ACC\] ACC-EFF-003 · Reparación detenida sin progreso · (?:unchanged|budget-stagnant)$/.test(row.message))stoppedRepairs++;
+  if(row.activityId!==null&&/^\[ACC\] ACC-EFF-003 · Reparación detenida sin progreso · (?:unchanged|budget-stagnant|cycle)$/.test(row.message))stoppedRepairs++;
  }
  const efficiency={phases:[...phases].map(([phase,totals])=>({phase,totals})),agents:[...agents].sort((a,b)=>a[0]-b[0]).map(([slot,totals])=>({slot,totals})),routing:[...routing].map(([model,calls])=>({model,calls})),resumeRequests,resumed,stoppedRepairs};
  return {total,groups:[...groups].map(([activityId,totals])=>({activityId,totals})),truncated,efficiency};

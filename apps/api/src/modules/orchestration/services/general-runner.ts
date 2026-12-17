@@ -123,7 +123,12 @@ export function createProjectRunner(root:string,{planner,projects,integrations,s
   // Preserve the existing bounded bridge envelope; omit siblings rather than
   // truncate activity acceptance criteria or change authorization.
   while(siblings.length&&Buffer.byteLength(JSON.stringify({...context,parallelActivities:siblings}))>19000)siblings.pop();
-  const dispatch={...context,...(siblings.length?{parallelActivities:siblings}:{})};
+  const dispatchBase={...context,...(siblings.length?{parallelActivities:siblings}:{})};
+  const technicalHistory=s.claudeLocalRequired?s.history.flatMap(h=>{const prior=p.plan.activities.find(x=>x.id===h.activityId);return h.conclusion==='success'&&prior?.mode==='AGENT'&&'paths' in prior?[{activityId:h.activityId,title:h.title,objective:prior.objective,base:h.base,commit:h.commit,paths:prior.paths}]:[]}):[];
+  const dependencies=new Set(a.dependencies),ordered=[...technicalHistory].reverse().sort((x,y)=>Number(dependencies.has(y.activityId))-Number(dependencies.has(x.activityId)));
+  // Optional hints never truncate the approved task or siblings.
+  const hints:typeof technicalHistory=[];for(const hint of ordered)if(Buffer.byteLength(JSON.stringify({...dispatchBase,technicalHistory:[...hints,hint]}))<=19000)hints.push(hint);
+  const dispatch={...dispatchBase,...(hints.length?{technicalHistory:hints}:{})};
   requireAllowed(id);const result=await bridge({action:'start',context:dispatch});if(!await current(s)){await revoke(id);fail('Solicitud cancelada')}
   const ticket=object(result).ticket;if(typeof ticket!=='string'||!/^[a-f0-9]{64}$/.test(ticket))fail('MCP no confirmó solicitud');
   const waiting=await move(s,'WAITING_COMMIT',{message:'Actividad reservada; esperando entrega del panel y commit verificable.'});await publishView(waiting,p);try{const details=workspaceDetails(await projects.get(id),p.plan,waiting);if(validWorkspaceDetails(details))await bridge({action:'workspace-details',details})}catch{/* optional view; never changes authorization */}if(!await current(waiting))fail('Solicitud cancelada');tickets.set(id,ticket);schedule(id);return {runner:waiting,ticket}

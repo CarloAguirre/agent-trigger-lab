@@ -55,6 +55,6 @@ export function observeKnowledge(message:string):KnowledgeObservation|null{
  if(message==='[ACC] ACC-EFF-001 · Sesión TDD a implementación reutilizada y confirmada')return make('ACC-EFF-004','application','TDD_WRITER_SESSION_RESUMED','verified');
  if(message==='[ACC] ACC-EFF-001 · Sesión de reparación reutilizada y confirmada')return make('ACC-EFF-001','application','WRITER_SESSION_RESUMED','verified');
  if(/^\[ACC\] ACC-EFF-002 · Contexto técnico compartido · \d+ archivos · SHA [a-f0-9]{7}$/.test(message))return make('ACC-EFF-002','application','TECHNICAL_CONTEXT_CREATED','recorded');
- if(/^\[ACC\] ACC-EFF-003 · Reparación detenida sin progreso · (?:unchanged|budget-stagnant)$/.test(message))return make('ACC-EFF-003','incident','REPAIR_WITHOUT_PROGRESS','failed');
+ if(/^\[ACC\] ACC-EFF-003 · Reparación detenida sin progreso · (?:unchanged|budget-stagnant|cycle)$/.test(message))return make('ACC-EFF-003','incident','REPAIR_WITHOUT_PROGRESS','failed');
  return null;
 }

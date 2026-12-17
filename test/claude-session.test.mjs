@@ -46,12 +46,12 @@ test('model routing keeps critical reviews and deep mode on configured model',()
  assert.equal(selectReviewModel('QA y pruebas',{},['src/a.ts'],'DEEP'),undefined);
  const args=claudeArguments([],false,true,{model:'haiku'});assert.equal(args[args.indexOf('--model')+1],'haiku');assert.equal(args[args.indexOf('--tools')+1],'Read,Glob,Grep');
 });
-test('repair guard warns on observed budget, blocks unchanged candidate or repeated diagnostic over budget, not useful progress',()=>{
+test('repair guard warns on observed budget and stops repeated candidates, never a new candidate merely for spending',()=>{
  const e=createActivityEfficiency('ECONOMY'),sample=encodeClaudeUsage({phase:'implementation',outcome:'ok',input:1,output:120000,cacheWrite:0,cacheRead:999999,costUsd:100});
  e.observe(sample);e.observe('[ACC] Agente 01 | USAGE | '+sample);
  const first=e.failure('a','Test','error A');assert.equal(first.warn,true);assert.equal(first.stop,false);assert.equal(first.calls,1);
  const progress=e.failure('b','Test','error B');assert.equal(progress.stop,false);
- const repeat=e.failure('c','Test','error B');assert.equal(repeat.reason,'budget-stagnant');
+ const repeat=e.failure('c','Test','error B');assert.equal(repeat.stop,false);assert.equal(e.failure('b','Test','error B').reason,'cycle');
  const low=createActivityEfficiency('BALANCED');assert.equal(low.failure('x','Build','error').stop,false);assert.equal(low.failure('x','Build','new message').reason,'unchanged');
  const partial=createActivityEfficiency('BALANCED');partial.observe(encodeClaudeUsage({phase:'review',outcome:'failed',input:null,output:null,cacheWrite:null,cacheRead:null,costUsd:null}));assert.equal(partial.failure('x','Test','error').partial,true);
 });

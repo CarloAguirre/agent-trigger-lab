@@ -251,7 +251,8 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
     await authorize();
     const finalPaths=await inspect();
     if(!finalPaths.length)throw Error('No changes after validation');
-    if(await c.checkpoint?.save('implementation'))emit('[ACC] ACC-EXE-001 · Checkpoint de implementación actualizado');
+    const finalCheckpoint=await c.checkpoint?.save('implementation')??false;
+    if(finalCheckpoint)emit('[ACC] ACC-EXE-001 · Checkpoint de implementación actualizado');
     emit('[Git] Alcance de cambios verificado: '+finalPaths.length+' archivos');
     await git(['add','--',...finalPaths]);
     const staged=await git(['diff','--cached','--name-only','--no-renames','-z']);
@@ -263,7 +264,7 @@ export function createClaudeWorker(folder:string,command:Command=runCommand):Cla
     const commit=await git(['rev-parse','HEAD']);
     if(!isSha(commit)||await git(['show','-s','--format=%P',commit])!==input.base||await git(['status','--porcelain=v1','--untracked-files=all']))throw Error('Commit not verified');
     emit('[Git] Commit local creado; validación del SHA definitivo');
-    if(await c.checkpoint?.markCommit(commit))emit('[ACC] ACC-EXE-001 · Commit local preservado para recuperación');
+    if(finalCheckpoint&&await c.checkpoint?.markCommit(commit))emit('[ACC] ACC-EXE-001 · Commit local preservado para recuperación');
     return await finishCommit(commit,attempt,tdd);
    }
    throw Error(finalVisual?'Local build/test or Pixel Perfect failed after bounded repair attempts; no push':'Local build/test failed after bounded repair attempts; no push');

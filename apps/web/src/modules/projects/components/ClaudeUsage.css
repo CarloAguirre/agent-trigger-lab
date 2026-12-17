@@ -1,0 +1,26 @@
+.usage-quotas{display:grid;gap:14px;padding-bottom:22px;max-width:780px}
+.usage-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.usage-toolbar>.quiet{padding:3px 6px}
+.usage-quota{display:grid;gap:5px}
+.usage-quota-label{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:13px;font-variant-numeric:tabular-nums}
+.usage-quota-label strong{font-weight:550}
+.usage-quota-label span{color:var(--muted);font-size:12px}
+.usage-quota progress,.usage-quota-empty{display:block;width:100%;height:10px;border:0;border-radius:5px;overflow:hidden;margin:0;background:var(--raised);accent-color:var(--blue)}
+.usage-quota-empty{border:1px solid var(--border)}
+.usage-quota progress::-webkit-progress-bar{background:var(--raised)}
+.usage-quota progress::-webkit-progress-value{background:var(--blue);border-radius:5px}
+.usage-quota progress::-moz-progress-bar{background:var(--blue)}
+.usage-quota progress.near::-webkit-progress-value{background:var(--amber)}
+.usage-quota progress.near::-moz-progress-bar{background:var(--amber)}
+.usage-quota progress.limit::-webkit-progress-value{background:var(--red)}
+.usage-quota progress.limit::-moz-progress-bar{background:var(--red)}
+.usage-quota.stale progress{opacity:.45}
+.usage-quota small{font-size:11px}
+.usage-quota-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px;align-items:end;border-top:1px solid var(--border);padding-top:8px}
+.usage-quota-form .field{margin:0}
+.usage-table-toolbar{border-top:1px solid var(--border);padding:12px 0}
+.usage-table-toolbar select{background:var(--surface);color:var(--ink);font:inherit;font-size:12px;border:1px solid var(--border);border-radius:6px;padding:5px 8px}
+.usage-table td:not(:first-child),.usage-table th:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
+.usage-table td:first-child{white-space:normal;min-width:180px}
+.usage-table tfoot th,.usage-table tfoot td{border-top:1px solid var(--border);font-weight:600;background:var(--raised)}
+.usage-footnote{font-size:11px;margin-top:9px}

@@ -1,33 +1,40 @@
-import React from 'react';
-import {claudeUsageKeys,emptyClaudeUsage,type ClaudeUsageTotals,type ProjectDetail,type UsageMetric} from '@agent/contracts';
-import {Panel,Metric} from '../../../shared/components';
+import React,{useState} from 'react';
+import {emptyClaudeUsage,type ClaudeUsageTotals,type ProjectDetail} from '@agent/contracts';
+import {Panel} from '../../../shared/components';
 import {useClaudeUsage} from '../hooks/useClaudeUsage';
+import {tokenCount,tokenMetric,tokenKeys} from '../domain/token-display';
 import {AccountUsage} from './AccountUsage';
+import './ClaudeUsage.css';
 const number=(n:number)=>n.toLocaleString('es-CL');
-const usd=(n:number)=>'US$ '+n.toLocaleString('es-CL',{minimumFractionDigits:2,maximumFractionDigits:4});
-function metric(t:ClaudeUsageTotals,m:UsageMetric,format=number){return m.reported?format(m.total)+(m.reported<t.calls?' (parcial)':''):'—'}
+type Row={key:string;label:string;totals:ClaudeUsageTotals};
+const phases={plan:'Planificación',review:'Especialistas',tdd:'TDD',implementation:'Implementación',repair:'Reparación'};
+function Token({value}:{value:{total:number;known:boolean;partial:boolean}}){
+ return <span title={value.known&&value.partial?'Registro parcial; el total real puede ser superior':value.known?undefined:'Sin dato registrado'}>{value.known?number(value.total)+(value.partial?'*':''):'—'}</span>;
+}
+function Cells({t}:{t:ClaudeUsageTotals}){
+ return <><td>{t.calls?number(t.calls):'—'}</td><td>{t.calls?number(t.failed):'—'}</td>{tokenKeys.map(k=><td key={k}><Token value={tokenMetric(t,t[k])}/></td>)}<td><strong><Token value={tokenCount(t)}/></strong></td></>;
+}
+function subtotal(rows:Row[]){
+ const t=emptyClaudeUsage();
+ for(const {totals:s} of rows){t.calls+=s.calls;t.failed+=s.failed;for(const k of tokenKeys){t[k].total+=s[k].total;t[k].reported+=s[k].reported}}
+ return t;
+}
 export function ClaudeUsage({project}:{project:ProjectDetail}){
  const {report,error}=useClaudeUsage(project.id),total=report?.total??emptyClaudeUsage();
- const rows=[{id:null,label:'Planificación EDT'},...project.activities.filter(a=>a.scope==='DEVELOPMENT').map(a=>({id:a.id,label:a.wbs+' · '+a.title}))];
- const tokens=claudeUsageKeys.filter(k=>k!=='costUsd'),known=tokens.some(k=>total[k].reported>0),partial=tokens.some(k=>total[k].reported<total.calls);
- const inputTotal=total.input.total+total.cacheRead.total+total.cacheWrite.total;
- const cacheKnown=total.calls>0&&[total.input,total.cacheRead,total.cacheWrite].every(m=>m.reported===total.calls);
- const cacheObserved=inputTotal>0&&[total.input,total.cacheRead,total.cacheWrite].every(m=>m.reported>0);
- const reuse=cacheObserved?(100*total.cacheRead.total/inputTotal).toLocaleString('es-CL',{maximumFractionDigits:1})+'%'+(cacheKnown?'':' (parcial)'):'—';
- const learning=report?.learning??[];
- const recoveries=learning.reduce((n,r)=>n+r.recoveries,0),incidents=learning.reduce((n,r)=>n+r.incidents,0);
- const efficiency=report?.efficiency,phaseNames={plan:'Planificación',review:'Especialistas',tdd:'TDD',implementation:'Implementación',repair:'Reparación'};
- const lookup=new Map(report?.groups.map(g=>[g.activityId,g.totals])??[]);
+ const [view,setView]=useState<'activity'|'phase'|'agent'>('activity');
+ const lookup=new Map(report?.groups.map(g=>[g.activityId,g.totals])??[]),efficiency=report?.efficiency;
+ const base=[{id:null,label:'Planificación EDT'},...project.activities.filter(a=>a.scope==='DEVELOPMENT').map(a=>({id:a.id,label:a.wbs+' · '+a.title}))];
+ const activityRows:Row[]=base.map(row=>({key:row.id??'planning',label:row.label,totals:lookup.get(row.id)??emptyClaudeUsage()}));
+ const phaseRows:Row[]=(efficiency?.phases??[]).map(x=>({key:x.phase,label:phases[x.phase],totals:x.totals}));
+ const agentRows:Row[]=[...phaseRows.filter(x=>x.key==='plan'),...(efficiency?.agents??[]).map(x=>({key:'agent-'+x.slot,label:'Agente '+String(x.slot).padStart(2,'0'),totals:x.totals}))];
+ const rows=view==='phase'?phaseRows:view==='agent'?agentRows:activityRows;
+ const sum=view==='activity'?total:subtotal(rows),partial=rows.some(r=>tokenCount(r.totals).partial)||tokenCount(sum).partial||report?.truncated;
  return <Panel title="Consumo de Claude Code"><div className="panel-body">
- {error&&<p className="warn">No se pudo actualizar el consumo; se reintentará.</p>}
- {!report&&!error&&<p className="muted">Cargando consumo…</p>}
- {report&&!total.calls&&<p className="muted">Todavía no hay métricas registradas. Las ejecuciones anteriores a esta versión no se reconstruyen.</p>}
- {report?.truncated&&<p className="warn">Resumen parcial: se alcanzó el límite de 10.000 registros.</p>}
- <AccountUsage/>
- <div className="metrics"><Metric label="Cargo efectivo del proyecto" value="No determinado" caption="Sin datos de facturación atribuibles"/><Metric label="Tokens contabilizados" value={known?number(tokens.reduce((n,k)=>n+total[k].total,0))+(partial?' (parcial)':''):'—'} caption="Entrada, salida y caché"/><Metric label="Invocaciones" value={total.calls} caption={total.failed+' fallidas · solo Claude'}/><Metric label="Contexto leído de caché" value={reuse} caption="Proporción de entrada contabilizada"/></div>
- <p><strong>Equivalencia teórica API: {metric(total,total.costUsd,usd)}</strong> <span className="muted">· referencia comparativa; no representa una factura ni cuota del proyecto.</span></p>
- {learning.length>0&&<details style={{margin:'12px 0'}}><summary>Aprendizaje operativo · {recoveries} recuperaciones sin repetir fase IA · {incidents} incidentes registrados</summary><div className="table-wrap"><table><thead><tr><th>Regla</th><th>Aplicaciones</th><th>Incidentes</th><th>Recuperaciones</th><th>Validaciones</th></tr></thead><tbody>{learning.map(r=><tr key={r.ruleId+':'+r.version}><td>{r.ruleId} v{r.version}</td><td>{r.applications}</td><td>{r.incidents}</td><td>{r.recoveries}</td><td>{r.verified}</td></tr>)}</tbody></table></div><p className="muted">Eventos observados, no estimación de dólares o tokens ahorrados; una actividad puede tener varias aplicaciones.</p></details>}
- {efficiency&&efficiency.phases.length>0&&<details style={{margin:'12px 0'}}><summary>Eficiencia por fase y agente · {efficiency.resumed}/{efficiency.resumeRequests} reanudaciones confirmadas · {efficiency.stoppedRepairs} reparaciones detenidas sin progreso</summary><p className="muted">Modelos solicitados: {efficiency.routing.map(m=>(m.model==='default'?'Configurado':m.model)+' '+m.calls).join(' · ')||'Sin datos históricos'}. Los tokens son los reportados por Claude; no equivalen a cuota ni a ahorro medido.</p><div className="table-wrap"><table><thead><tr><th>Fase / Agente</th><th>Invocaciones</th><th>Salida</th><th>Entrada nueva</th><th>Caché leída</th><th>Equiv. API</th></tr></thead><tbody>{[...efficiency.phases.map(x=>({key:'p:'+x.phase,label:phaseNames[x.phase],t:x.totals})),...efficiency.agents.map(x=>({key:'a:'+x.slot,label:'Agente '+String(x.slot).padStart(2,'0')+' (desarrollo)',t:x.totals}))].map(({key,label,t})=><tr key={key}><td>{label}</td><td>{t.calls}</td><td>{metric(t,t.output)}</td><td>{metric(t,{total:t.input.total+t.cacheWrite.total,reported:Math.min(t.input.reported,t.cacheWrite.reported)})}</td><td>{metric(t,t.cacheRead)}</td><td>{metric(t,t.costUsd,usd)}</td></tr>)}</tbody></table></div><p className="muted">Fases y agentes son vistas alternativas del mismo consumo; no se suman entre sí. Planificación no atribuida a un cupo de desarrollo.</p></details>}
- <div className="table-wrap"><table><thead><tr><th>Actividad</th><th>Invocaciones</th><th>Entrada</th><th>Salida</th><th>Caché leída</th><th>Caché creada</th><th>Equiv. API (USD)</th></tr></thead><tbody>{rows.map(row=>{const t=lookup.get(row.id)??emptyClaudeUsage();return <tr key={row.id??'planning'}><td>{row.label}</td><td>{t.calls||'—'}</td><td>{metric(t,t.input)}</td><td>{metric(t,t.output)}</td><td>{metric(t,t.cacheRead)}</td><td>{metric(t,t.cacheWrite)}</td><td>{metric(t,t.costUsd,usd)}</td></tr>})}</tbody></table></div>
+  <AccountUsage/>
+  <div className="usage-toolbar usage-table-toolbar"><small>Tokens del proyecto</small><select aria-label="Agrupar consumo" value={view} onChange={e=>setView(e.target.value as typeof view)}><option value="activity">Por actividad</option><option value="phase">Por fase</option><option value="agent">Por agente</option></select></div>
+  {error&&<p className="warn" role="status">No se pudo actualizar el registro.</p>}
+  {!report&&!error&&<p className="muted">Cargando consumo…</p>}
+  <div className="table-wrap usage-table"><table><thead><tr><th>{view==='activity'?'Actividad':view==='phase'?'Fase':'Agente'}</th><th>Invoc.</th><th>Fallos</th><th>Entrada</th><th>Salida</th><th>Caché leída</th><th>Caché creada</th><th>Total tokens</th></tr></thead><tbody>{rows.map(row=><tr key={row.key}><td>{row.label}</td><Cells t={row.totals}/></tr>)}{!rows.length&&<tr><td colSpan={8} className="muted">Sin registros para esta agrupación.</td></tr>}</tbody><tfoot><tr><th scope="row">{view==='agent'?'Total atribuido':'Total'}</th><Cells t={sum}/></tr></tfoot></table></div>
+  <p className="usage-footnote muted">— Sin dato{partial?' · * Registro parcial':''}{report?.truncated?' · Límite de registros alcanzado':''}{view==='agent'?' · Solo invocaciones atribuidas a agentes y planificación':''}.</p>
  </div></Panel>;
 }

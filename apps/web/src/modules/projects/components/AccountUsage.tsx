@@ -1,33 +1,42 @@
 import React,{useState} from 'react';
-import {readAccountUsage,saveAccountUsage,type AccountUsage as Snapshot} from '../domain/account-usage';
-const usd=(n:number)=>'US$ '+n.toLocaleString('es-CL',{minimumFractionDigits:2,maximumFractionDigits:2});
-const percent=(n:number|null)=>n===null?'Sin dato':n.toLocaleString('es-CL',{maximumFractionDigits:2})+'%';
-function read(){try{return readAccountUsage(window.localStorage)}catch{return null}}
+import {readQuotaObservation,saveQuotaObservation,type QuotaObservation} from '../domain/account-usage';
+const percent=(n:number)=>n.toLocaleString('es-CL',{maximumFractionDigits:2})+'%';
+const date=(n:number)=>new Date(n).toLocaleString('es-CL',{dateStyle:'short',timeStyle:'short'});
+function inputDate(n:number|null|undefined){if(n==null)return '';const d=new Date(n);const z=(v:number)=>String(v).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())+'T'+z(d.getHours())+':'+z(d.getMinutes())}
+function read(){try{return readQuotaObservation(window.localStorage)}catch{return null}}
 export function AccountUsage(){
- const [saved,setSaved]=useState<Snapshot|null>(read);
- const [mode,setMode]=useState<Snapshot['mode']>(saved?.mode??'unknown');
- const [monthly,setMonthly]=useState(saved?.monthlyUsd?.toString()??'');
- const [session,setSession]=useState(saved?.sessionPercent?.toString()??'');
- const [week,setWeek]=useState(saved?.weeklyPercent?.toString()??'');
- const [error,setError]=useState(false);
- const [open,setOpen]=useState(false);
- const value=(s:string)=>s.trim()===''?null:Number(s);
+ const [saved,setSaved]=useState<QuotaObservation|null>(read),[open,setOpen]=useState(false),[error,setError]=useState(false);
+ const [session,setSession]=useState(''),[week,setWeek]=useState(''),[sessionReset,setSessionReset]=useState(''),[weekReset,setWeekReset]=useState('');
+ const value=(s:string)=>s.trim()===''?null:Number(s),reset=(s:string)=>s.trim()===''?null:new Date(s).getTime();
+ function toggle(){
+  if(!open){const now=Date.now(),expired=(n:number|null|undefined)=>n!=null&&n<=now;
+   setSession(expired(saved?.sessionResetAt)?'':saved?.sessionPercent?.toString()??'');setWeek(expired(saved?.weeklyResetAt)?'':saved?.weeklyPercent?.toString()??'');
+   setSessionReset(expired(saved?.sessionResetAt)?'':inputDate(saved?.sessionResetAt));setWeekReset(expired(saved?.weeklyResetAt)?'':inputDate(saved?.weeklyResetAt));setError(false)}
+  setOpen(v=>!v);
+ }
  function save(e:React.FormEvent){e.preventDefault();try{
-  const next:Snapshot={schema:1,mode,monthlyUsd:mode==='subscription'?value(monthly):null,sessionPercent:value(session),weeklyPercent:value(week),observedAt:Date.now()};
-  saveAccountUsage(window.localStorage,next);setSaved(next);setError(false);setOpen(false);
+  const next:QuotaObservation={schema:2,sessionPercent:value(session),weeklyPercent:value(week),sessionResetAt:reset(sessionReset),weeklyResetAt:reset(weekReset),observedAt:Date.now()};
+  saveQuotaObservation(window.localStorage,next);setSaved(next);setError(false);setOpen(false);
  }catch{setError(true)}}
- const quota=(label:string,n:number|null)=><div><span>{label}: <strong>{percent(n)}</strong></span>{n!==null&&<progress aria-label={label} max={100} value={n} style={{width:'100%'}}/>}</div>;
- return <section style={{marginBottom:16}} aria-label="Cuenta de Claude">
-  <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}><div><strong>{saved?.mode==='subscription'?'Claude · Suscripción':saved?.mode==='api'?'Claude · API':'Modalidad de Claude sin registrar'}</strong><p className="muted">{saved?.mode==='subscription'?(saved.monthlyUsd===null?'Plan mensual sin dato':usd(saved.monthlyUsd)+' mensuales · importe declarado'):'Sin acceso a facturación del proveedor.'}</p></div><button className="secondary" type="button" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{open?'Cerrar':'Actualizar datos de cuenta'}</button></div>
-  {saved&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:16}}>{quota('Ventana de 5 horas',saved.sessionPercent)}{quota('Cuota semanal',saved.weeklyPercent)}</div>}
-  <p className="muted">{saved?'Observación manual: '+new Date(saved.observedAt).toLocaleString('es-CL')+' · cuota de la cuenta, no atribuible al proyecto.':'Cuotas de cuenta no disponibles automáticamente. Puedes registrar una medición de Claude.'}</p>
-  {open&&<form onSubmit={save} style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'end'}}>
-   <label>Modalidad <select value={mode} onChange={e=>setMode(e.target.value as Snapshot['mode'])}><option value="unknown">No determinada</option><option value="subscription">Suscripción</option><option value="api">API</option></select></label>
-   {mode==='subscription'&&<label>Plan mensual (USD) <input type="number" min="0" max="100000" step="0.01" value={monthly} onChange={e=>setMonthly(e.target.value)}/></label>}
-   <label>Ventana 5 h (%) <input type="number" min="0" max="100" step="0.01" value={session} onChange={e=>setSession(e.target.value)}/></label>
-   <label>Cuota semanal (%) <input type="number" min="0" max="100" step="0.01" value={week} onChange={e=>setWeek(e.target.value)}/></label>
-   <button type="submit">Guardar observación</button>
-   {error&&<span className="warn">No se pudieron guardar los datos.</span>}
+ const quota=(label:string,n:number|null,resetAt:number|null)=>{
+  const stale=resetAt!==null&&resetAt<=Date.now();
+  return <div className={'usage-quota '+(stale?'stale':'')}>
+   <div className="usage-quota-label"><strong>{label}</strong><span>{n===null?'Sin dato':percent(n)+' usado'}{stale?' · vencido':''}</span></div>
+   {n===null?<div className="usage-quota-empty" aria-label={label+': sin dato'}/>:<progress aria-label={label+(stale?' (registro vencido)':'')} max={100} value={n} className={n>=100?'limit':n>=80?'near':''}/>}
+   {resetAt!==null&&<small>{stale?'Reinicio registrado: ':'Reinicia: '}{date(resetAt)}</small>}
+  </div>
+ };
+ return <section className="usage-quotas" aria-label="Cuotas de la cuenta Claude">
+  <div className="usage-toolbar"><small>Cuotas de la cuenta · {saved?'registro manual '+date(saved.observedAt):'sin registro manual'}</small><button className="quiet" type="button" aria-expanded={open} onClick={toggle}>{open?'Cerrar':'Actualizar cuotas'}</button></div>
+  {quota('Sesión actual (5 h)',saved?.sessionPercent??null,saved?.sessionResetAt??null)}
+  {quota('Semana actual',saved?.weeklyPercent??null,saved?.weeklyResetAt??null)}
+  {open&&<form className="usage-quota-form" onSubmit={save}>
+   <label className="field">Sesión actual (%)<input type="number" min="0" max="100" step="0.01" value={session} onChange={e=>setSession(e.target.value)}/></label>
+   <label className="field">Reinicio sesión (opcional)<input type="datetime-local" value={sessionReset} onChange={e=>setSessionReset(e.target.value)}/></label>
+   <label className="field">Semana actual (%)<input type="number" min="0" max="100" step="0.01" value={week} onChange={e=>setWeek(e.target.value)}/></label>
+   <label className="field">Reinicio semanal (opcional)<input type="datetime-local" value={weekReset} onChange={e=>setWeekReset(e.target.value)}/></label>
+   <button className="secondary" type="submit">Guardar cuotas</button>
+   {error&&<small className="warn" role="alert">Revisa los porcentajes y las fechas de reinicio.</small>}
   </form>}
  </section>;
 }

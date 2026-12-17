@@ -1,0 +1,17 @@
+# v8.6 — Operational learning and resilience
+
+Branch: feature/v8.6-operational-learning. v8.5 and target branches remain unchanged.
+
+## Implemented
+- Trusted local proof journal: exact scope + validated commit evidence saved synchronously before push outside the target repository; re-read on reconciliation after restart. No credentials or session grants persisted. PostgreSQL continues to hold accepted runner history. Never reconstruct an absent historical proof or accept a different SHA.
+- Scoped automatic checkpoints: independent temporary Git index, persistent tree ref keyed by repository, project, base, proposal, activity, exact paths and phase. Save after a completed model phase and after deterministic repair; no source edits/index mutation when taking a checkpoint. A fresh Play can preserve dirty files automatically only if their Git tree matches the registered checkpoint, then restore after baseline validation. Retain the stash and tree. Never adopt unknown edits, staged changes, deletes or symlinks. Existing manual checkpoint support remains.
+- Post-push stage is distinct from implementation; published commit is left for server reconciliation, not replayed. UI derives final agent status from verified runner history. Backend terminal launch states close the session.
+- PostgreSQL migration 1796428800008 creates acc_knowledge_rules, acc_knowledge_incidents, acc_knowledge_applications. Reviewed rules are seeded idempotently with immutable version definitions. Exact trusted host event signatures are classified transactionally with activity logs, deduplicated by log ID, scoped through the original project/activity. No raw model logs copied into the knowledge catalog; no autonomous promotion or executable rules from database text.
+- Existing Consumo panel distinguishes billed charge (unknown unless verifiable), API equivalence, observed tokens, cache share, invocation failures, and manual account-level plan/quota snapshot stored in browser. The snapshot has a timestamp, is shared across projects on that browser, and is explicitly not attributed to the project. Learning counts show observed recoveries and incidents, not invented savings.
+- No new top-level tabs. No changed visual thresholds, Pstack principles, execution permission or target repo.
+
+## Acceptance and remaining limitations
+- Run build/test including PostgreSQL integration and actual Git checkpoint fixture. Then run the next EDT from clean target in Windows and deliberately interrupt after completed TDD/implementation and after publication. Confirm exact scope, no duplicate commits, no extra AI for known complete recovery.
+- A mid-invocation interruption before a checkpoint, or an interruption after local commit but before push, may still need operator review; never reset or adopt unverified work. No claim of complete autonomous recovery of arbitrary partial states.
+- Account quota is manual, no undocumented provider endpoint, no actual invoice ingestion. Historical logs are not automatically backfilled by this migration; only newly ingested recognized events become knowledge observations. Catalog administrative review and deprecation UI, generalized unknown-incident capture and explicit controlled local-commit recovery remain follow-ups.
+- Install on v8.6 only: stop ACC, npm run build, npm run db:migrate (additive migration, no import/activation), npm test, npm run dev. Existing database activation marker remains valid. Back up database before schema migration; do not roll back evidence tables after recording data.

@@ -1,7 +1,7 @@
 import type {DataSource} from 'typeorm';
 import {createOperationalKnowledgeRepository} from './operational-knowledge.repository.js';
 import {observeKnowledge} from '@agent/contracts';
-import {unifiedId,claudeUsagePrefix,claudeEfficiencyPrefix,parseClaudeUsage,summarizeClaudeUsage} from '@agent/contracts';
+import {unifiedId,claudeUsagePrefix,claudeEfficiencyPrefix,activityTimeStart,activityTimeEndPrefix,parseClaudeUsage,summarizeClaudeUsage,summarizeActivityTime} from '@agent/contracts';
 export interface ActivityLogEvent {seq:number;at:number;message:string;activityId:string|null}
 export interface ActivityLogBatch {events:ActivityLogEvent[];cursor:number}
 export interface ActivityLogRow extends ActivityLogEvent {id:number;launchId:string}
@@ -46,7 +46,8 @@ export function createActivityLogRepository(db:DataSource){
   if(!unifiedId(projectId))throw Error('Invalid log scope');
   const rows=await db.query('SELECT activity_id AS "activityId",message FROM '+s+'.acc_activity_log WHERE project_id=$1 AND message LIKE $2 ORDER BY id LIMIT 10001',[projectId,claudeUsagePrefix+'%']) as {activityId:string|null;message:string}[];
   const detail=await db.query('SELECT activity_id AS "activityId",message FROM '+s+'.acc_activity_log WHERE project_id=$1 AND (message LIKE $2 OR message LIKE $3 OR message LIKE $4 OR message LIKE $5) ORDER BY id LIMIT 10001',[projectId,'[ACC] Agente __ | USAGE | '+claudeUsagePrefix+'%',claudeEfficiencyPrefix+'%','[ACC] ACC-EFF-001 · %','[ACC] ACC-EFF-003 · Reparación detenida sin progreso · %']) as {activityId:string|null;message:string}[];
-  return {...summarizeClaudeUsage([...rows.slice(0,10000),...detail.slice(0,10000)],rows.length>10000||detail.length>10000),learning:await knowledge.summary(projectId)};
+  const time=await db.query('SELECT activity_id AS "activityId",launch_id AS "launchId",at,message FROM '+s+'.acc_activity_log WHERE project_id=$1 AND activity_id IS NOT NULL AND (message=$2 OR message LIKE $3 OR message LIKE $4 OR message LIKE $5 OR message LIKE $6 OR message LIKE $7) ORDER BY id LIMIT 10001',[projectId,activityTimeStart,activityTimeEndPrefix+'%','[ACC] Actividad % · desarrollo autorizado','[Git] Push completado · %','[ACC] Commit % publicado; esperando verificación','[ACC] Detenido en local implementation and validation · %']) as {activityId:string;launchId:string;at:Date;message:string}[];
+  return {...summarizeClaudeUsage([...rows.slice(0,10000),...detail.slice(0,10000)],rows.length>10000||detail.length>10000),learning:await knowledge.summary(projectId),timing:summarizeActivityTime(time.slice(0,10000).map(row=>({...row,at:row.at.getTime()}))),timingTruncated:time.length>10000};
  }
  return {append,read,usage,initializeKnowledge:knowledge.initialize};
 }

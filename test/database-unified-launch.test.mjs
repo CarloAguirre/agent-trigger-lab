@@ -168,6 +168,9 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  await logs.append(eid,other,knowledgeEvents);await logs.append(eid,other,knowledgeEvents);
  assert.deepEqual((await logs.usage(other)).learning,[{ruleId:'ACC-EXE-001',version:1,applications:1,incidents:0,recoveries:1,verified:0},{ruleId:'ACC-VIS-005',version:1,applications:0,incidents:1,recoveries:0,verified:0}]);
  assert.deepEqual((await logs.usage(id)).learning,[]);
+ const timeEvents=[{...entry,seq:7,at:entry.at,message:'[ACC] Tiempo de actividad v1 | inicio'},{...entry,seq:8,at:entry.at+100,message:'[ACC] Tiempo de actividad v1 | fin | ms=100'}];
+ await logs.append(eid,other,timeEvents);await logs.append(eid,other,timeEvents);
+ assert.deepEqual((await logs.usage(other)).timing,[{activityId,elapsedMs:100,incompleteAttempts:0}]);assert.deepEqual((await logs.usage(id)).timing,[]);
  await assert.rejects(()=>logs.append(eid,id,[entry]));await assert.rejects(()=>logs.append(eid,other,[{...entry,message:'[ACC] altered'}]));
  await assert.rejects(()=>db.undoLastMigration(),/evidence cannot be rolled back/);
 });

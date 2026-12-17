@@ -1,3 +1,4 @@
+import type {ActivityTiming} from './activity-time.mjs';
 import type {KnowledgeRuleSummary} from './operational-knowledge.mjs';
 // Read-only accounting of CLI-reported results. Never authorizes development.
 export const claudeUsagePrefix='[ACC] Consumo Claude v1 | ';
@@ -28,7 +29,7 @@ export type ClaudeUsageTotals={calls:number;failed:number}&Record<ClaudeUsageKey
 export interface ClaudeUsageGroup {activityId:string|null;totals:ClaudeUsageTotals}
 export const claudeEfficiencyPrefix='[ACC] Eficiencia Claude v1 | ';
 export interface ClaudeEfficiencyReport {phases:{phase:ClaudeUsagePhase;totals:ClaudeUsageTotals}[];agents:{slot:number;totals:ClaudeUsageTotals}[];routing:{model:'default'|'sonnet'|'haiku';calls:number}[];resumeRequests:number;resumed:number;stoppedRepairs:number}
-export interface ClaudeUsageReport {total:ClaudeUsageTotals;groups:ClaudeUsageGroup[];truncated:boolean;learning?:KnowledgeRuleSummary[];efficiency?:ClaudeEfficiencyReport}
+export interface ClaudeUsageReport {total:ClaudeUsageTotals;groups:ClaudeUsageGroup[];truncated:boolean;learning?:KnowledgeRuleSummary[];efficiency?:ClaudeEfficiencyReport;timing?:ActivityTiming[];timingTruncated?:boolean}
 export function emptyClaudeUsage():ClaudeUsageTotals{
  return {calls:0,failed:0,input:{total:0,reported:0},output:{total:0,reported:0},cacheRead:{total:0,reported:0},cacheWrite:{total:0,reported:0},costUsd:{total:0,reported:0}};
 }

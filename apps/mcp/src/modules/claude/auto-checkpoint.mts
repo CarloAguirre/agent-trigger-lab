@@ -5,7 +5,10 @@ import {isSha,validPaths} from '@agent/contracts';
 import type {ClaudeActivity} from './worker.mjs';
 import {testPath} from './tdd-recovery.mjs';
 type Git=(args:string[])=>Promise<string>;
-type Phase='tdd'|'implementation';
+type CompletePhase='tdd'|'implementation';
+type Phase=CompletePhase|'tdd-partial'|'implementation-partial';
+const isTdd=(phase:Phase)=>phase==='tdd'||phase==='tdd-partial';
+const partialOf=(phase:CompletePhase):Phase=>phase==='tdd'?'tdd-partial':'implementation-partial';
 const invalid=()=>Error('Automatic checkpoint does not match authorized scope or local changes');
 class CheckpointUnsupported extends Error{}
 const split=(s:string)=>s?(s.endsWith('\0')?s.slice(0,-1).split('\0'):(()=>{throw invalid()})()):[];
@@ -58,23 +61,42 @@ export function createAutoCheckpoint(input:ClaudeActivity,root:string,git:Git,in
  }
  async function lookup(phase:Phase){
   const tree=await git(['for-each-ref','--format=%(objectname)',ref(phase)]);if(!tree)return null;
-  return {tree,paths:await treePaths(tree,phase==='tdd'?input.paths.filter(testPath):input.paths)};
+  return {tree,paths:await treePaths(tree,isTdd(phase)?input.paths.filter(testPath):input.paths)};
  }
  async function save(phase:Phase){
   await authorize();
   let candidate:Awaited<ReturnType<typeof snapshot>>;
-  try{candidate=await snapshot(phase==='tdd'?input.paths.filter(testPath):input.paths)}catch(e){if(e instanceof CheckpointUnsupported)return false;throw e}
+  try{candidate=await snapshot(isTdd(phase)?input.paths.filter(testPath):input.paths)}catch(e){if(e instanceof CheckpointUnsupported)return false;throw e}
   if(!candidate)return false;
   const old=await lookup(phase);
   await authorize();
   await git(['update-ref',ref(phase),candidate.tree,old?.tree??'0'.repeat(40)]);
+  if(phase==='tdd'||phase==='implementation'){
+   const partial=await lookup(partialOf(phase));
+   if(partial){await authorize();await git(['update-ref','-d',ref(partialOf(phase)),partial.tree]);}
+  }
   return true;
  }
+ // Host-only recovery after an already-started writer has drained.
+ // No checkout, stash, commit or push is performed here.
+ async function saveInterrupted(phase:CompletePhase){
+  let candidate:Awaited<ReturnType<typeof snapshot>>;
+  try{candidate=await snapshot(isTdd(phase)?input.paths.filter(testPath):input.paths)}catch(e){if(e instanceof CheckpointUnsupported)return false;throw e}
+  if(!candidate)return false;
+  const complete=await lookup(phase),partialPhase=partialOf(phase),old=await lookup(partialPhase);
+  if(complete?.tree===candidate.tree){
+   if(old)await git(['update-ref','-d',ref(partialPhase),old.tree]);
+   return true;
+  }
+  if(old?.tree!==candidate.tree)await git(['update-ref',ref(partialPhase),candidate.tree,old?.tree??'0'.repeat(40)]);
+  return true;
+ }
+ async function has(phase:Phase){return !!await lookup(phase);}
  async function preserveRecognizedDirty(){
   // Only a fresh Play can perform this. Unknown edits, staged files, deletes,
   // mode changes and divergent branches are never automatically adopted.
   const candidate=await snapshot(input.paths);if(!candidate)return false;
-  const known=await lookup('implementation')??await lookup('tdd');
+  const known=await lookup('implementation-partial')??await lookup('implementation')??await lookup('tdd-partial')??await lookup('tdd');
   if(!known||known.tree!==candidate.tree)throw invalid();
   await authorize();
   // Retain an additional stash, never pop/drop or reset. Exact pathspecs only.
@@ -129,5 +151,5 @@ export function createAutoCheckpoint(input:ClaudeActivity,root:string,git:Git,in
   if(!await checkedCommit(commit))throw invalid();
   return commit;
  }
- return {save,restore,preserveRecognizedDirty,markCommit,recoverCommit,isRecoverableCommit};
+ return {save,saveInterrupted,has,restore,preserveRecognizedDirty,markCommit,recoverCommit,isRecoverableCommit};
 }

@@ -30,6 +30,7 @@ export * from './constraints/unified-link.mjs';
 export * from './dtos/local-cd.mjs';
 
 export * from './dtos/claude-local.mjs';
+export * from './dtos/operational-knowledge.mjs';
 
 export * from './dtos/integration-pr.mjs';
 

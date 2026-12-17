@@ -1,4 +1,6 @@
 import type {DataSource} from 'typeorm';
+import {createOperationalKnowledgeRepository} from './operational-knowledge.repository.js';
+import {observeKnowledge} from '@agent/contracts';
 import {unifiedId,claudeUsagePrefix,parseClaudeUsage,summarizeClaudeUsage} from '@agent/contracts';
 export interface ActivityLogEvent {seq:number;at:number;message:string;activityId:string|null}
 export interface ActivityLogBatch {events:ActivityLogEvent[];cursor:number}
@@ -19,15 +21,18 @@ export function parseActivityLogBatch(value:unknown,after:number):ActivityLogBat
 }
 export function createActivityLogRepository(db:DataSource){
  const o=db.options;if(o.type!=='postgres')throw Error('PostgreSQL required');const schema=o.schema??'public';if(!/^[a-z][a-z0-9_]{0,62}$/.test(schema))throw Error('Invalid schema');
- const s='"'+schema+'"';
+ const s='"'+schema+'"',knowledge=createOperationalKnowledgeRepository(db);
  async function append(launchId:string,projectId:string,events:ActivityLogEvent[]){
   if(!unifiedId(launchId)||!unifiedId(projectId)||events.length>100)throw Error('Invalid log scope');
   if(!events.length)return;
   const verified=parseActivityLogBatch({events,cursor:events.at(-1)!.seq},events[0].seq-1);
   await db.transaction(async m=>{
+   if(verified.events.some(e=>observeKnowledge(e.message)))await knowledge.seed(m);
    for(const e of verified.events){
     const inserted=await m.query('INSERT INTO '+s+'.acc_activity_log(launch_id,project_id,activity_id,seq,at,message) SELECT $1,$2,$3,$4,$5,$6 FROM '+s+'.acc_unified_launches WHERE id=$1 AND project_id=$2 ON CONFLICT(launch_id,seq) DO NOTHING RETURNING id',[launchId,projectId,e.activityId,e.seq,new Date(e.at),e.message]) as {id:number}[];
-    if(!inserted.length){const rows=await m.query('SELECT id FROM '+s+'.acc_activity_log WHERE launch_id=$1 AND project_id=$2 AND seq=$3 AND activity_id IS NOT DISTINCT FROM $4 AND at=$5 AND message=$6',[launchId,projectId,e.seq,e.activityId,new Date(e.at),e.message]) as {id:number}[];if(rows.length!==1)throw Error('Activity log scope or event mismatch')}
+    let logId=inserted[0]?.id;
+    if(!inserted.length){const rows=await m.query('SELECT id FROM '+s+'.acc_activity_log WHERE launch_id=$1 AND project_id=$2 AND seq=$3 AND activity_id IS NOT DISTINCT FROM $4 AND at=$5 AND message=$6',[launchId,projectId,e.seq,e.activityId,new Date(e.at),e.message]) as {id:number}[];if(rows.length!==1)throw Error('Activity log scope or event mismatch');logId=rows[0].id}
+    if(observeKnowledge(e.message))await knowledge.record(m,logId,e.message);
    }
   });
  }
@@ -40,9 +45,9 @@ export function createActivityLogRepository(db:DataSource){
  async function usage(projectId:string){
   if(!unifiedId(projectId))throw Error('Invalid log scope');
   const rows=await db.query('SELECT activity_id AS "activityId",message FROM '+s+'.acc_activity_log WHERE project_id=$1 AND message LIKE $2 ORDER BY id LIMIT 10001',[projectId,claudeUsagePrefix+'%']) as {activityId:string|null;message:string}[];
-  return summarizeClaudeUsage(rows.slice(0,10000),rows.length>10000);
+  return {...summarizeClaudeUsage(rows.slice(0,10000),rows.length>10000),learning:await knowledge.summary(projectId)};
  }
- return {append,read,usage};
+ return {append,read,usage,initializeKnowledge:knowledge.initialize};
 }
 // The API collects independently of either UI. Telemetry never grants or
 // advances work. Serialize drains and retain cursor only after durable insert.

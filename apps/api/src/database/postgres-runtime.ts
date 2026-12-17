@@ -77,6 +77,7 @@ export async function createPostgresRuntime(options:Options){
   const generalStore=context.get(PostgresRunnerStore),pilotStore=context.get(PostgresPilotRunnerStore);
   const runnerOptions={...options.integrationOptions,...options.runnerOptions,planner,projects,integrations,bridge:activityBridge};
   const activityLogs=createActivityLogRepository(db);
+  await activityLogs.initializeKnowledge();
   const readClaudeProgress=async(launchId:string,after:number)=>{owned.assertOwned();const r=await fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+options.unifiedBridgeKey},body:JSON.stringify({action:'progress',launchId,after}),redirect:'error',signal:AbortSignal.timeout(3000)});if(!r.ok)throw Error('Claude progress unavailable');return await r.json()};
   const collector=createActivityLogCollector(readClaudeProgress,async(...args)=>{owned.assertOwned();await activityLogs.append(...args)});
   let logTimer:ReturnType<typeof setInterval>|undefined;

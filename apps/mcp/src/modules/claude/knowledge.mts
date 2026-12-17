@@ -1,25 +1,13 @@
 import {lstat,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {validPaths,visualReferencePath} from '@agent/contracts';
+import {validPaths,visualReferencePath,operationalRules} from '@agent/contracts';
 import type {ProgressSink} from './progress.mjs';
 
 // Versioned, reviewed host rules. No model output can install or activate rules.
-export const knowledgeRules=Object.freeze([
- Object.freeze({
-  id:'ACC-VIS-001',version:1,category:'visual-assets',status:'approved' as const,
-  origin:'k-Calc KC.003: one logo assertion failed; exact asset replacement passed 73/73 tests',
-  instruction:'Reutiliza literalmente recursos gráficos originales (SVG, imágenes y data URI Base64) del prototipo versionado; no reconstruyas ni transcribas cadenas largas a mano. Si no puedes copiar un recurso con exactitud, informa a ACC; no alteres la maqueta ni relajes las pruebas.',
-  remediation:'restore-unique-inline-png',
-  validation:'Repetir build/test y conservar comprobación visual y prueba sobre SHA definitivo.'
- }),
- Object.freeze({id:'ACC-VIS-002',version:1,category:'visual-stability',status:'approved' as const,origin:'KC.007 post-interaction capture timing',instruction:'Compara estados visuales estabilizados después de interacción y red; no adaptes la app al instante de captura.',remediation:'stable-visual-capture',validation:'Capturas consecutivas idénticas por sesión.'}),
- Object.freeze({id:'ACC-VIS-003',version:1,category:'visual-reproducibility',status:'approved' as const,origin:'KC.007 residual corner pixels varied between executions',instruction:'Ante diferencias, verifica reproducibilidad independiente de ambos lados; no elijas el mejor resultado ni restes ruido.',remediation:'repeat-independent-sessions',validation:'Comparar ambas ejecuciones y conservar la peor diferencia.'}),
- Object.freeze({id:'ACC-VIS-004',version:1,category:'visual-tolerance',status:'approved' as const,origin:'Operator-approved technical tolerance 99.9991% global / 99.998% per capture',instruction:'Conserva pruebas funcionales y estados de escenario; exige 99,9991% global y 99,998% individual sin redondear ni enmascarar píxeles.',remediation:'bounded-visual-acceptance',validation:'Contrato compartido, prueba sobre SHA definitivo y evidencia de repetición.'}),
- Object.freeze({id:'ACC-VIS-005',version:1,category:'visual-font-dependency',status:'approved' as const,origin:'KC.007 external font or stylesheet unavailable on reference after successful manual run',instruction:'Una falla de fuentes de la referencia es un impedimento del verificador, no motivo para cambiar la app. Reutiliza los recursos exactos de la ejecución y no aceptes fuentes de reemplazo.',remediation:'bounded-font-fetch-cache',validation:'Reintentos acotados y carga completa de fuentes en cada sesión; detener si no se obtiene el recurso.'})
-]);
+export const knowledgeRules=operationalRules;
 const frontend=(p:string)=>/^apps\/web\/src\/.+\.(?:tsx?|jsx?|css|html)$/.test(p);
 export function knowledgeContext(visualRequired:boolean,planning:boolean,paths:readonly string[]){
- return visualRequired&&(planning||paths.some(frontend))?'\n'+knowledgeRules.map(r=>'Regla operativa '+r.id+': '+r.instruction).join('\n')+'\n':'';
+ return visualRequired&&(planning||paths.some(frontend))?'\n'+knowledgeRules.filter(r=>r.id.startsWith('ACC-VIS-')).map(r=>'Regla operativa '+r.id+': '+r.instruction).join('\n')+'\n':'';
 }
 export function exactLogoFailure(output:string):boolean{
  // Exact observed incident only. Multiple failed assertions, other assets,

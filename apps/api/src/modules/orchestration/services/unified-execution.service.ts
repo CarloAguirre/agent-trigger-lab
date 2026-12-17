@@ -84,7 +84,7 @@ export function createUnifiedExecutionService(d:Dependencies){
    const runner=await d.runner.get(record.grant.projectId);
    // NEXT_READY is transient in a live session, but final in reconcile-only
    // mode. Do not revoke between successful ordinary activities.
-   if(runner&&(['INTERRUPTED','STOPPED','EXPIRED'].includes(runner.phase)||reconcilingLaunches.has(id)&&['NEXT_READY','BLOCKED','CI_FAILED','HUMAN_REQUIRED','PROJECT_COMPLETED'].includes(runner.phase))){
+   if(runner&&(['INTERRUPTED','STOPPED','EXPIRED','PROJECT_COMPLETED','HUMAN_REQUIRED','BLOCKED','CI_FAILED'].includes(runner.phase)||reconcilingLaunches.has(id)&&['NEXT_READY','BLOCKED','CI_FAILED','HUMAN_REQUIRED','PROJECT_COMPLETED'].includes(runner.phase))){
     reconcilingLaunches.delete(id);return d.lifecycle.stop(id);
    }
   }

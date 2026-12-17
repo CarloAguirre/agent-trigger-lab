@@ -26,7 +26,7 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  await admin.query('CREATE SCHEMA "'+schema+'"');
  app=await NestFactory.createApplicationContext(DatabaseModule.register(url,schema),{logger:false,abortOnError:false});
  const db=app.get(DataSource),store=app.get(PostgresUnifiedLaunchStore);
- assert.equal((await db.runMigrations()).length,8);
+ assert.equal((await db.runMigrations()).length,9);
  const root=mkdtempSync(join(tmpdir(),'acc-unified-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
  const projectStore=createProjects(root),projects=app.get(ProjectSnapshotRepository),plans=app.get(PlanSnapshotRepository),current=app.get(CurrentProjectStateRepository);
  const digest='a'.repeat(64),parsed=parseEDT({EDT_Detalle:[
@@ -164,6 +164,10 @@ test('PostgreSQL unified launch stores only credential digests, serializes claim
  const samples=[{...entry,seq:2,activityId:null,message:planUsage},{...entry,seq:3,message:taskUsage}];
  await logs.append(eid,other,samples);await logs.append(eid,other,samples);
  const usage=await logs.usage(other);assert.equal(usage.total.calls,2);assert.equal(usage.total.failed,1);assert.deepEqual(usage.total.input,{total:18,reported:2});assert.equal((await logs.usage(id)).total.calls,0);
+ const knowledgeEvents=[{...entry,seq:4,message:'[ACC] Implementación recuperada · 7 archivos · validación sin Claude'},{...entry,seq:5,message:'[ACC] VISUAL_ERROR reference | Visual font or stylesheet unavailable'},{...entry,seq:6,message:'[Claude] [ACC] ACC-EXE-002 · Evidencia persistida antes del push'}];
+ await logs.append(eid,other,knowledgeEvents);await logs.append(eid,other,knowledgeEvents);
+ assert.deepEqual((await logs.usage(other)).learning,[{ruleId:'ACC-EXE-001',version:1,applications:1,incidents:0,recoveries:1,verified:0},{ruleId:'ACC-VIS-005',version:1,applications:0,incidents:1,recoveries:0,verified:0}]);
+ assert.deepEqual((await logs.usage(id)).learning,[]);
  await assert.rejects(()=>logs.append(eid,id,[entry]));await assert.rejects(()=>logs.append(eid,other,[{...entry,message:'[ACC] altered'}]));
  await assert.rejects(()=>db.undoLastMigration(),/evidence cannot be rolled back/);
 });

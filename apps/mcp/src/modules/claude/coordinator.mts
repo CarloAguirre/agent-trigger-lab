@@ -76,7 +76,7 @@ export function createClaudeCoordinator(client:UnifiedLinkClient,activity:Bridge
     // Poll only outside model execution. Heartbeats keep the session live
     // without dispatching another job while the current worker is running.
     const reply=record(activity.sessionCall({action:'poll',code:token},2));
-    if(reply.phase==='STOPPED'){normal=true;currentEmit(completedView(reply)?'[ACC] Commit verificado por ACC; sesión finalizada':'[ACC] Sesión finalizada; consulta el roadmap');break}
+    if(reply.phase==='STOPPED'){normal=true;currentEmit(completedView(reply)?'[ACC] Commit verificado por ACC; sesión finalizada':'[ACC] Sesión finalizada; consulta el roadmap');if(completedView(reply))published=undefined;break}
     if(reply.phase==='WAITING'){await delay(pollMs,undefined,{signal});continue}
     if(reply.phase!=='READY'||reply.repository!==snapshot.context.repository.name||!unifiedSecret(reply.ticket)||typeof reply.activityId!=='string'||seen.has(reply.activityId))throw Error('Invalid or duplicate activity offer');
     await verify(true);published=undefined;

@@ -26,7 +26,7 @@ test('Local Claude host uses actual activity bridge for two sequential tasks and
  assert.deepEqual(f.coordinator.start({launchId:launch,bootstrap:key}),{accepted:true});
  assert.throws(()=>f.coordinator.start({launchId:launch,bootstrap:key}));
  await until(()=>!f.coordinator.busy());
- assert.deepEqual(f.counts(),{stops:1,links:1,submits:1,starts:1,claims:['a','b']});
+ assert.deepEqual(f.counts(),{stops:0,links:1,submits:1,starts:1,claims:['a','b']});
 });
 test('Heartbeat does not dispatch next work and revoked local session cannot be revived',()=>{
  const f=fixture(),a=f.activity;

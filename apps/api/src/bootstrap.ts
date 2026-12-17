@@ -100,7 +100,7 @@ export async function createNestControl(options:Options={}){
    app.use((req:import('node:http').IncomingMessage,res:import('node:http').ServerResponse,next:()=>void)=>{if(!internal(req,res)&&!local(req,res))next();});
   }
   if(pg?.localCd){const handler=createLocalCdHandler(security,pg.localCd,pg.assertOwned);app.use((req:import('node:http').IncomingMessage,res:import('node:http').ServerResponse,next:()=>void)=>{if(!handler(req,res))next();});}
-  if(pg){const handler=createActivityLogHandler(security,pg.activityLogs,pg.assertOwned);app.use((req:import('node:http').IncomingMessage,res:import('node:http').ServerResponse,next:()=>void)=>{if(!handler(req,res))next()});}
+  if(pg){const handler=createActivityLogHandler(security,pg.activityLogs,pg.assertOwned,pg.claudeAccountUsage);app.use((req:import('node:http').IncomingMessage,res:import('node:http').ServerResponse,next:()=>void)=>{if(!handler(req,res))next()});}
   app.use(createLocalHttpMiddleware(security,compatibility.handle,()=>document));
   await app.init();
   document=createApiDocument(app);

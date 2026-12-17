@@ -36,4 +36,5 @@ export * from './dtos/operational-knowledge.mjs';
 export * from './dtos/integration-pr.mjs';
 
 export * from './dtos/claude-usage.mjs';
+export * from './dtos/claude-account-usage.mjs';
 export * from './dtos/activity-time.mjs';

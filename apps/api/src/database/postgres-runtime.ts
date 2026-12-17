@@ -1,4 +1,4 @@
-import {matchesClaudeLocalEvidence,type ClaudeLocalScope} from '@agent/contracts';
+import {validClaudeAccountUsage,type ClaudeAccountUsage,matchesClaudeLocalEvidence,type ClaudeLocalScope} from '@agent/contracts';
 import {NestFactory} from '@nestjs/core';
 import {DataSource} from 'typeorm';
 import {DatabaseModule} from './database.module.js';
@@ -79,6 +79,12 @@ export async function createPostgresRuntime(options:Options){
   const activityLogs=createActivityLogRepository(db);
   await activityLogs.initializeKnowledge();
   const readClaudeProgress=async(launchId:string,after:number)=>{owned.assertOwned();const r=await fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+options.unifiedBridgeKey},body:JSON.stringify({action:'progress',launchId,after}),redirect:'error',signal:AbortSignal.timeout(3000)});if(!r.ok)throw Error('Claude progress unavailable');return await r.json()};
+  async function claudeAccountUsage():Promise<ClaudeAccountUsage>{
+   owned.assertOwned();
+   if(!(options.claudeCode||options.globalMode)||!options.unifiedBridgeKey)return {status:'unavailable',snapshot:null};
+   const r=await fetch('http://127.0.0.1:8788/claude-v83',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+options.unifiedBridgeKey},body:JSON.stringify({action:'account-usage'}),redirect:'error',signal:AbortSignal.timeout(18000)});
+   if(!r.ok)throw Error('Claude account quota unavailable');const v:unknown=await r.json();if(!validClaudeAccountUsage(v))throw Error('Invalid Claude account quota');return v;
+  }
   const collector=createActivityLogCollector(readClaudeProgress,async(...args)=>{owned.assertOwned();await activityLogs.append(...args)});
   let logTimer:ReturnType<typeof setInterval>|undefined;
   let claudeLease:{launchId:string;repository:string;leaseId:string}|undefined;
@@ -138,6 +144,6 @@ export async function createPostgresRuntime(options:Options){
   }
   onLoss=()=>{void close().catch(()=>{process.exitCode=1;});};
   owned.assertOwned();
-  return {projects,integrations,planner,channel,general,legacy,unifiedLink,unifiedLocal,localCd,activityLogs,assertOwned:()=>owned.assertOwned(),close};
+  return {projects,integrations,planner,channel,general,legacy,unifiedLink,unifiedLocal,localCd,activityLogs,claudeAccountUsage,assertOwned:()=>owned.assertOwned(),close};
  }catch(error){try{await lease?.release();}finally{await context.close();}throw error;}
 }

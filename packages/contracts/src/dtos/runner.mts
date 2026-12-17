@@ -60,6 +60,7 @@ export interface GeneralRunnerState extends RunnerState {
  integrationPr?:import('./integration-pr.mjs').IntegrationPrEvidence;
  claudeLocalRequired?:true;
  postgresRequired?:true;
+ parallelRequired?:true;
  maxAgents?:number;
  efficiency?:Exclude<import('./unified-launch.mjs').ClaudeEfficiency,'BALANCED'>;
  claudeLocal?:import('./claude-local.mjs').ClaudeLocalEvidence|null;

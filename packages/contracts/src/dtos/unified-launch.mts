@@ -29,7 +29,7 @@ export interface UnifiedLaunchDecision {
 
 export type UnifiedLaunchPhase='WAITING_LINK'|'LINKED'|'PLAN_VALIDATED'|'RUNNING'|'PAUSED'|'STOPPED'|'EXPIRED';
 export type ClaudeEfficiency='ECONOMY'|'BALANCED'|'DEEP';
-export interface ExecutionProfile {postgres?:true;efficiency?:Exclude<ClaudeEfficiency,'BALANCED'>;agent:'DESKTOP'|'CLAUDE';localCd:boolean;integrationPr:boolean;maxAgents?:number}
+export interface ExecutionProfile {parallel?:true;postgres?:true;efficiency?:Exclude<ClaudeEfficiency,'BALANCED'>;agent:'DESKTOP'|'CLAUDE';localCd:boolean;integrationPr:boolean;maxAgents?:number}
 export interface UnifiedLaunchStatus {
  profile?:ExecutionProfile;
  launchId:string;
